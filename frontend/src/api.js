@@ -1,5 +1,5 @@
 const TOKEN_KEY = 'sslscan_admin_token';
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'https://vestoncore.com/ssl/api').replace(/\/+$/, '');
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'https://sslbackend.hati.pk/api').replace(/\/+$/, '');
 
 export function apiUrl(path) {
   const clean = path.startsWith('/api/')

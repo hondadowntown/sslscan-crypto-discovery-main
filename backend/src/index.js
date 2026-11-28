@@ -33,7 +33,7 @@ app.get(['/', '/ssl', '/ssl/api'], (_req, res) => {
   res.status(200).json({
     status: 'ok',
     service: 'SSLScan Node.js API',
-    api_base: 'https://vestoncore.com/ssl/api',
+    api_base: 'https://sslbackend.hati.pk/api',
   });
 });
 
