@@ -1,0 +1,57 @@
+import 'dotenv/config';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import cors from 'cors';
+import express from 'express';
+import apiRoutes from './routes/api.js';
+import workerRoutes from './routes/worker.js';
+import { ensureSchema } from './db.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const app = express();
+const port = Number(process.env.PORT || 8000);
+
+app.use(cors());
+app.use(express.json({ limit: '15mb' }));
+
+// Support both root (/api/...) and cPanel subpath (/ssl/api/...) or stripped Passenger base path (/...)
+app.use(['/api/worker', '/ssl/api/worker', '/worker'], workerRoutes);
+app.use(['/api', '/ssl/api'], apiRoutes);
+
+const frontendDist = path.resolve(__dirname, '../../frontend/dist');
+if (fs.existsSync(frontendDist)) {
+  app.use(express.static(frontendDist));
+}
+
+app.use('/', apiRoutes);
+
+app.get(['/', '/ssl', '/ssl/api'], (_req, res) => {
+  if (fs.existsSync(frontendDist)) {
+    return res.sendFile(path.join(frontendDist, 'index.html'));
+  }
+  res.status(200).json({
+    status: 'ok',
+    service: 'SSLScan Node.js API',
+    api_base: 'https://vestoncore.com/ssl/api',
+  });
+});
+
+if (fs.existsSync(frontendDist)) {
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api/') || req.path.startsWith('/ssl/api/')) return next();
+    res.sendFile(path.join(frontendDist, 'index.html'));
+  });
+}
+
+app.listen(port, () => {
+  console.log(`SSLScan Node.js API listening on http://0.0.0.0:${port}`);
+});
+
+ensureSchema()
+  .then(() => {
+    console.log(`MySQL schema verified for database: ${process.env.DB_NAME || 'ssl_app'}`);
+  })
+  .catch((err) => {
+    console.error('MySQL initialization warning:', err.message);
+  });

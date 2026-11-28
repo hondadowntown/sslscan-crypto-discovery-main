@@ -1,0 +1,431 @@
+import crypto from 'node:crypto';
+import express from 'express';
+import pool, { recordAudit, toMysqlDate } from '../db.js';
+import { requireAdminAuth } from '../auth.js';
+
+const router = express.Router();
+
+const TARGET_RE = /^(?=.{1,253}$)[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+const SEVERITIES = ['Critical', 'High', 'Medium', 'Low', 'Unknown'];
+
+function parseTarget(rawHost, rawPort = 443) {
+  let host = String(rawHost || '').trim();
+  let port = rawPort;
+  if (!host) throw new Error('Enter a hostname or IP address.');
+
+  if (host.includes('://')) {
+    const u = new URL(host);
+    if (!['http:', 'https:', 'tls:'].includes(u.protocol)) {
+      throw new Error('Only http://, https://, or tls:// prefixes are supported.');
+    }
+    host = u.hostname;
+    if (u.port) port = u.port;
+  } else if (host.startsWith('[')) {
+    const end = host.indexOf(']');
+    if (end < 0) throw new Error('IPv6 targets must use brackets, e.g. [::1]:443.');
+    const suffix = host.slice(end + 1);
+    host = host.slice(1, end);
+    if (suffix.startsWith(':')) port = suffix.slice(1);
+  } else if ((host.match(/:/g) || []).length === 1) {
+    const [h, p] = host.split(':');
+    if (/^\d+$/.test(p)) {
+      host = h;
+      port = p;
+    }
+  }
+
+  host = host.replace(/\.+$/, '');
+  const portNum = Number(port);
+  if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+    throw new Error('Enter a valid port from 1 to 65535.');
+  }
+  if (!TARGET_RE.test(host) && !host.includes(':')) {
+    throw new Error('Enter a valid hostname or IP address.');
+  }
+  return { host, port: portNum };
+}
+
+function normalizeSeverity(value) {
+  const s = String(value || 'Unknown').trim().toLowerCase();
+  if (s === 'critical') return 'Critical';
+  if (s === 'high') return 'High';
+  if (s === 'medium') return 'Medium';
+  if (s === 'low') return 'Low';
+  return 'Unknown';
+}
+
+function matrixSeverity(impact, likelihood) {
+  const score = impact * likelihood;
+  if (score >= 20) return 'critical';
+  if (score >= 12) return 'high';
+  if (score >= 6) return 'medium';
+  return 'low';
+}
+
+router.get('/health', async (_req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    const [[workerCount]] = await pool.query(
+      "SELECT COUNT(*) AS online FROM workers WHERE last_seen >= DATE_SUB(NOW(3), INTERVAL 2 MINUTE)"
+    );
+    res.json({
+      status: 'ok',
+      database: 'mysql',
+      workers_online: workerCount.online,
+      time: new Date().toISOString(),
+    });
+  } catch (err) {
+    res.status(503).json({ status: 'error', error: err.message });
+  }
+});
+
+router.get('/workers', async (_req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM workers ORDER BY last_seen DESC');
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/scans', async (_req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT id, host, port, status, discovery_status, assessment_status, worker_id,
+              message, exit_code, duration_seconds, created_at, started_at, completed_at
+       FROM scans
+       ORDER BY created_at DESC
+       LIMIT 100`
+    );
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/scans/:id', async (req, res) => {
+  try {
+    const [rows] = await pool.execute('SELECT * FROM scans WHERE id = ?', [req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: 'Scan not found.' });
+    const scan = rows[0];
+    res.json({
+      ...scan,
+      request: typeof scan.request_json === 'string' ? JSON.parse(scan.request_json) : scan.request_json,
+      result: scan.result_json ? JSON.parse(scan.result_json) : null,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/scans', async (req, res) => {
+  try {
+    const {
+      host: rawHost,
+      port: rawPort = 443,
+      timeout = 10,
+      certificate = true,
+      groups = true,
+      signatures = true,
+      authorized = false,
+    } = req.body || {};
+    if (!authorized) {
+      return res.status(400).json({ error: 'Confirm authorization before starting a scan.' });
+    }
+    const { host, port } = parseTarget(rawHost, rawPort);
+    const id = crypto.randomBytes(6).toString('hex');
+    const requestPayload = {
+      host,
+      port,
+      timeout: Math.min(Math.max(Number(timeout) || 10, 2), 60),
+      certificate: Boolean(certificate),
+      groups: Boolean(groups),
+      signatures: Boolean(signatures),
+    };
+
+    await pool.execute(
+      `INSERT INTO scans (id, host, port, status, assessment_status, request_json, message, created_at)
+       VALUES (?, ?, ?, 'Queued', 'pending', ?, 'Queued for remote Python worker.', ?)`,
+      [id, host, port, JSON.stringify(requestPayload), toMysqlDate()]
+    );
+    await recordAudit('dashboard-user', 'scan_queued', id, `Queued scan for ${host}:${port}`);
+
+    res.status(202).json({ id, host, port, status: 'Queued' });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.get('/assets', async (_req, res) => {
+  try {
+    const [rows] = await pool.query(
+      'SELECT id, host, port, first_observed, last_observed, latest_scan_id, latest_json, context_json, context_revision FROM assets ORDER BY last_observed DESC'
+    );
+    res.json(
+      rows.map((r) => ({
+        ...r,
+        latest: r.latest_json ? JSON.parse(r.latest_json) : null,
+        context: r.context_json ? (typeof r.context_json === 'string' ? JSON.parse(r.context_json) : r.context_json) : null,
+      }))
+    );
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/risk/context', requireAdminAuth, async (req, res) => {
+  const { asset_id: assetId, context } = req.body || {};
+  if (!assetId || !context) {
+    return res.status(400).json({ error: 'asset_id and context are required.' });
+  }
+  try {
+    await pool.execute(
+      `UPDATE assets SET context_json = ?, context_revision = context_revision + 1 WHERE id = ?`,
+      [JSON.stringify(context), assetId]
+    );
+    await recordAudit(req.actor, 'context_updated', assetId, context);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/risk/overview', async (req, res) => {
+  try {
+    const assetId = req.query.asset_id || '';
+    const mode = req.query.mode === 'automated' ? 'automated' : 'effective';
+
+    const [[scanStats]] = await pool.query(
+      `SELECT COUNT(*) AS total_scans,
+              SUM(status IN ('Queued', 'Running', 'Assessing')) AS active_scans,
+              SUM(status = 'Failed') AS failed_scans
+       FROM scans`
+    );
+
+    const [assetRows] = await pool.query(
+      'SELECT id, host, port, latest_json, last_observed FROM assets'
+    );
+
+    let riskSql = `SELECT id, asset_id, rule_id, component, state, observed, automated_severity,
+                          effective_severity, payload_json, severity_override_json
+                   FROM risks WHERE observed = TRUE AND state = 'Open'`;
+    const params = [];
+    if (assetId) {
+      riskSql += ' AND asset_id = ?';
+      params.push(assetId);
+    }
+    const [riskRows] = await pool.execute(riskSql, params);
+
+    const heatmap = Array.from({ length: 5 }, (_, rIdx) => {
+      const impact = 5 - rIdx;
+      return {
+        impact,
+        cells: Array.from({ length: 5 }, (_, cIdx) => ({
+          likelihood: cIdx + 1,
+          count: 0,
+          band: matrixSeverity(impact, cIdx + 1),
+        })),
+      };
+    });
+
+    const exposure = {};
+    for (const s of SEVERITIES) {
+      exposure[s] = { classical: 0, quantum: 0 };
+    }
+
+    let criticalFindings = 0;
+    let highFindings = 0;
+    let classicalFindings = 0;
+    let activeOverrides = 0;
+    const quantumVulnerableAssets = new Set();
+    const priorityFindings = [];
+
+    for (const r of riskRows) {
+      const payload = r.payload_json ? JSON.parse(r.payload_json) : {};
+      const sev = normalizeSeverity(mode === 'automated' ? r.automated_severity : r.effective_severity);
+      if (sev === 'Critical') criticalFindings++;
+      if (sev === 'High') highFindings++;
+      if (r.severity_override_json) activeOverrides++;
+
+      const channel = String(payload.channel || payload.category || '').toLowerCase();
+      const isQuantum = channel.includes('quantum') || channel.includes('pqc') || channel.includes('hndl') || String(r.rule_id).toLowerCase().includes('pqc');
+
+      if (isQuantum) {
+        exposure[sev].quantum++;
+        quantumVulnerableAssets.add(r.asset_id);
+      } else {
+        exposure[sev].classical++;
+        classicalFindings++;
+      }
+
+      const impact = Math.min(5, Math.max(1, Number(payload.impact || payload.business_impact || 3)));
+      const likelihood = Math.min(5, Math.max(1, Number(payload.likelihood || payload.residual_likelihood || 3)));
+      const rowObj = heatmap.find((h) => h.impact === impact);
+      if (rowObj) {
+        rowObj.cells[likelihood - 1].count++;
+      }
+
+      priorityFindings.push({
+        id: r.id,
+        asset_id: r.asset_id,
+        rule_id: r.rule_id,
+        component: r.component,
+        severity: sev,
+        channel: isQuantum ? 'Quantum' : 'Classical',
+        summary: payload.title || payload.summary || payload.message || r.rule_id,
+      });
+    }
+
+    const sevRank = { Critical: 0, High: 1, Medium: 2, Low: 3, Unknown: 4 };
+    priorityFindings.sort((a, b) => (sevRank[a.severity] ?? 9) - (sevRank[b.severity] ?? 9));
+
+    const filteredAssets = assetId ? assetRows.filter((a) => a.id === assetId) : assetRows;
+    let readyCount = 0;
+    for (const a of filteredAssets) {
+      const latest = a.latest_json ? JSON.parse(a.latest_json) : null;
+      if (latest?.hybrid_groups?.length) readyCount++;
+    }
+
+    const quantumReadiness =
+      filteredAssets.length === 0
+        ? 'Unavailable'
+        : `${readyCount}/${filteredAssets.length} Ready`;
+
+    const [recentScans] = await pool.query(
+      'SELECT id, host, port, status, worker_id, duration_seconds, created_at FROM scans ORDER BY created_at DESC LIMIT 8'
+    );
+
+    res.json({
+      scans: scanStats,
+      assessed_assets: filteredAssets.length,
+      critical_findings: criticalFindings,
+      high_findings: highFindings,
+      quantum_vulnerable_assets: quantumVulnerableAssets.size,
+      quantum_readiness: quantumReadiness,
+      total_findings: riskRows.length,
+      open_classical_findings: classicalFindings,
+      active_overrides: activeOverrides,
+      heatmap,
+      exposure,
+      priority_findings: priorityFindings.slice(0, 10),
+      recent_scans: recentScans,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/risk/register', async (req, res) => {
+  try {
+    const assetId = req.query.asset_id;
+    let sql = `SELECT id, asset_id, rule_id, component, state, observed, automated_severity,
+                      effective_severity, first_seen, last_seen, payload_json, treatment_json, severity_override_json
+               FROM risks`;
+    const params = [];
+    if (assetId) {
+      sql += ' WHERE asset_id = ?';
+      params.push(assetId);
+    }
+    sql += ' ORDER BY observed DESC, last_seen DESC';
+
+    const [rows] = await pool.execute(sql, params);
+    res.json(
+      rows.map((r) => ({
+        ...r,
+        payload: r.payload_json ? JSON.parse(r.payload_json) : null,
+        treatment: r.treatment_json ? (typeof r.treatment_json === 'string' ? JSON.parse(r.treatment_json) : r.treatment_json) : null,
+        severity_override: r.severity_override_json ? (typeof r.severity_override_json === 'string' ? JSON.parse(r.severity_override_json) : r.severity_override_json) : null,
+      }))
+    );
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/risk/treatment', requireAdminAuth, async (req, res) => {
+  const { risk_id: riskId, state = 'Open', owner = '', target_date: targetDate = '', notes = '' } = req.body || {};
+  if (!riskId) return res.status(400).json({ error: 'risk_id is required.' });
+  try {
+    const treatment = { owner, target_date: targetDate, notes, updated_at: new Date().toISOString(), actor: req.actor };
+    await pool.execute('UPDATE risks SET state = ?, treatment_json = ? WHERE id = ?', [
+      state,
+      JSON.stringify(treatment),
+      riskId,
+    ]);
+    await recordAudit(req.actor, 'risk_treatment', riskId, { state, owner, target_date: targetDate });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/risk/override', requireAdminAuth, async (req, res) => {
+  const { risk_id: riskId, severity, justification, expires_at: expiresAt } = req.body || {};
+  if (!riskId || !severity || !justification || !expiresAt) {
+    return res.status(400).json({ error: 'risk_id, severity, justification, and expires_at are required.' });
+  }
+  try {
+    const override = { severity, justification, expires_at: expiresAt, actor: req.actor, updated_at: new Date().toISOString() };
+    await pool.execute('UPDATE risks SET effective_severity = ?, severity_override_json = ? WHERE id = ?', [
+      severity,
+      JSON.stringify(override),
+      riskId,
+    ]);
+    await recordAudit(req.actor, 'severity_override', riskId, override);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/analytics/overview', async (_req, res) => {
+  try {
+    const [assets] = await pool.query('SELECT id, latest_json FROM assets');
+    const protocolCounts = {};
+    let hybridReady = 0;
+
+    for (const a of assets) {
+      const latest = a.latest_json ? JSON.parse(a.latest_json) : null;
+      if (!latest) continue;
+      if (latest.hybrid_groups?.length) hybridReady++;
+      for (const p of latest.protocols || []) {
+        if (p.enabled) {
+          const key = `${p.type} ${p.version}`;
+          protocolCounts[key] = (protocolCounts[key] || 0) + 1;
+        }
+      }
+    }
+
+    res.json({
+      total_assets: assets.length,
+      hybrid_ready_assets: hybridReady,
+      protocol_counts: protocolCounts,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/reports/export', async (_req, res) => {
+  try {
+    const [risks] = await pool.query(
+      'SELECT id, asset_id, rule_id, component, state, automated_severity, effective_severity, first_seen, last_seen FROM risks ORDER BY last_seen DESC'
+    );
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Content-Disposition', 'attachment; filename="sslscan-risk-report.json"');
+    res.send(JSON.stringify({ generated_at: new Date().toISOString(), risks }, null, 2));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/audit', async (_req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 100');
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+export default router;

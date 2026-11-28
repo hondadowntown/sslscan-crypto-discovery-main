@@ -1,0 +1,36 @@
+const TOKEN_KEY = 'sslscan_admin_token';
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'https://vestoncore.com/ssl/api').replace(/\/+$/, '');
+
+export function apiUrl(path) {
+  const clean = path.startsWith('/api/')
+    ? path.slice(4)
+    : path === '/api'
+      ? ''
+      : path;
+  return `${API_BASE}${clean.startsWith('/') ? clean : `/${clean}`}`;
+}
+
+export function getAdminToken() {
+  return localStorage.getItem(TOKEN_KEY) || '';
+}
+
+export function setAdminToken(token) {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+export async function apiFetch(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  const token = getAdminToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (options.body && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  const res = await fetch(apiUrl(path), { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
+}
