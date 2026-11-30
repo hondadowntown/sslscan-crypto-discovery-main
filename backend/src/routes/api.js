@@ -118,41 +118,110 @@ router.get('/scans/:id', async (req, res) => {
   }
 });
 
+function normalizeAssetMetadata(body = {}) {
+  return {
+    asset_id: String(body.asset_id || '').trim(),
+    asset_name: String(body.asset_name || '').trim(),
+    asset_type: String(body.asset_type || 'Server').trim(),
+    manufacturer: String(body.manufacturer || '').trim(),
+    model: String(body.model || '').trim(),
+    ip_address: String(body.ip_address || '').trim(),
+    hostname: String(body.hostname || '').trim(),
+    operating_system: String(body.operating_system || '').trim(),
+    os_version: String(body.os_version || '').trim(),
+    environment: String(body.environment || 'Production').trim(),
+    location: String(body.location || '').trim(),
+    asset_owner: String(body.asset_owner || '').trim(),
+    criticality: String(body.criticality || 'Medium').trim(),
+  };
+}
+
+async function queueAssetScan(body, conn = pool) {
+  const metadata = normalizeAssetMetadata(body);
+  const rawHost = body.host || metadata.hostname || metadata.ip_address;
+  const { host, port } = parseTarget(rawHost, body.port ?? 443);
+  const id = crypto.randomBytes(6).toString('hex');
+  const assetKey = `${host}:${port}`;
+  const nowSql = toMysqlDate();
+
+  const requestPayload = {
+    host,
+    port,
+    timeout: Math.min(Math.max(Number(body.timeout) || 10, 2), 60),
+    certificate: body.certificate !== undefined ? Boolean(body.certificate) : true,
+    groups: body.groups !== undefined ? Boolean(body.groups) : true,
+    signatures: body.signatures !== undefined ? Boolean(body.signatures) : true,
+    asset_metadata: metadata,
+  };
+
+  await conn.execute(
+    `INSERT INTO assets (id, host, port, first_observed, last_observed, context_json, context_revision)
+     VALUES (?, ?, ?, ?, ?, ?, 1)
+     ON DUPLICATE KEY UPDATE
+       context_json = VALUES(context_json),
+       context_revision = context_revision + 1`,
+    [assetKey, host, port, nowSql, nowSql, JSON.stringify(metadata)]
+  );
+
+  await conn.execute(
+    `INSERT INTO scans (id, host, port, status, assessment_status, request_json, message, created_at)
+     VALUES (?, ?, ?, 'Queued', 'pending', ?, 'Queued for remote Python worker.', ?)`,
+    [id, host, port, JSON.stringify(requestPayload), nowSql]
+  );
+
+  await recordAudit('dashboard-user', 'scan_queued', id, `Queued scan for ${assetKey} (${metadata.asset_name || metadata.asset_id || host})`, conn);
+  return { id, host, port, asset_id: metadata.asset_id || assetKey, status: 'Queued' };
+}
+
 router.post('/scans', async (req, res) => {
   try {
-    const {
-      host: rawHost,
-      port: rawPort = 443,
-      timeout = 10,
-      certificate = true,
-      groups = true,
-      signatures = true,
-      authorized = false,
-    } = req.body || {};
-    if (!authorized) {
+    if (!req.body?.authorized) {
       return res.status(400).json({ error: 'Confirm authorization before starting a scan.' });
     }
-    const { host, port } = parseTarget(rawHost, rawPort);
-    const id = crypto.randomBytes(6).toString('hex');
-    const requestPayload = {
-      host,
-      port,
-      timeout: Math.min(Math.max(Number(timeout) || 10, 2), 60),
-      certificate: Boolean(certificate),
-      groups: Boolean(groups),
-      signatures: Boolean(signatures),
-    };
-
-    await pool.execute(
-      `INSERT INTO scans (id, host, port, status, assessment_status, request_json, message, created_at)
-       VALUES (?, ?, ?, 'Queued', 'pending', ?, 'Queued for remote Python worker.', ?)`,
-      [id, host, port, JSON.stringify(requestPayload), toMysqlDate()]
-    );
-    await recordAudit('dashboard-user', 'scan_queued', id, `Queued scan for ${host}:${port}`);
-
-    res.status(202).json({ id, host, port, status: 'Queued' });
+    const created = await queueAssetScan(req.body);
+    res.status(202).json(created);
   } catch (err) {
     res.status(400).json({ error: err.message });
+  }
+});
+
+router.post('/scans/bulk', async (req, res) => {
+  const { items, authorized = false } = req.body || {};
+  if (!authorized) {
+    return res.status(400).json({ error: 'Confirm authorization before importing and scanning assets.' });
+  }
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'Provide at least one asset row.' });
+  }
+  if (items.length > 500) {
+    return res.status(400).json({ error: 'Maximum 500 rows per Excel upload.' });
+  }
+
+  const conn = await pool.getConnection();
+  const queued = [];
+  const errors = [];
+  try {
+    await conn.beginTransaction();
+    for (let i = 0; i < items.length; i++) {
+      try {
+        const created = await queueAssetScan(items[i], conn);
+        queued.push(created);
+      } catch (err) {
+        errors.push({ row: i + 1, error: err.message });
+      }
+    }
+    await conn.commit();
+    res.status(202).json({
+      queued_count: queued.length,
+      error_count: errors.length,
+      scans: queued,
+      errors,
+    });
+  } catch (err) {
+    await conn.rollback();
+    res.status(500).json({ error: err.message });
+  } finally {
+    conn.release();
   }
 });
 

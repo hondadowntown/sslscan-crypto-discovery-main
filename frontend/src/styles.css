@@ -48,11 +48,19 @@ h3 { font-size: 15px; }
   text-decoration: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 18px;
-  font-weight: 750;
-  padding: 0 8px 22px;
+  justify-content: center;
+  padding: 0 4px 18px;
   cursor: pointer;
+}
+
+.brand-logo {
+  display: block;
+  width: 100%;
+  max-width: 194px;
+  height: auto;
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 8px 10px;
 }
 
 .brand b {

@@ -1,5 +1,52 @@
 import React, { useEffect, useState } from 'react';
+import * as XLSX from 'xlsx';
 import { apiFetch, apiUrl, getAdminToken, setAdminToken } from './api.js';
+
+const ASSET_TYPES = ['Server', 'Network', 'Database', 'Storage', 'Endpoint', 'CCTV', 'Firewall', 'Switch', 'Load Balancer', 'Other'];
+const MANUFACTURERS = ['Dell', 'HP', 'Cisco', 'Fortinet', 'Microsoft', 'VMware', 'Palo Alto', 'Juniper', 'IBM', 'Lenovo', 'Other'];
+const OPERATING_SYSTEMS = ['Windows', 'Linux', 'VMware', 'Cisco IOS', 'FortiOS', 'macOS', 'FreeBSD', 'Embedded / Firmware', 'Other'];
+const ENVIRONMENTS = ['Production', 'Development', 'Testing', 'Staging', 'UAT'];
+const LOCATIONS = ['Data Center', 'Branch', 'Cloud', 'Head Office', 'Remote'];
+const CRITICALITIES = ['Critical', 'High', 'Medium', 'Low'];
+
+const EXCEL_HEADERS = [
+  'Asset ID',
+  'Asset Name',
+  'Asset Type',
+  'Manufacturer',
+  'Model',
+  'IP Address',
+  'Hostname',
+  'Operating System',
+  'OS/Firmware Version',
+  'Environment',
+  'Location',
+  'Asset Owner',
+  'Criticality',
+  'Port',
+];
+
+const INITIAL_SCAN_FORM = {
+  asset_id: '',
+  asset_name: '',
+  asset_type: 'Server',
+  manufacturer: 'Dell',
+  model: '',
+  ip_address: '',
+  hostname: '',
+  operating_system: 'Linux',
+  os_version: '',
+  environment: 'Production',
+  location: 'Data Center',
+  asset_owner: '',
+  criticality: 'High',
+  port: 443,
+  timeout: 10,
+  certificate: true,
+  groups: true,
+  signatures: true,
+  authorized: false,
+};
 
 const NAV_DISCOVERY = [
   { id: 'new', label: 'New Scan' },
@@ -64,15 +111,10 @@ export default function App() {
   const [analytics, setAnalytics] = useState(null);
   const [audit, setAudit] = useState([]);
 
-  const [scanForm, setScanForm] = useState({
-    host: '',
-    port: 443,
-    timeout: 10,
-    certificate: true,
-    groups: true,
-    signatures: true,
-    authorized: false,
-  });
+  const [scanForm, setScanForm] = useState(INITIAL_SCAN_FORM);
+  const [excelRows, setExcelRows] = useState([]);
+  const [excelFileName, setExcelFileName] = useState('');
+  const [bulkAuthorized, setBulkAuthorized] = useState(false);
 
   async function loadAll() {
     try {
@@ -117,7 +159,95 @@ export default function App() {
         type: 'ok',
         text: `Scan ${created.id} queued for ${created.host}:${created.port}. Remote Python worker will pick it up.`,
       });
-      setScanForm((f) => ({ ...f, host: '', authorized: false }));
+      setScanForm({ ...INITIAL_SCAN_FORM });
+      await loadAll();
+      setTab('history');
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    }
+  }
+
+  function downloadExcelTemplate() {
+    const sample = [{
+      'Asset ID': 'AST-001',
+      'Asset Name': 'Core Web Server',
+      'Asset Type': 'Server',
+      Manufacturer: 'Dell',
+      Model: 'PowerEdge R750',
+      'IP Address': '192.168.10.20',
+      Hostname: 'example.com',
+      'Operating System': 'Linux',
+      'OS/Firmware Version': 'Ubuntu 24.04 LTS',
+      Environment: 'Production',
+      Location: 'Data Center',
+      'Asset Owner': 'Infrastructure Team',
+      Criticality: 'Critical',
+      Port: 443,
+    }];
+    const ws = XLSX.utils.json_to_sheet(sample, { header: EXCEL_HEADERS });
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Assets');
+    XLSX.writeFile(wb, 'sslscan-assets-template.xlsx');
+  }
+
+  function handleExcelUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setExcelFileName(file.name);
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const wb = XLSX.read(evt.target.result, { type: 'array' });
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const raw = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+        const mapped = raw.map((row) => {
+          const get = (...keys) => {
+            for (const k of keys) {
+              const found = Object.keys(row).find((rk) => rk.trim().toLowerCase() === k.toLowerCase());
+              if (found && String(row[found]).trim() !== '') return String(row[found]).trim();
+            }
+            return '';
+          };
+          return {
+            asset_id: get('Asset ID', 'asset_id'),
+            asset_name: get('Asset Name', 'asset_name'),
+            asset_type: get('Asset Type', 'asset_type') || 'Server',
+            manufacturer: get('Manufacturer', 'manufacturer'),
+            model: get('Model', 'model'),
+            ip_address: get('IP Address', 'ip_address', 'IP'),
+            hostname: get('Hostname', 'hostname', 'Host'),
+            operating_system: get('Operating System', 'operating_system', 'OS'),
+            os_version: get('OS/Firmware Version', 'os_version', 'Version'),
+            environment: get('Environment', 'environment') || 'Production',
+            location: get('Location', 'location'),
+            asset_owner: get('Asset Owner', 'asset_owner', 'Owner'),
+            criticality: get('Criticality', 'criticality') || 'Medium',
+            port: Number(get('Port', 'port')) || 443,
+          };
+        });
+        setExcelRows(mapped);
+        setMessage({ type: 'ok', text: `Loaded ${mapped.length} row(s) from ${file.name}. Review below and click Import & Queue Scans.` });
+      } catch (err) {
+        setMessage({ type: 'error', text: `Could not parse Excel file: ${err.message}` });
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  async function handleBulkScan() {
+    setMessage(null);
+    try {
+      const res = await apiFetch('/api/scans/bulk', {
+        method: 'POST',
+        body: JSON.stringify({ items: excelRows, authorized: bulkAuthorized }),
+      });
+      setMessage({
+        type: 'ok',
+        text: `Queued ${res.queued_count} scan(s)${res.error_count ? ` (${res.error_count} skipped)` : ''}.`,
+      });
+      setExcelRows([]);
+      setExcelFileName('');
+      setBulkAuthorized(false);
       await loadAll();
       setTab('history');
     } catch (err) {
@@ -157,11 +287,7 @@ export default function App() {
     <div className="shell">
       <aside className="sidebar">
         <div className="brand" onClick={() => setTab('overview')}>
-          <b aria-hidden="true">S</b>
-          <span>
-            SSLScan
-            <small>Cryptographic asset discovery</small>
-          </span>
+          <img src="/zeno-logo.png" alt="ZENO Quantum Clarity" className="brand-logo" />
         </div>
 
         <nav aria-label="Dashboard">
@@ -452,75 +578,263 @@ export default function App() {
         )}
 
         {tab === 'new' && (
-          <section className="card">
-            <form className="form" onSubmit={handleStartScan}>
-              <label>
-                Target host or URL
-                <input
-                  type="text"
-                  required
-                  placeholder="example.com or 127.0.0.1:8445"
-                  value={scanForm.host}
-                  onChange={(e) => setScanForm({ ...scanForm, host: e.target.value })}
-                />
-              </label>
-              <label>
-                Port
-                <input
-                  type="number"
-                  min={1}
-                  max={65535}
-                  value={scanForm.port}
-                  onChange={(e) => setScanForm({ ...scanForm, port: Number(e.target.value) })}
-                />
-              </label>
-              <label>
-                Timeout (seconds)
-                <input
-                  type="number"
-                  min={2}
-                  max={60}
-                  value={scanForm.timeout}
-                  onChange={(e) => setScanForm({ ...scanForm, timeout: Number(e.target.value) })}
-                />
-              </label>
-              <label className="scan-check wide">
-                <input
-                  type="checkbox"
-                  checked={scanForm.certificate}
-                  onChange={(e) => setScanForm({ ...scanForm, certificate: e.target.checked })}
-                />
-                Include certificate chain metadata
-              </label>
-              <label className="scan-check wide">
-                <input
-                  type="checkbox"
-                  checked={scanForm.groups}
-                  onChange={(e) => setScanForm({ ...scanForm, groups: e.target.checked })}
-                />
-                Enumerate all key-exchange groups (PQC / hybrid)
-              </label>
-              <label className="scan-check wide">
-                <input
-                  type="checkbox"
-                  checked={scanForm.signatures}
-                  onChange={(e) => setScanForm({ ...scanForm, signatures: e.target.checked })}
-                />
-                Show signature algorithms
-              </label>
-              <label className="scan-check wide">
-                <input
-                  type="checkbox"
-                  checked={scanForm.authorized}
-                  onChange={(e) => setScanForm({ ...scanForm, authorized: e.target.checked })}
-                />
-                I confirm I am authorized to scan this target
-              </label>
-              <div className="wide">
-                <button type="submit" className="primary">Start scan</button>
+          <>
+            <section className="card">
+              <div className="section-head" style={{ marginBottom: 12 }}>
+                <div>
+                  <h2>Asset Intake &amp; New Scan</h2>
+                  <p className="muted">Enter asset inventory details before queuing the TLS scan.</p>
+                </div>
+                <button type="button" className="button" onClick={downloadExcelTemplate}>
+                  Download Excel Template (.xlsx)
+                </button>
               </div>
-            </form>
-          </section>
+
+              <form className="form" onSubmit={handleStartScan}>
+                <label>
+                  1. Asset ID
+                  <input
+                    type="text"
+                    required
+                    placeholder="Unique asset ID (e.g. AST-001)"
+                    value={scanForm.asset_id}
+                    onChange={(e) => setScanForm({ ...scanForm, asset_id: e.target.value })}
+                  />
+                </label>
+                <label>
+                  2. Asset Name
+                  <input
+                    type="text"
+                    required
+                    placeholder="Server, firewall, switch, database..."
+                    value={scanForm.asset_name}
+                    onChange={(e) => setScanForm({ ...scanForm, asset_name: e.target.value })}
+                  />
+                </label>
+                <label>
+                  3. Asset Type
+                  <select
+                    value={scanForm.asset_type}
+                    onChange={(e) => setScanForm({ ...scanForm, asset_type: e.target.value })}
+                  >
+                    {ASSET_TYPES.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                  </select>
+                </label>
+                <label>
+                  4. Manufacturer
+                  <select
+                    value={scanForm.manufacturer}
+                    onChange={(e) => setScanForm({ ...scanForm, manufacturer: e.target.value })}
+                  >
+                    {MANUFACTURERS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                  </select>
+                </label>
+                <label>
+                  5. Model
+                  <input
+                    type="text"
+                    placeholder="Hardware or device model"
+                    value={scanForm.model}
+                    onChange={(e) => setScanForm({ ...scanForm, model: e.target.value })}
+                  />
+                </label>
+                <label>
+                  6. IP Address
+                  <input
+                    type="text"
+                    placeholder="e.g. 192.168.10.20"
+                    value={scanForm.ip_address}
+                    onChange={(e) => setScanForm({ ...scanForm, ip_address: e.target.value })}
+                  />
+                </label>
+                <label>
+                  7. Hostname
+                  <input
+                    type="text"
+                    placeholder="Device hostname (e.g. example.com)"
+                    value={scanForm.hostname}
+                    onChange={(e) => setScanForm({ ...scanForm, hostname: e.target.value })}
+                  />
+                </label>
+                <label>
+                  8. Operating System
+                  <select
+                    value={scanForm.operating_system}
+                    onChange={(e) => setScanForm({ ...scanForm, operating_system: e.target.value })}
+                  >
+                    {OPERATING_SYSTEMS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                  </select>
+                </label>
+                <label>
+                  9. OS/Firmware Version
+                  <input
+                    type="text"
+                    placeholder="Installed version"
+                    value={scanForm.os_version}
+                    onChange={(e) => setScanForm({ ...scanForm, os_version: e.target.value })}
+                  />
+                </label>
+                <label>
+                  10. Environment
+                  <select
+                    value={scanForm.environment}
+                    onChange={(e) => setScanForm({ ...scanForm, environment: e.target.value })}
+                  >
+                    {ENVIRONMENTS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                  </select>
+                </label>
+                <label>
+                  11. Location
+                  <select
+                    value={scanForm.location}
+                    onChange={(e) => setScanForm({ ...scanForm, location: e.target.value })}
+                  >
+                    {LOCATIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                  </select>
+                </label>
+                <label>
+                  12. Asset Owner
+                  <input
+                    type="text"
+                    placeholder="Responsible department/person"
+                    value={scanForm.asset_owner}
+                    onChange={(e) => setScanForm({ ...scanForm, asset_owner: e.target.value })}
+                  />
+                </label>
+                <label>
+                  13. Criticality
+                  <select
+                    value={scanForm.criticality}
+                    onChange={(e) => setScanForm({ ...scanForm, criticality: e.target.value })}
+                  >
+                    {CRITICALITIES.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                  </select>
+                </label>
+                <label>
+                  TLS Port
+                  <input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={scanForm.port}
+                    onChange={(e) => setScanForm({ ...scanForm, port: Number(e.target.value) })}
+                  />
+                </label>
+                <label>
+                  Timeout (seconds)
+                  <input
+                    type="number"
+                    min={2}
+                    max={60}
+                    value={scanForm.timeout}
+                    onChange={(e) => setScanForm({ ...scanForm, timeout: Number(e.target.value) })}
+                  />
+                </label>
+
+                <label className="scan-check wide">
+                  <input
+                    type="checkbox"
+                    checked={scanForm.certificate}
+                    onChange={(e) => setScanForm({ ...scanForm, certificate: e.target.checked })}
+                  />
+                  Include certificate chain metadata
+                </label>
+                <label className="scan-check wide">
+                  <input
+                    type="checkbox"
+                    checked={scanForm.groups}
+                    onChange={(e) => setScanForm({ ...scanForm, groups: e.target.checked })}
+                  />
+                  Enumerate all key-exchange groups (PQC / hybrid)
+                </label>
+                <label className="scan-check wide">
+                  <input
+                    type="checkbox"
+                    checked={scanForm.signatures}
+                    onChange={(e) => setScanForm({ ...scanForm, signatures: e.target.checked })}
+                  />
+                  Show signature algorithms
+                </label>
+                <label className="scan-check wide">
+                  <input
+                    type="checkbox"
+                    checked={scanForm.authorized}
+                    onChange={(e) => setScanForm({ ...scanForm, authorized: e.target.checked })}
+                  />
+                  I confirm I am authorized to scan this target (uses Hostname or IP Address)
+                </label>
+                <div className="wide">
+                  <button type="submit" className="primary">Save Asset &amp; Start Scan</button>
+                </div>
+              </form>
+            </section>
+
+            <section className="card">
+              <div className="section-head" style={{ marginBottom: 10 }}>
+                <div>
+                  <h2>Bulk Excel Upload (.xlsx / .xls / .csv)</h2>
+                  <p className="muted">Download the Excel template, fill in your assets, and upload it to queue all scans at once.</p>
+                </div>
+                <button type="button" onClick={downloadExcelTemplate}>
+                  Download Template (.xlsx)
+                </button>
+              </div>
+              <div className="inline" style={{ marginBottom: 12 }}>
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  onChange={handleExcelUpload}
+                />
+                {excelFileName && <span className="muted">Loaded: {excelFileName} ({excelRows.length} rows)</span>}
+              </div>
+
+              {excelRows.length > 0 && (
+                <>
+                  <div className="table" style={{ maxHeight: 280, marginBottom: 12 }}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Asset ID</th>
+                          <th>Asset Name</th>
+                          <th>Type</th>
+                          <th>IP Address</th>
+                          <th>Hostname</th>
+                          <th>Port</th>
+                          <th>Environment</th>
+                          <th>Criticality</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {excelRows.map((r, idx) => (
+                          <tr key={idx}>
+                            <td>{r.asset_id || '-'}</td>
+                            <td>{r.asset_name || '-'}</td>
+                            <td>{r.asset_type}</td>
+                            <td>{r.ip_address || '-'}</td>
+                            <td>{r.hostname || '-'}</td>
+                            <td>{r.port}</td>
+                            <td>{r.environment}</td>
+                            <td><span className={sevBadge(r.criticality)}>{r.criticality}</span></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <label className="scan-check" style={{ marginBottom: 10 }}>
+                    <input
+                      type="checkbox"
+                      checked={bulkAuthorized}
+                      onChange={(e) => setBulkAuthorized(e.target.checked)}
+                    />
+                    I confirm I am authorized to scan all {excelRows.length} uploaded asset(s)
+                  </label>
+                  <button type="button" className="primary" onClick={handleBulkScan}>
+                    Import &amp; Queue {excelRows.length} Scan(s)
+                  </button>
+                </>
+              )}
+            </section>
+          </>
         )}
 
         {tab === 'history' && (
@@ -579,21 +893,36 @@ export default function App() {
               <table>
                 <thead>
                   <tr>
-                    <th>Asset</th>
+                    <th>Asset ID</th>
+                    <th>Asset Name</th>
+                    <th>Type</th>
+                    <th>Target</th>
+                    <th>OS / Version</th>
+                    <th>Environment</th>
+                    <th>Location</th>
+                    <th>Owner</th>
+                    <th>Criticality</th>
                     <th>Latest Scan</th>
-                    <th>First Observed</th>
-                    <th>Last Observed</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {assets.map((a) => (
-                    <tr key={a.id}>
-                      <td>{a.id}</td>
-                      <td><code>{a.latest_scan_id || '-'}</code></td>
-                      <td>{a.first_observed}</td>
-                      <td>{a.last_observed}</td>
-                    </tr>
-                  ))}
+                  {assets.map((a) => {
+                    const ctx = a.context || {};
+                    return (
+                      <tr key={a.id}>
+                        <td>{ctx.asset_id || '-'}</td>
+                        <td>{ctx.asset_name || '-'}</td>
+                        <td>{ctx.asset_type || '-'}</td>
+                        <td>{a.id}</td>
+                        <td>{[ctx.operating_system, ctx.os_version].filter(Boolean).join(' ') || '-'}</td>
+                        <td>{ctx.environment || '-'}</td>
+                        <td>{ctx.location || '-'}</td>
+                        <td>{ctx.asset_owner || '-'}</td>
+                        <td>{ctx.criticality ? <span className={sevBadge(ctx.criticality)}>{ctx.criticality}</span> : '-'}</td>
+                        <td><code>{a.latest_scan_id || '-'}</code></td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
