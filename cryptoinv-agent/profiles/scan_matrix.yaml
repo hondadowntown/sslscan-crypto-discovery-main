@@ -1,0 +1,35 @@
+schema_version: 1
+matrix:
+  tls_endpoint:
+    typical_ports: [443, 8443, 9443]
+    tools: [openssl, nmap, testssl, pqcscan]
+  starttls_service:
+    typical_ports: [25, 587, 110, 143, 21, 389, 5222]
+    tools: [openssl, testssl, nmap]
+  ldaps_service:
+    typical_ports: [636, 3269]
+    tools: [openssl, nmap, testssl, pqcscan]
+  database_tls:
+    typical_ports: [5432, 3306, 1433]
+    tools: [testssl, openssl, nmap]
+  ssh_server:
+    typical_ports: [22, 2222]
+    tools: [ssh_audit, pqcscan, nmap]
+  rdp_service:
+    typical_ports: [3389]
+    tools: [nmap, openssl]
+  vpn_ike:
+    typical_ports: [500, 4500]
+    tools: []
+  vpn_openvpn_tls:
+    typical_ports: [1194]
+    tools: [openssl, nmap]
+  mq_or_stream_tls:
+    typical_ports: [9093, 5671, 8883, 4222]
+    tools: [openssl, nmap, testssl, pqcscan]
+  http_plain:
+    typical_ports: [80, 8080]
+    tools: []
+  unknown_service:
+    typical_ports: []
+    tools: [openssl]
