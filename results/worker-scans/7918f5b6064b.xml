@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document title="SSLScan Results" version="2.2.3-static" web="http://github.com/rbsec/sslscan">
+  <error><![CDATA[Could not open a connection to host tls-v1-0.badssl.com (104.154.89.105) on port 443 (connect: Timed out).]]></error>
+</document>

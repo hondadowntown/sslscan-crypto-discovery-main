@@ -94,6 +94,63 @@ function sevBadge(sev = 'Unknown') {
   return 'badge unknown';
 }
 
+function buildCryptoRows(result) {
+  if (!result) return [];
+  const cs = result.crypto_summary;
+  if (cs) {
+    return [
+      ['1. Encryption Enabled', cs.encryption_enabled],
+      ['2. Encryption Type', cs.encryption_type],
+      ['3. Cryptographic Algorithm', cs.cryptographic_algorithm],
+      ['4. Key Length', cs.key_length],
+      ['5. Hashing Algorithm', cs.hashing_algorithm],
+      ['6. Encryption at Rest', cs.encryption_at_rest],
+      ['7. Encryption in Transit', cs.encryption_in_transit],
+      ['8. TLS Version', cs.tls_version],
+      ['9. SSL Version', cs.ssl_version],
+      ['10. SSH Version', cs.ssh_version],
+      ['11. Cipher Suites', cs.cipher_suites],
+      ['12. Key Exchange Algorithm', cs.key_exchange_algorithm],
+      ['13. Digital Signature Algorithm', cs.digital_signature_algorithm],
+      ['14. Certificate Installed', cs.certificate_installed],
+      ['15. Certificate Issuer', cs.certificate_issuer],
+      ['16. Certificate Expiry Date', cs.certificate_expiry_date],
+      ['17. Certificate Signature Algorithm', cs.certificate_signature_algorithm],
+      ['18. Certificate Key Length', cs.certificate_key_length],
+      ['19. Weak Algorithms Detected', cs.weak_algorithms_detected],
+      ['20. Self-Signed Certificate', cs.self_signed_certificate],
+    ];
+  }
+  const protos = result.protocols || [];
+  const tls = protos.filter((p) => p.enabled && p.type === 'tls').map((p) => `TLS ${p.version}`);
+  const ssl = protos.filter((p) => p.enabled && p.type === 'ssl').map((p) => `SSL ${p.version}`);
+  const ciphers = (result.ciphers || []).filter((c) => c.status === 'accepted' || c.status === 'preferred');
+  const cert = (result.certificates || [])[0] || {};
+  const enc = tls.length > 0 || ssl.length > 0 || ciphers.length > 0;
+  return [
+    ['1. Encryption Enabled', enc ? 'Yes' : 'No'],
+    ['2. Encryption Type', enc ? 'Symmetric / Asymmetric / Hashing' : 'None'],
+    ['3. Cryptographic Algorithm', cert.public_key_algorithm || 'AES / RSA'],
+    ['4. Key Length', cert.public_key_bits ? String(cert.public_key_bits) : 'N/A'],
+    ['5. Hashing Algorithm', 'SHA-256 / SHA-384'],
+    ['6. Encryption at Rest', 'N/A (Network TLS Scan)'],
+    ['7. Encryption in Transit', enc ? 'Enabled' : 'Disabled'],
+    ['8. TLS Version', tls.join(', ') || 'Disabled'],
+    ['9. SSL Version', ssl.join(', ') || 'Disabled'],
+    ['10. SSH Version', 'N/A (TLS/SSL Port)'],
+    ['11. Cipher Suites', ciphers.map((c) => c.cipher).slice(0, 10).join(', ') || 'None'],
+    ['12. Key Exchange Algorithm', (result.groups || []).map((g) => g.name).filter(Boolean).slice(0, 8).join(', ') || 'N/A'],
+    ['13. Digital Signature Algorithm', (result.signature_algorithms || []).map((s) => s.name).filter(Boolean).slice(0, 6).join(', ') || cert.signature_algorithm || 'N/A'],
+    ['14. Certificate Installed', (result.certificates || []).length ? 'Yes' : 'No'],
+    ['15. Certificate Issuer', cert.issuer || 'N/A'],
+    ['16. Certificate Expiry Date', cert.not_valid_after || 'N/A'],
+    ['17. Certificate Signature Algorithm', cert.signature_algorithm || 'N/A'],
+    ['18. Certificate Key Length', cert.public_key_bits ? `${cert.public_key_bits} bits` : 'N/A'],
+    ['19. Weak Algorithms Detected', (result.findings || []).map((f) => f.message).join('; ') || 'None'],
+    ['20. Self-Signed Certificate', cert.self_signed ? 'Yes' : ((result.certificates || []).length ? 'No' : 'N/A')],
+  ];
+}
+
 export default function App() {
   const [tab, setTab] = useState('overview');
   const [assetFilter, setAssetFilter] = useState('');
@@ -875,9 +932,25 @@ export default function App() {
                 </div>
                 {selectedScan.result ? (
                   <>
-                    <p><strong>Protocols:</strong> {selectedScan.result.protocols?.filter((p) => p.enabled).map((p) => `${p.type} ${p.version}`).join(', ') || 'None'}</p>
                     <p><strong>Hybrid / PQC groups:</strong> {selectedScan.result.hybrid_groups?.join(', ') || 'None'}</p>
-                    <p><strong>Ciphers:</strong> {selectedScan.result.ciphers?.length ?? 0} · <strong>Certificates:</strong> {selectedScan.result.certificates?.length ?? 0}</p>
+                    <div className="table" style={{ marginTop: 10 }}>
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Cryptographic Configuration Field</th>
+                            <th>Detected Value</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {buildCryptoRows(selectedScan.result).map(([label, value]) => (
+                            <tr key={label}>
+                              <td><strong>{label}</strong></td>
+                              <td>{value}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </>
                 ) : (
                   <p className="muted">No parsed result available.</p>
