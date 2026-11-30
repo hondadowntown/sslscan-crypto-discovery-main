@@ -1,0 +1,13 @@
+fastapi<1.0.0,>=0.115.0
+httpx<1.0.0,>=0.27.0
+jsonschema<5.0.0,>=4.23.0
+pydantic<3.0.0,>=2.9.0
+pyyaml<7.0.0,>=6.0.2
+typer<1.0.0,>=0.12.0
+uvicorn<1.0.0,>=0.30.0
+
+[dev]
+mypy>=1.11.0
+pytest>=8.3.0
+types-PyYAML>=6.0.12
+types-jsonschema>=4.23.0

@@ -1,46 +1,45 @@
 import React, { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { apiFetch, apiUrl, getAdminToken, setAdminToken } from './api.js';
+import QuantumReadinessView from './QuantumReadinessView.jsx';
 
-const ASSET_TYPES = ['Server', 'Network', 'Database', 'Storage', 'Endpoint', 'CCTV', 'Firewall', 'Switch', 'Load Balancer', 'Other'];
-const MANUFACTURERS = ['Dell', 'HP', 'Cisco', 'Fortinet', 'Microsoft', 'VMware', 'Palo Alto', 'Juniper', 'IBM', 'Lenovo', 'Other'];
-const OPERATING_SYSTEMS = ['Windows', 'Linux', 'VMware', 'Cisco IOS', 'FortiOS', 'macOS', 'FreeBSD', 'Embedded / Firmware', 'Other'];
-const ENVIRONMENTS = ['Production', 'Development', 'Testing', 'Staging', 'UAT'];
-const LOCATIONS = ['Data Center', 'Branch', 'Cloud', 'Head Office', 'Remote'];
-const CRITICALITIES = ['Critical', 'High', 'Medium', 'Low'];
+const ASSET_TYPES = ['Auto-detect', 'Server', 'Network', 'Database', 'Storage', 'Endpoint', 'CCTV', 'Firewall', 'Switch', 'Load Balancer', 'Other'];
+const DEPLOYMENT_MODELS = ['On-premises', 'Cloud', 'Hybrid'];
+const HOSTING_PLATFORMS = ['On-premises', 'AWS', 'Azure', 'GCP', 'Private Cloud', 'SaaS', 'Hybrid'];
+const DISCOVERY_METHODS = [
+  { id: 'individual', label: 'Add Individual Assets', hint: 'Manually specify known infrastructure targets.' },
+  { id: 'subnet', label: 'Automatic Subnet Discovery', hint: 'Discover live assets within authorized network ranges.' },
+  { id: 'both', label: 'Both — Individual Assets and Subnets', hint: 'Combine known targets with automatic discovery.' },
+];
+const ENVIRONMENTS = ['Production', 'Disaster Recovery', 'UAT', 'Development', 'Testing', 'Shared'];
 
 const EXCEL_HEADERS = [
-  'Asset ID',
+  'Application / System Name',
+  'Application Environment',
+  'Infrastructure Deployment Model',
+  'Hosting Platform',
+  'Data Center / Location',
+  'IP Address / FQDN',
   'Asset Name',
   'Asset Type',
-  'Manufacturer',
-  'Model',
-  'IP Address',
-  'Hostname',
-  'Operating System',
-  'OS/Firmware Version',
-  'Environment',
-  'Location',
-  'Asset Owner',
-  'Criticality',
-  'Port',
+  'Service Ports',
 ];
 
-const INITIAL_SCAN_FORM = {
-  asset_id: '',
-  asset_name: '',
-  asset_type: 'Server',
-  manufacturer: 'Dell',
-  model: '',
+const EMPTY_INFRA_ASSET = {
   ip_address: '',
-  hostname: '',
-  operating_system: 'Linux',
-  os_version: '',
+  asset_name: '',
+  asset_type: 'Auto-detect',
+  service_ports: '443',
+};
+
+const INITIAL_SCOPE_FORM = {
+  application_name: '',
   environment: 'Production',
-  location: 'Data Center',
-  asset_owner: '',
-  criticality: 'High',
-  port: 443,
+  deployment_model: 'Hybrid',
+  hosting_platform: 'On-premises',
+  location: '',
+  discovery_method: 'individual',
+  subnet_cidr: '',
   timeout: 10,
   certificate: true,
   groups: true,
@@ -178,7 +177,8 @@ export default function App() {
   const [analytics, setAnalytics] = useState(null);
   const [audit, setAudit] = useState([]);
 
-  const [scanForm, setScanForm] = useState(INITIAL_SCAN_FORM);
+  const [scopeForm, setScopeForm] = useState(INITIAL_SCOPE_FORM);
+  const [infraAssets, setInfraAssets] = useState([{ ...EMPTY_INFRA_ASSET }]);
   const [excelRows, setExcelRows] = useState([]);
   const [excelFileName, setExcelFileName] = useState('');
   const [bulkAuthorized, setBulkAuthorized] = useState(true);
@@ -244,15 +244,83 @@ export default function App() {
     e.preventDefault();
     setMessage(null);
     try {
-      const created = await apiFetch('/api/scans', {
+      const items = [];
+      const useIndividual = scopeForm.discovery_method === 'individual' || scopeForm.discovery_method === 'both';
+      const useSubnet = scopeForm.discovery_method === 'subnet' || scopeForm.discovery_method === 'both';
+
+      if (useIndividual) {
+        for (const asset of infraAssets) {
+          const target = (asset.ip_address || asset.asset_name || '').trim();
+          if (!target) {
+            throw new Error('Each individual asset requires an IP Address / FQDN.');
+          }
+          const ports = String(asset.service_ports || '443')
+            .split(',')
+            .map((p) => Number(p.trim()))
+            .filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535);
+          const portList = ports.length ? ports : [443];
+
+          for (const port of portList) {
+            items.push({
+              application_name: scopeForm.application_name,
+              environment: scopeForm.environment,
+              hosting_type: scopeForm.hosting_platform,
+              deployment_type: scopeForm.deployment_model,
+              location: scopeForm.location,
+              asset_name: asset.asset_name || scopeForm.application_name,
+              ip_address: target,
+              hostname: target,
+              asset_type: asset.asset_type,
+              service_ports: String(port),
+              port,
+              timeout: scopeForm.timeout,
+              certificate: scopeForm.certificate,
+              groups: scopeForm.groups,
+              signatures: scopeForm.signatures,
+            });
+          }
+        }
+      }
+
+      if (useSubnet) {
+        const rawTargets = String(scopeForm.subnet_cidr || '')
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean);
+        if (rawTargets.length === 0) {
+          throw new Error('Enter at least one Subnet / IP / Host target for subnet discovery.');
+        }
+        for (const t of rawTargets) {
+          items.push({
+            application_name: scopeForm.application_name,
+            environment: scopeForm.environment,
+            hosting_type: scopeForm.hosting_platform,
+            deployment_type: scopeForm.deployment_model,
+            location: scopeForm.location,
+            asset_name: `${scopeForm.application_name} (${t})`,
+            ip_address: t,
+            hostname: t,
+            asset_type: 'Auto-detect',
+            service_ports: '443',
+            port: 443,
+            timeout: scopeForm.timeout,
+            certificate: scopeForm.certificate,
+            groups: scopeForm.groups,
+            signatures: scopeForm.signatures,
+          });
+        }
+      }
+
+      const res = await apiFetch('/api/scans/bulk', {
         method: 'POST',
-        body: JSON.stringify(scanForm),
+        body: JSON.stringify({ items, authorized: scopeForm.authorized }),
       });
       setMessage({
         type: 'ok',
-        text: `Request Created (${created.id}) for ${created.host}:${created.port}. Waiting for local Docker worker.`,
+        text: `Request Created for ${res.queued_count} endpoint(s) under "${scopeForm.application_name}".`,
       });
-      setScanForm({ ...INITIAL_SCAN_FORM });
+      setScopeForm({ ...INITIAL_SCOPE_FORM });
+      setInfraAssets([{ ...EMPTY_INFRA_ASSET }]);
       await loadAll();
       setTab('history');
     } catch (err) {
@@ -262,25 +330,20 @@ export default function App() {
 
   function downloadExcelTemplate() {
     const sample = [{
-      'Asset ID': 'AST-001',
-      'Asset Name': 'Core Web Server',
-      'Asset Type': 'Server',
-      Manufacturer: 'Dell',
-      Model: 'PowerEdge R750',
-      'IP Address': '192.168.10.20',
-      Hostname: 'example.com',
-      'Operating System': 'Linux',
-      'OS/Firmware Version': 'Ubuntu 24.04 LTS',
-      Environment: 'Production',
-      Location: 'Data Center',
-      'Asset Owner': 'Infrastructure Team',
-      Criticality: 'Critical',
-      Port: 443,
+      'Application / System Name': 'Enterprise ERP',
+      'Application Environment': 'Production',
+      'Infrastructure Deployment Model': 'Hybrid',
+      'Hosting Platform': 'On-premises',
+      'Data Center / Location': 'Riyadh, Saudi Arabia',
+      'IP Address / FQDN': 'example.com',
+      'Asset Name': 'ERP-DB-01',
+      'Asset Type': 'Auto-detect',
+      'Service Ports': '443',
     }];
     const ws = XLSX.utils.json_to_sheet(sample, { header: EXCEL_HEADERS });
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Assets');
-    XLSX.writeFile(wb, 'sslscan-assets-template.xlsx');
+    XLSX.utils.book_append_sheet(wb, ws, 'ScanScope');
+    XLSX.writeFile(wb, 'sslscan-scope-template.xlsx');
   }
 
   function handleExcelUpload(e) {
@@ -301,26 +364,26 @@ export default function App() {
             }
             return '';
           };
+          const portsRaw = get('Service Ports', 'Port', 'port') || '443';
+          const firstPort = Number(portsRaw.split(',')[0].trim()) || 443;
+          const ipOrFqdn = get('IP Address / FQDN', 'IP Address', 'Hostname', 'ip_address', 'hostname');
           return {
             _selected: true,
-            asset_id: get('Asset ID', 'asset_id'),
-            asset_name: get('Asset Name', 'asset_name'),
-            asset_type: get('Asset Type', 'asset_type') || 'Server',
-            manufacturer: get('Manufacturer', 'manufacturer'),
-            model: get('Model', 'model'),
-            ip_address: get('IP Address', 'ip_address', 'IP'),
-            hostname: get('Hostname', 'hostname', 'Host'),
-            operating_system: get('Operating System', 'operating_system', 'OS'),
-            os_version: get('OS/Firmware Version', 'os_version', 'Version'),
-            environment: get('Environment', 'environment') || 'Production',
-            location: get('Location', 'location'),
-            asset_owner: get('Asset Owner', 'asset_owner', 'Owner'),
-            criticality: get('Criticality', 'criticality') || 'Medium',
-            port: Number(get('Port', 'port')) || 443,
+            application_name: get('Application / System Name', 'Application Name', 'Asset Name'),
+            environment: get('Application Environment', 'Environment', 'environment') || 'Production',
+            deployment_type: get('Infrastructure Deployment Model', 'Deployment Type', 'deployment_type') || 'Hybrid',
+            hosting_type: get('Hosting Platform', 'Hosting Type', 'hosting_type') || 'On-premises',
+            location: get('Data Center / Location', 'Location', 'location'),
+            ip_address: ipOrFqdn,
+            hostname: ipOrFqdn,
+            asset_name: get('Asset Name', 'Asset Name / Hostname', 'asset_name'),
+            asset_type: get('Asset Type', 'asset_type') || 'Auto-detect',
+            service_ports: portsRaw,
+            port: firstPort,
           };
         });
         setExcelRows(mapped);
-        setMessage({ type: 'ok', text: `Loaded ${mapped.length} row(s) from ${file.name}. Review below and click Import & Queue Scans.` });
+        setMessage({ type: 'ok', text: `Loaded ${mapped.length} row(s) from ${file.name}. Review below and click Import & Queue.` });
       } catch (err) {
         setMessage({ type: 'error', text: `Could not parse Excel file: ${err.message}` });
       }
@@ -330,15 +393,26 @@ export default function App() {
 
   async function handleBulkScan() {
     setMessage(null);
-    const selectedItems = excelRows.filter((r) => r._selected);
-    if (selectedItems.length === 0) {
+    const selectedRows = excelRows.filter((r) => r._selected);
+    if (selectedRows.length === 0) {
       setMessage({ type: 'error', text: 'Select at least one row to import and scan.' });
       return;
+    }
+    const expandedItems = [];
+    for (const row of selectedRows) {
+      const ports = String(row.service_ports || row.port || '443')
+        .split(',')
+        .map((p) => Number(p.trim()))
+        .filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535);
+      const portList = ports.length ? ports : [443];
+      for (const port of portList) {
+        expandedItems.push({ ...row, port, service_ports: String(port) });
+      }
     }
     try {
       const res = await apiFetch('/api/scans/bulk', {
         method: 'POST',
-        body: JSON.stringify({ items: selectedItems, authorized: bulkAuthorized }),
+        body: JSON.stringify({ items: expandedItems, authorized: true }),
       });
       setMessage({
         type: 'ok',
@@ -357,7 +431,7 @@ export default function App() {
   async function inspectScan(id) {
     try {
       const detail = await apiFetch(`/api/scans/${id}`);
-      setDrawerTab('crypto');
+      setDrawerTab('quantum');
       setSelectedScan(detail);
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
@@ -387,20 +461,29 @@ export default function App() {
   function loadScanIntoForm(scan) {
     const meta = scan.asset_metadata || scan.request?.asset_metadata || {};
     const opts = scan.request_options || scan.request || {};
-    setScanForm({
-      ...INITIAL_SCAN_FORM,
-      ...meta,
-      hostname: meta.hostname || scan.host || '',
-      port: Number(scan.port || opts.port || 443),
+    setScopeForm({
+      ...INITIAL_SCOPE_FORM,
+      application_name: meta.application_name || meta.asset_name || '',
+      environment: meta.environment || 'Production',
+      deployment_model: meta.deployment_type || 'Hybrid',
+      hosting_platform: meta.hosting_type || 'On-premises',
+      location: meta.location || '',
+      discovery_method: 'individual',
       timeout: Number(opts.timeout || 10),
       certificate: opts.certificate !== undefined ? Boolean(opts.certificate) : true,
       groups: opts.groups !== undefined ? Boolean(opts.groups) : true,
       signatures: opts.signatures !== undefined ? Boolean(opts.signatures) : true,
       authorized: true,
     });
+    setInfraAssets([{
+      ip_address: meta.ip_address || meta.hostname || scan.host || '',
+      asset_name: meta.asset_name || '',
+      asset_type: meta.asset_type || 'Auto-detect',
+      service_ports: String(scan.port || opts.port || 443),
+    }]);
     setSelectedScan(null);
     setTab('new');
-    setMessage({ type: 'ok', text: `Loaded fields from scan ${scan.id} into New Scan form.` });
+    setMessage({ type: 'ok', text: `Loaded fields from scan ${scan.id} into Scan Scope Configuration.` });
   }
 
   async function handleDeleteScan(id) {
@@ -776,215 +859,211 @@ export default function App() {
 
         {tab === 'new' && (
           <>
-            <section className="card">
-              <div className="section-head" style={{ marginBottom: 14 }}>
-                <div>
-                  <h2>Asset Intake &amp; New Scan</h2>
-                  <p className="muted">Enter asset inventory details and target endpoint to queue a TLS scan.</p>
+            <section className="scope-card">
+              <div className="scope-header">
+                <div className="scope-title-wrap">
+                  <div className="scope-icon" aria-hidden="true">&#128737;</div>
+                  <div>
+                    <h2 style={{ marginBottom: 2 }}>Cryptographic Asset Discovery</h2>
+                    <p className="muted" style={{ marginBottom: 0 }}>Scan Scope Configuration</p>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setScanForm({ ...INITIAL_SCAN_FORM })}
-                >
-                  Clear Form
-                </button>
+                <span className="scope-pill">New scope</span>
               </div>
 
               <form onSubmit={handleStartScan}>
-                <div className="form-section">
-                  <p className="form-section-title">1. Asset Identification</p>
-                  <div className="form-grid-3">
-                    <label>
-                      Asset ID *
-                      <input
-                        type="text"
-                        required
-                        placeholder="e.g. AST-101"
-                        value={scanForm.asset_id}
-                        onChange={(e) => setScanForm({ ...scanForm, asset_id: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      Asset Name *
-                      <input
-                        type="text"
-                        required
-                        placeholder="e.g. Core Web Gateway"
-                        value={scanForm.asset_name}
-                        onChange={(e) => setScanForm({ ...scanForm, asset_name: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      Asset Type
-                      <select
-                        value={scanForm.asset_type}
-                        onChange={(e) => setScanForm({ ...scanForm, asset_type: e.target.value })}
-                      >
-                        {ASSET_TYPES.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                      </select>
-                    </label>
-                    <label>
-                      Manufacturer
-                      <select
-                        value={scanForm.manufacturer}
-                        onChange={(e) => setScanForm({ ...scanForm, manufacturer: e.target.value })}
-                      >
-                        {MANUFACTURERS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                      </select>
-                    </label>
-                    <label>
-                      Model
-                      <input
-                        type="text"
-                        placeholder="e.g. PowerEdge R750"
-                        value={scanForm.model}
-                        onChange={(e) => setScanForm({ ...scanForm, model: e.target.value })}
-                      />
-                    </label>
+                <div className="scope-section-head">
+                  <span>01 — Application information</span>
+                </div>
+
+                <label className="scope-field">
+                  Application / System Name *
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Enterprise ERP"
+                    value={scopeForm.application_name}
+                    onChange={(e) => setScopeForm({ ...scopeForm, application_name: e.target.value })}
+                  />
+                </label>
+
+                <label className="scope-field">
+                  Application Environment *
+                  <select
+                    value={scopeForm.environment}
+                    onChange={(e) => setScopeForm({ ...scopeForm, environment: e.target.value })}
+                  >
+                    {ENVIRONMENTS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                  </select>
+                </label>
+
+                <div className="scope-field">
+                  <span>Infrastructure Deployment Model *</span>
+                  <div className="radio-row">
+                    {DEPLOYMENT_MODELS.map((model) => (
+                      <label key={model}>
+                        <input
+                          type="radio"
+                          name="deployment_model"
+                          checked={scopeForm.deployment_model === model}
+                          onChange={() => setScopeForm({ ...scopeForm, deployment_model: model })}
+                        />
+                        {model}
+                      </label>
+                    ))}
                   </div>
                 </div>
 
-                <div className="form-section">
-                  <p className="form-section-title">2. Network &amp; System Target</p>
-                  <div className="form-grid-3">
-                    <label>
-                      Hostname
-                      <input
-                        type="text"
-                        placeholder="e.g. cloudflare.com"
-                        value={scanForm.hostname}
-                        onChange={(e) => setScanForm({ ...scanForm, hostname: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      IP Address
-                      <input
-                        type="text"
-                        placeholder="e.g. 192.168.10.20"
-                        value={scanForm.ip_address}
-                        onChange={(e) => setScanForm({ ...scanForm, ip_address: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      TLS Port
-                      <input
-                        type="number"
-                        min={1}
-                        max={65535}
-                        value={scanForm.port}
-                        onChange={(e) => setScanForm({ ...scanForm, port: Number(e.target.value) })}
-                      />
-                    </label>
-                    <label>
-                      Operating System
-                      <select
-                        value={scanForm.operating_system}
-                        onChange={(e) => setScanForm({ ...scanForm, operating_system: e.target.value })}
-                      >
-                        {OPERATING_SYSTEMS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                      </select>
-                    </label>
-                    <label>
-                      OS / Firmware Version
-                      <input
-                        type="text"
-                        placeholder="e.g. Ubuntu 24.04 LTS"
-                        value={scanForm.os_version}
-                        onChange={(e) => setScanForm({ ...scanForm, os_version: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      Scan Timeout (seconds)
-                      <input
-                        type="number"
-                        min={2}
-                        max={60}
-                        value={scanForm.timeout}
-                        onChange={(e) => setScanForm({ ...scanForm, timeout: Number(e.target.value) })}
-                      />
-                    </label>
+                <div className="infra-card" style={{ marginTop: 10 }}>
+                  <div className="infra-card-head">
+                    <span>Infrastructure Scope 1</span>
                   </div>
-                </div>
 
-                <div className="form-section">
-                  <p className="form-section-title">3. Ownership &amp; Governance</p>
-                  <div className="form-grid-3">
-                    <label>
-                      Environment
-                      <select
-                        value={scanForm.environment}
-                        onChange={(e) => setScanForm({ ...scanForm, environment: e.target.value })}
-                      >
-                        {ENVIRONMENTS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                      </select>
-                    </label>
-                    <label>
-                      Location
-                      <select
-                        value={scanForm.location}
-                        onChange={(e) => setScanForm({ ...scanForm, location: e.target.value })}
-                      >
-                        {LOCATIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                      </select>
-                    </label>
-                    <label>
-                      Asset Owner
+                  <label className="scope-field">
+                    Hosting Platform *
+                    <select
+                      value={scopeForm.hosting_platform}
+                      onChange={(e) => setScopeForm({ ...scopeForm, hosting_platform: e.target.value })}
+                    >
+                      {HOSTING_PLATFORMS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                    </select>
+                  </label>
+
+                  <label className="scope-field">
+                    Data Center / Location (optional)
+                    <input
+                      type="text"
+                      placeholder="e.g. Riyadh, Saudi Arabia"
+                      value={scopeForm.location}
+                      onChange={(e) => setScopeForm({ ...scopeForm, location: e.target.value })}
+                    />
+                  </label>
+
+                  <div className="scope-field">
+                    <span>Asset Discovery Method *</span>
+                    <div className="radio-stack">
+                      {DISCOVERY_METHODS.map((m) => (
+                        <label key={m.id}>
+                          <input
+                            type="radio"
+                            name="discovery_method"
+                            checked={scopeForm.discovery_method === m.id}
+                            onChange={() => setScopeForm({ ...scopeForm, discovery_method: m.id })}
+                          />
+                          <span>{m.label}</span>
+                          <span className="radio-hint">{m.hint}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  {(scopeForm.discovery_method === 'subnet' || scopeForm.discovery_method === 'both') && (
+                    <label className="scope-field">
+                      Subnet / Target Range(s) *
                       <input
                         type="text"
-                        placeholder="e.g. Infrastructure Team"
-                        value={scanForm.asset_owner}
-                        onChange={(e) => setScanForm({ ...scanForm, asset_owner: e.target.value })}
+                        placeholder="e.g. example.com, 192.168.1.10"
+                        value={scopeForm.subnet_cidr}
+                        onChange={(e) => setScopeForm({ ...scopeForm, subnet_cidr: e.target.value })}
                       />
                     </label>
-                    <label>
-                      Criticality
-                      <select
-                        value={scanForm.criticality}
-                        onChange={(e) => setScanForm({ ...scanForm, criticality: e.target.value })}
-                      >
-                        {CRITICALITIES.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                      </select>
-                    </label>
-                  </div>
-                </div>
+                  )}
 
-                <div className="scan-options-row">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={scanForm.certificate}
-                      onChange={(e) => setScanForm({ ...scanForm, certificate: e.target.checked })}
-                    />
-                    Include certificate chain metadata
-                  </label>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={scanForm.groups}
-                      onChange={(e) => setScanForm({ ...scanForm, groups: e.target.checked })}
-                    />
-                    Enumerate all key-exchange groups (PQC / hybrid)
-                  </label>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={scanForm.signatures}
-                      onChange={(e) => setScanForm({ ...scanForm, signatures: e.target.checked })}
-                    />
-                    Show signature algorithms
-                  </label>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={scanForm.authorized}
-                      onChange={(e) => setScanForm({ ...scanForm, authorized: e.target.checked })}
-                    />
-                    I confirm I am authorized to scan this target
-                  </label>
+                  {(scopeForm.discovery_method === 'individual' || scopeForm.discovery_method === 'both') && (
+                    <>
+                      <div className="scope-section-head">
+                        <span>Individual infrastructure assets</span>
+                        <span className="muted" style={{ fontWeight: 500 }}>{infraAssets.length} entries</span>
+                      </div>
+
+                      {infraAssets.map((asset, idx) => (
+                        <div className="infra-card" key={idx} style={{ background: '#fff' }}>
+                          <div className="infra-card-head">
+                            <span>Asset {idx + 1}</span>
+                            {infraAssets.length > 1 && (
+                              <button
+                                type="button"
+                                className="danger-btn"
+                                onClick={() => setInfraAssets(infraAssets.filter((_, i) => i !== idx))}
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+
+                          <label className="scope-field">
+                            IP Address / FQDN *
+                            <input
+                              type="text"
+                              required
+                              placeholder="10.10.10.20 or erp.company.com"
+                              value={asset.ip_address}
+                              onChange={(e) => {
+                                const next = [...infraAssets];
+                                next[idx] = { ...next[idx], ip_address: e.target.value };
+                                setInfraAssets(next);
+                              }}
+                            />
+                          </label>
+
+                          <label className="scope-field">
+                            Asset Name (optional)
+                            <input
+                              type="text"
+                              placeholder="ERP-DB-01"
+                              value={asset.asset_name}
+                              onChange={(e) => {
+                                const next = [...infraAssets];
+                                next[idx] = { ...next[idx], asset_name: e.target.value };
+                                setInfraAssets(next);
+                              }}
+                            />
+                          </label>
+
+                          <div className="scope-grid-2">
+                            <label className="scope-field">
+                              Asset Type (optional)
+                              <select
+                                value={asset.asset_type}
+                                onChange={(e) => {
+                                  const next = [...infraAssets];
+                                  next[idx] = { ...next[idx], asset_type: e.target.value };
+                                  setInfraAssets(next);
+                                }}
+                              >
+                                {ASSET_TYPES.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                              </select>
+                            </label>
+                            <label className="scope-field">
+                              Service Ports (optional)
+                              <input
+                                type="text"
+                                placeholder="443"
+                                value={asset.service_ports}
+                                onChange={(e) => {
+                                  const next = [...infraAssets];
+                                  next[idx] = { ...next[idx], service_ports: e.target.value };
+                                  setInfraAssets(next);
+                                }}
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      ))}
+
+                      <button
+                        type="button"
+                        className="add-infra-btn"
+                        onClick={() => setInfraAssets([...infraAssets, { ...EMPTY_INFRA_ASSET }])}
+                      >
+                        + Add Individual Asset
+                      </button>
+                    </>
+                  )}
                 </div>
 
                 <div className="inline">
-                  <button type="submit" className="primary">Save Asset &amp; Start Scan</button>
+                  <button type="submit" className="primary">Save Scope &amp; Start Scan</button>
                 </div>
               </form>
             </section>
@@ -1044,14 +1123,15 @@ export default function App() {
                                 onChange={(e) => setExcelRows(excelRows.map((r) => ({ ...r, _selected: e.target.checked })))}
                               />
                             </th>
-                            <th>Asset ID</th>
-                            <th>Asset Name</th>
-                            <th>Type</th>
-                            <th>IP Address</th>
-                            <th>Hostname</th>
-                            <th>Port</th>
+                            <th>Application / System</th>
                             <th>Environment</th>
-                            <th>Criticality</th>
+                            <th>Hosting</th>
+                            <th>Asset Name</th>
+                            <th>IP / FQDN</th>
+                            <th>Asset Type</th>
+                            <th>Deployment</th>
+                            <th>OS / Platform</th>
+                            <th>Service Ports</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1069,27 +1149,20 @@ export default function App() {
                                   }}
                                 />
                               </td>
-                              <td>{r.asset_id || '-'}</td>
-                              <td>{r.asset_name || '-'}</td>
-                              <td>{r.asset_type}</td>
-                              <td>{r.ip_address || '-'}</td>
-                              <td>{r.hostname || '-'}</td>
-                              <td>{r.port}</td>
+                              <td>{r.application_name || '-'}</td>
                               <td>{r.environment}</td>
-                              <td><span className={sevBadge(r.criticality)}>{r.criticality}</span></td>
+                              <td>{r.hosting_type}</td>
+                              <td>{r.asset_name || '-'}</td>
+                              <td>{r.ip_address || '-'}</td>
+                              <td>{r.asset_type}</td>
+                              <td>{r.deployment_type}</td>
+                              <td>{r.operating_system}</td>
+                              <td>{r.service_ports || r.port}</td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
-                    <label className="scan-check" style={{ marginBottom: 10 }}>
-                      <input
-                        type="checkbox"
-                        checked={bulkAuthorized}
-                        onChange={(e) => setBulkAuthorized(e.target.checked)}
-                      />
-                      I confirm I am authorized to scan the {selectedCount} selected asset(s)
-                    </label>
                     <button
                       type="button"
                       className="primary"
@@ -1478,15 +1551,26 @@ export default function App() {
           </section>
         )}
 
-        {tab === 'readiness' && (
-          <section className="card">
-            <h2>Quantum Readiness</h2>
-            <p><strong>Overall status:</strong> {overview?.quantum_readiness ?? 'Unavailable'}</p>
-            <p className="muted">
-              Assets negotiating hybrid/post-quantum key-exchange groups (e.g. ML-KEM / Kyber) are marked ready.
-            </p>
-          </section>
-        )}
+        {tab === 'readiness' && (() => {
+          const readinessRecords = assets
+            .filter((a) => !assetFilter || a.id === assetFilter)
+            .map((a) => ({
+              id: a.latest_scan_id || a.id,
+              host: a.host,
+              port: a.port,
+              asset_metadata: a.context || {},
+              result: a.latest,
+            }));
+          const firstMeta = readinessRecords[0]?.asset_metadata || {};
+          return (
+            <QuantumReadinessView
+              records={readinessRecords}
+              appName={assetFilter ? (firstMeta.application_name || firstMeta.asset_name || assetFilter) : 'All Scanned Applications'}
+              environment={assetFilter ? (firstMeta.environment || 'Production') : 'All Environments'}
+              reference="PQC-ASMT-001"
+            />
+          );
+        })()}
       </main>
 
       {selectedScan && (() => {
@@ -1532,6 +1616,13 @@ export default function App() {
               <div className="drawer-tabs">
                 <button
                   type="button"
+                  className={drawerTab === 'quantum' ? 'active' : ''}
+                  onClick={() => setDrawerTab('quantum')}
+                >
+                  Quantum Assessment
+                </button>
+                <button
+                  type="button"
                   className={drawerTab === 'crypto' ? 'active' : ''}
                   onClick={() => setDrawerTab('crypto')}
                 >
@@ -1542,7 +1633,7 @@ export default function App() {
                   className={drawerTab === 'asset' ? 'active' : ''}
                   onClick={() => setDrawerTab('asset')}
                 >
-                  Asset Metadata (13)
+                  Asset Metadata
                 </button>
                 <button
                   type="button"
@@ -1552,6 +1643,15 @@ export default function App() {
                   Protocols &amp; Ciphers
                 </button>
               </div>
+
+              {drawerTab === 'quantum' && (
+                <QuantumReadinessView
+                  records={[selectedScan]}
+                  appName={meta.application_name || meta.asset_name || selectedScan.host}
+                  environment={meta.environment || 'Production'}
+                  reference={`PQC-${String(selectedScan.id || '').toUpperCase()}`}
+                />
+              )}
 
               {drawerTab === 'crypto' && (
                 res ? (

@@ -135,8 +135,13 @@ router.get('/scans/:id', async (req, res) => {
 
 function normalizeAssetMetadata(body = {}) {
   return {
+    application_name: String(body.application_name || '').trim(),
+    hosting_type: String(body.hosting_type || 'On-premises').trim(),
+    application_url: String(body.application_url || '').trim(),
+    deployment_type: String(body.deployment_type || 'Virtual').trim(),
+    service_ports: String(body.service_ports || '').trim(),
     asset_id: String(body.asset_id || '').trim(),
-    asset_name: String(body.asset_name || '').trim(),
+    asset_name: String(body.asset_name || body.application_name || '').trim(),
     asset_type: String(body.asset_type || 'Server').trim(),
     manufacturer: String(body.manufacturer || '').trim(),
     model: String(body.model || '').trim(),
@@ -145,7 +150,7 @@ function normalizeAssetMetadata(body = {}) {
     operating_system: String(body.operating_system || '').trim(),
     os_version: String(body.os_version || '').trim(),
     environment: String(body.environment || 'Production').trim(),
-    location: String(body.location || '').trim(),
+    location: String(body.location || body.hosting_type || '').trim(),
     asset_owner: String(body.asset_owner || '').trim(),
     criticality: String(body.criticality || 'Medium').trim(),
   };

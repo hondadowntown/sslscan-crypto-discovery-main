@@ -1,0 +1,2 @@
+[console_scripts]
+cryptoinv = cryptoinv_agent.cli.app:main

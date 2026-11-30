@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cryptoinv-agent"
+version = "0.1.0"
+description = "VM-hosted cryptographic asset discovery and CycloneDX 1.7 CBOM collector agent"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "fastapi>=0.115.0,<1.0.0",
+  "httpx>=0.27.0,<1.0.0",
+  "jsonschema>=4.23.0,<5.0.0",
+  "pydantic>=2.9.0,<3.0.0",
+  "pyyaml>=6.0.2,<7.0.0",
+  "typer>=0.12.0,<1.0.0",
+  "uvicorn>=0.30.0,<1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "mypy>=1.11.0",
+  "pytest>=8.3.0",
+  "types-PyYAML>=6.0.12",
+  "types-jsonschema>=4.23.0",
+]
+
+[project.scripts]
+cryptoinv = "cryptoinv_agent.cli.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+cryptoinv_agent = ["cbom/schemas/*.json"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+warn_unused_ignores = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

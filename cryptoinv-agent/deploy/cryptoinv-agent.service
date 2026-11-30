@@ -1,0 +1,20 @@
+[Unit]
+Description=cryptoinv-agent Cryptographic Asset Discovery API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cryptoinv
+Group=cryptoinv
+WorkingDirectory=/opt/cryptoinv-agent
+ExecStart=/opt/cryptoinv-agent/.venv/bin/cryptoinv serve --config /etc/cryptoinv/agent.yaml
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/cryptoinv
+
+[Install]
+WantedBy=multi-user.target

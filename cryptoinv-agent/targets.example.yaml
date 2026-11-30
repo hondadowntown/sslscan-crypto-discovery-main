@@ -1,0 +1,20 @@
+schema_version: 1
+client_id: client-a
+engagement_id: ENG-2026-001
+location:
+  location_id: onprem-dc1
+  site: DC1
+  zone: prod
+  environment: production
+authorisation_ref: "SOW-1234"
+targets:
+  - source_asset_id: SA-0001
+    name: payments-gw-01
+    host: pay.example.com
+    ports: [443, 22]
+    sni: pay.example.com
+  - source_asset_id: SA-0002
+    address: 10.20.1.40
+exclusions:
+  - address: 10.20.1.99
+    reason: shared appliance
