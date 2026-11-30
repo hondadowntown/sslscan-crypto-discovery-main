@@ -22,8 +22,25 @@ from pathlib import Path
 
 WORKER_DIR = Path(__file__).resolve().parent
 WORKSPACE = WORKER_DIR.parent
-SCAN_DIR = WORKSPACE / "results" / "worker-scans"
+SCAN_DIR = WORKER_DIR / "scans"
 IMAGE = os.environ.get("SSLSCAN_IMAGE", "sslscan-local:2.2.3")
+
+
+def load_env_file(env_path: Path) -> None:
+    if not env_path.exists():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+load_env_file(WORKER_DIR / ".env")
 
 
 def now_iso() -> str:
@@ -77,10 +94,18 @@ def check_docker() -> tuple[bool, str | None]:
 
 
 def parse_scan_xml(xml_path: Path, scan_id: str) -> dict:
-    root = ET.parse(xml_path).getroot()
+    raw = xml_path.read_text(encoding="utf-8", errors="replace").strip()
+    if "<ssltest" in raw and "</document>" not in raw:
+        if "</ssltest>" not in raw:
+            raw += "\n </ssltest>"
+        raw += "\n</document>"
+    root = ET.fromstring(raw)
     test = root.find(".//ssltest")
     if test is None:
-        raise ValueError("SSLScan XML does not contain an ssltest element")
+        err_node = root.find(".//error")
+        if err_node is not None and (err_node.text or "").strip():
+            raise ValueError(f"SSLScan error: {err_node.text.strip()}")
+        raise ValueError("SSLScan XML does not contain an ssltest element (target may be unreachable).")
 
     protocols = [
         {"type": n.get("type"), "version": n.get("version"), "enabled": n.get("enabled") == "1"}
@@ -362,12 +387,13 @@ def run_docker_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
         xml_path.unlink()
 
     timeout = int(request.get("timeout", 10))
+    connect_timeout = min(timeout, 5)
     args = [
         "docker", "run", "--rm",
         "--add-host", "host.docker.internal:host-gateway",
         "-v", f"{SCAN_DIR.resolve()}:/results",
         IMAGE,
-        "--no-colour", f"--timeout={timeout}", f"--connect-timeout={timeout}",
+        "--no-colour", f"--timeout={timeout}", f"--connect-timeout={connect_timeout}",
     ]
     if request.get("certificate", True):
         args.append("--show-certificate")
@@ -378,14 +404,34 @@ def run_docker_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
     args += [f"--xml=/results/{scan_id}.xml", f"{request['host']}:{request['port']}"]
 
     started = time.monotonic()
-    completed = subprocess.run(
-        args,
-        cwd=WORKSPACE,
-        capture_output=True,
-        text=True,
-        errors="replace",
-        timeout=timeout + 180,
-    )
+    process_timeout = max(timeout + 300, 360)
+    try:
+        completed = subprocess.run(
+            args,
+            cwd=WORKSPACE,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=process_timeout,
+        )
+    except subprocess.TimeoutExpired:
+        duration = round(time.monotonic() - started, 2)
+        if xml_path.exists():
+            try:
+                raw_xml = xml_path.read_text(encoding="utf-8", errors="replace")
+                parsed = parse_scan_xml(xml_path, scan_id)
+                if parsed.get("protocols") or parsed.get("ciphers"):
+                    parsed["partial_scan"] = True
+                    parsed["findings"].append({
+                        "severity": "medium",
+                        "message": f"SSLScan timed out after {process_timeout}s; partial TLS evidence recovered.",
+                    })
+                    parsed["crypto_summary"] = build_crypto_summary(parsed)
+                    return parsed, raw_xml, 124, duration
+            except Exception:
+                pass
+        raise RuntimeError(f"Docker SSLScan timed out after {process_timeout} seconds without usable TLS evidence.")
+
     duration = round(time.monotonic() - started, 2)
 
     if completed.returncode != 0 or not xml_path.exists():
@@ -455,11 +501,11 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="SSLScan Remote Python Worker")
+    parser = argparse.ArgumentParser(description="SSLScan Local Docker Python Worker")
     parser.add_argument(
         "--api-url",
-        default=os.environ.get("SSLSCAN_API_URL", "http://127.0.0.1:8010"),
-        help="Node.js API base URL",
+        default=os.environ.get("SSLSCAN_API_URL", "https://sslbackend.hati.pk"),
+        help="Deployed Node.js API base URL",
     )
     parser.add_argument(
         "--token",
@@ -471,7 +517,12 @@ def main() -> int:
         default=os.environ.get("WORKER_ID", socket.gethostname()),
         help="Unique worker identifier",
     )
-    parser.add_argument("--poll-interval", type=float, default=3.0, help="Seconds between job polls")
+    parser.add_argument(
+        "--poll-interval",
+        type=float,
+        default=float(os.environ.get("POLL_INTERVAL", "120")),
+        help="Seconds between job polls when Docker is idle (default: 120s / 2 minutes)",
+    )
     parser.add_argument("--once", action="store_true", help="Poll once and exit")
     parser.add_argument("--scan", help="Run a one-off scan (host:port) and push directly to Node.js API")
     args = parser.parse_args()
@@ -491,12 +542,12 @@ def main() -> int:
         )
         return 0
 
-    print(f"Starting Python worker '{args.worker_id}' -> {args.api_url}")
+    print(f"Starting local Docker Python worker '{args.worker_id}' -> {args.api_url} (idle poll every {int(args.poll_interval)}s)")
     last_heartbeat = 0.0
 
     while True:
         now = time.monotonic()
-        if now - last_heartbeat >= 20:
+        if now - last_heartbeat >= args.poll_interval:
             docker_ok, version = check_docker()
             try:
                 api_request(

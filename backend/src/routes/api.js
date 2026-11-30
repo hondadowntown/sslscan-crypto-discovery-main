@@ -66,7 +66,7 @@ router.get('/health', async (_req, res) => {
   try {
     await pool.query('SELECT 1');
     const [[workerCount]] = await pool.query(
-      "SELECT COUNT(*) AS online FROM workers WHERE last_seen >= DATE_SUB(NOW(3), INTERVAL 2 MINUTE)"
+      "SELECT COUNT(*) AS online FROM workers WHERE last_seen >= DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 5 MINUTE)"
     );
     res.json({
       status: 'ok',
@@ -92,12 +92,27 @@ router.get('/scans', async (_req, res) => {
   try {
     const [rows] = await pool.query(
       `SELECT id, host, port, status, discovery_status, assessment_status, worker_id,
-              message, exit_code, duration_seconds, created_at, started_at, completed_at
+              request_json, message, exit_code, duration_seconds, created_at, started_at, completed_at
        FROM scans
        ORDER BY created_at DESC
        LIMIT 100`
     );
-    res.json(rows);
+    res.json(
+      rows.map((r) => {
+        const reqObj = typeof r.request_json === 'string' ? JSON.parse(r.request_json) : (r.request_json || {});
+        const { request_json: _ignored, ...rest } = r;
+        return {
+          ...rest,
+          asset_metadata: reqObj.asset_metadata || null,
+          request_options: {
+            timeout: reqObj.timeout ?? 10,
+            certificate: reqObj.certificate ?? true,
+            groups: reqObj.groups ?? true,
+            signatures: reqObj.signatures ?? true,
+          },
+        };
+      })
+    );
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -165,15 +180,31 @@ async function queueAssetScan(body, conn = pool) {
 
   await conn.execute(
     `INSERT INTO scans (id, host, port, status, assessment_status, request_json, message, created_at)
-     VALUES (?, ?, ?, 'Queued', 'pending', ?, 'Queued for remote Python worker.', ?)`,
+     VALUES (?, ?, ?, 'Request Created', 'pending', ?, 'Request created. Waiting for local Docker worker.', ?)`,
     [id, host, port, JSON.stringify(requestPayload), nowSql]
   );
 
-  await recordAudit('dashboard-user', 'scan_queued', id, `Queued scan for ${assetKey} (${metadata.asset_name || metadata.asset_id || host})`, conn);
-  return { id, host, port, asset_id: metadata.asset_id || assetKey, status: 'Queued' };
+  await recordAudit('dashboard-user', 'request_created', id, `Request created for ${assetKey} (${metadata.asset_name || metadata.asset_id || host})`, conn);
+  return { id, host, port, asset_id: metadata.asset_id || assetKey, status: 'Request Created' };
 }
 
-router.post('/scans', async (req, res) => {
+router.post('/auth/login', (req, res) => {
+  const { username = '', password = '' } = req.body || {};
+  const expectedUser = process.env.ADMIN_USERNAME || 'admin';
+  const expectedPass = process.env.ADMIN_PASSWORD || 'admin123';
+  const adminToken = process.env.ADMIN_TOKEN || 'change-me-admin-secret-token';
+
+  if (String(username).trim() !== expectedUser || String(password) !== expectedPass) {
+    return res.status(401).json({ error: 'Invalid username or password.' });
+  }
+  res.json({ ok: true, actor: expectedUser, token: adminToken });
+});
+
+router.post('/auth/verify', requireAdminAuth, (req, res) => {
+  res.json({ ok: true, actor: req.actor });
+});
+
+router.post('/scans', requireAdminAuth, async (req, res) => {
   try {
     if (!req.body?.authorized) {
       return res.status(400).json({ error: 'Confirm authorization before starting a scan.' });
@@ -185,7 +216,33 @@ router.post('/scans', async (req, res) => {
   }
 });
 
-router.post('/scans/bulk', async (req, res) => {
+router.post('/scans/:id/rescan', requireAdminAuth, async (req, res) => {
+  try {
+    const [rows] = await pool.execute('SELECT id, host, port, request_json FROM scans WHERE id = ?', [req.params.id]);
+    if (!rows.length) {
+      return res.status(404).json({ error: 'Original scan not found.' });
+    }
+    const orig = rows[0];
+    const reqObj = typeof orig.request_json === 'string' ? JSON.parse(orig.request_json) : (orig.request_json || {});
+    const payload = {
+      ...(reqObj.asset_metadata || {}),
+      host: reqObj.host || orig.host,
+      port: reqObj.port || orig.port,
+      timeout: reqObj.timeout ?? 10,
+      certificate: reqObj.certificate ?? true,
+      groups: reqObj.groups ?? true,
+      signatures: reqObj.signatures ?? true,
+      authorized: true,
+    };
+    const created = await queueAssetScan(payload);
+    await recordAudit(req.actor || 'dashboard-user', 'request_requeued', created.id, `Re-sent from scan ${orig.id} (${created.host}:${created.port})`);
+    res.status(202).json(created);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.post('/scans/bulk', requireAdminAuth, async (req, res) => {
   const { items, authorized = false } = req.body || {};
   if (!authorized) {
     return res.status(400).json({ error: 'Confirm authorization before importing and scanning assets.' });
@@ -266,7 +323,7 @@ router.get('/risk/overview', async (req, res) => {
 
     const [[scanStats]] = await pool.query(
       `SELECT COUNT(*) AS total_scans,
-              SUM(status IN ('Queued', 'Running', 'Assessing')) AS active_scans,
+              SUM(status IN ('Request Created', 'Request Sent', 'Queued', 'Running', 'Assessing')) AS active_scans,
               SUM(status = 'Failed') AS failed_scans
        FROM scans`
     );

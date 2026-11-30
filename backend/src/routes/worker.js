@@ -47,7 +47,7 @@ router.get('/jobs', async (req, res) => {
     const [rows] = await conn.execute(
       `SELECT id, host, port, request_json, created_at
        FROM scans
-       WHERE status = 'Queued'
+       WHERE status IN ('Request Created', 'Queued')
        ORDER BY created_at ASC
        LIMIT 1
        FOR UPDATE SKIP LOCKED`
@@ -62,10 +62,11 @@ router.get('/jobs', async (req, res) => {
     const startedAt = toMysqlDate();
     await conn.execute(
       `UPDATE scans
-       SET status = 'Running', worker_id = ?, started_at = ?, message = 'Claimed by remote Python worker.'
+       SET status = 'Request Sent', worker_id = ?, started_at = ?, message = ?
        WHERE id = ?`,
-      [workerId, startedAt, job.id]
+      [workerId, startedAt, `Request sent to local Docker worker (${workerId}).`, job.id]
     );
+    await recordAudit(workerId, 'request_sent', job.id, `Request sent to local Docker worker (${workerId}).`, conn);
 
     const assetId = `${job.host}:${job.port}`;
     const [assetRows] = await conn.execute(

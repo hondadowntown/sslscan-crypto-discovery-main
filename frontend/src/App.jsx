@@ -45,7 +45,7 @@ const INITIAL_SCAN_FORM = {
   certificate: true,
   groups: true,
   signatures: true,
-  authorized: false,
+  authorized: true,
 };
 
 const NAV_DISCOVERY = [
@@ -87,10 +87,10 @@ const DEFAULT_HEATMAP = [5, 4, 3, 2, 1].map((impact) => ({
 
 function sevBadge(sev = 'Unknown') {
   const s = sev.toLowerCase();
-  if (s === 'critical') return 'badge critical';
-  if (s === 'high') return 'badge high';
+  if (s === 'critical' || s === 'failed') return 'badge critical';
+  if (s === 'high' || s === 'request sent' || s.includes('warning') || s === 'running' || s === 'assessing') return 'badge high';
   if (s === 'medium') return 'badge medium';
-  if (s === 'low') return 'badge low';
+  if (s === 'low' || s === 'completed') return 'badge low';
   return 'badge unknown';
 }
 
@@ -158,10 +158,17 @@ export default function App() {
   const [message, setMessage] = useState(null);
   const [showAccountDrawer, setShowAccountDrawer] = useState(false);
   const [adminTokenInput, setAdminTokenInput] = useState(getAdminToken());
+  const [isAuthenticated, setIsAuthenticated] = useState(Boolean(getAdminToken()));
+  const [loginForm, setLoginForm] = useState({ username: 'admin', password: '' });
+  const [loginError, setLoginError] = useState('');
 
   const [overview, setOverview] = useState(null);
   const [scans, setScans] = useState([]);
   const [selectedScan, setSelectedScan] = useState(null);
+  const [drawerTab, setDrawerTab] = useState('crypto');
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyStatusFilter, setHistoryStatusFilter] = useState('ALL');
+  const [rescanningId, setRescanningId] = useState('');
   const [assets, setAssets] = useState([]);
   const [risks, setRisks] = useState([]);
   const [workers, setWorkers] = useState([]);
@@ -171,7 +178,7 @@ export default function App() {
   const [scanForm, setScanForm] = useState(INITIAL_SCAN_FORM);
   const [excelRows, setExcelRows] = useState([]);
   const [excelFileName, setExcelFileName] = useState('');
-  const [bulkAuthorized, setBulkAuthorized] = useState(false);
+  const [bulkAuthorized, setBulkAuthorized] = useState(true);
 
   async function loadAll() {
     try {
@@ -199,10 +206,36 @@ export default function App() {
   }
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     loadAll();
     const timer = setInterval(loadAll, 5000);
     return () => clearInterval(timer);
-  }, [assetFilter, sevMode]);
+  }, [assetFilter, sevMode, isAuthenticated]);
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    setLoginError('');
+    try {
+      const res = await apiFetch('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify(loginForm),
+      });
+      setAdminToken(res.token);
+      setAdminTokenInput(res.token);
+      setIsAuthenticated(true);
+      setLoginForm({ username: res.actor || 'admin', password: '' });
+      setMessage({ type: 'ok', text: `Signed in as ${res.actor || 'admin'}.` });
+    } catch (err) {
+      setLoginError(err.message);
+    }
+  }
+
+  function handleLogout() {
+    setAdminToken('');
+    setAdminTokenInput('');
+    setIsAuthenticated(false);
+    setShowAccountDrawer(false);
+  }
 
   async function handleStartScan(e) {
     e.preventDefault();
@@ -214,7 +247,7 @@ export default function App() {
       });
       setMessage({
         type: 'ok',
-        text: `Scan ${created.id} queued for ${created.host}:${created.port}. Remote Python worker will pick it up.`,
+        text: `Request Created (${created.id}) for ${created.host}:${created.port}. Waiting for local Docker worker.`,
       });
       setScanForm({ ...INITIAL_SCAN_FORM });
       await loadAll();
@@ -304,7 +337,7 @@ export default function App() {
       });
       setExcelRows([]);
       setExcelFileName('');
-      setBulkAuthorized(false);
+      setBulkAuthorized(true);
       await loadAll();
       setTab('history');
     } catch (err) {
@@ -315,10 +348,50 @@ export default function App() {
   async function inspectScan(id) {
     try {
       const detail = await apiFetch(`/api/scans/${id}`);
+      setDrawerTab('crypto');
       setSelectedScan(detail);
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
     }
+  }
+
+  async function handleRescan(id) {
+    setMessage(null);
+    setRescanningId(id);
+    try {
+      const created = await apiFetch(`/api/scans/${id}/rescan`, {
+        method: 'POST',
+        body: '{}',
+      });
+      setMessage({
+        type: 'ok',
+        text: `Request Created (${created.id}) from scan ${id} for ${created.host}:${created.port}.`,
+      });
+      await loadAll();
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    } finally {
+      setRescanningId('');
+    }
+  }
+
+  function loadScanIntoForm(scan) {
+    const meta = scan.asset_metadata || scan.request?.asset_metadata || {};
+    const opts = scan.request_options || scan.request || {};
+    setScanForm({
+      ...INITIAL_SCAN_FORM,
+      ...meta,
+      hostname: meta.hostname || scan.host || '',
+      port: Number(scan.port || opts.port || 443),
+      timeout: Number(opts.timeout || 10),
+      certificate: opts.certificate !== undefined ? Boolean(opts.certificate) : true,
+      groups: opts.groups !== undefined ? Boolean(opts.groups) : true,
+      signatures: opts.signatures !== undefined ? Boolean(opts.signatures) : true,
+      authorized: true,
+    });
+    setSelectedScan(null);
+    setTab('new');
+    setMessage({ type: 'ok', text: `Loaded fields from scan ${scan.id} into New Scan form.` });
   }
 
   async function updateTreatment(riskId, state) {
@@ -339,6 +412,47 @@ export default function App() {
     1,
     ...Object.values(overview?.exposure || {}).flatMap((v) => [v.classical || 0, v.quantum || 0])
   );
+
+  if (!isAuthenticated) {
+    return (
+      <div className="login-shell">
+        <div className="login-card">
+          <img src="/zeno-logo.png" alt="ZENO Quantum Clarity" className="login-logo" />
+          <h1 style={{ fontSize: 22, textAlign: 'center', marginBottom: 4 }}>Sign in</h1>
+          <p className="muted" style={{ textAlign: 'center', marginBottom: 16 }}>
+            Enter your administrator credentials to manage scans and risks.
+          </p>
+          {loginError && (
+            <div id="message" className="error">{loginError}</div>
+          )}
+          <form className="form" onSubmit={handleLogin}>
+            <label className="wide">
+              Username
+              <input
+                type="text"
+                required
+                value={loginForm.username}
+                onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })}
+              />
+            </label>
+            <label className="wide">
+              Password
+              <input
+                type="password"
+                required
+                placeholder="Enter password"
+                value={loginForm.password}
+                onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
+              />
+            </label>
+            <div className="wide" style={{ marginTop: 6 }}>
+              <button type="submit" className="primary" style={{ width: '100%' }}>Sign in</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="shell">
@@ -389,6 +503,7 @@ export default function App() {
           <div className="top-actions">
             <button onClick={() => setShowAccountDrawer(true)}>Risk settings</button>
             <button onClick={() => setShowAccountDrawer(true)}>Risk account</button>
+            <button onClick={handleLogout}>Sign out</button>
           </div>
         </div>
 
@@ -622,7 +737,7 @@ export default function App() {
                       <tr key={s.id}>
                         <td><code>{s.id}</code></td>
                         <td>{s.host}:{s.port}</td>
-                        <td>{s.status}</td>
+                        <td><span className={sevBadge(s.status)}>{s.status}</span></td>
                         <td>{s.worker_id || '-'}</td>
                         <td>{s.duration_seconds != null ? `${s.duration_seconds}s` : '-'}</td>
                       </tr>
@@ -894,71 +1009,164 @@ export default function App() {
           </>
         )}
 
-        {tab === 'history' && (
-          <section className="card">
-            <div className="table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Target</th>
-                    <th>Status</th>
-                    <th>Worker</th>
-                    <th>Duration</th>
-                    <th>Message</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {scans.map((s) => (
-                    <tr key={s.id}>
-                      <td><code>{s.id}</code></td>
-                      <td>{s.host}:{s.port}</td>
-                      <td>{s.status}</td>
-                      <td>{s.worker_id || '-'}</td>
-                      <td>{s.duration_seconds != null ? `${s.duration_seconds}s` : '-'}</td>
-                      <td>{s.message}</td>
-                      <td><button onClick={() => inspectScan(s.id)}>Inspect</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {selectedScan && (
-              <div className="callout" style={{ marginTop: 14 }}>
-                <div className="section-head">
-                  <h3>Scan {selectedScan.id} ({selectedScan.host}:{selectedScan.port})</h3>
-                  <button onClick={() => setSelectedScan(null)}>Close</button>
-                </div>
-                {selectedScan.result ? (
-                  <>
-                    <p><strong>Hybrid / PQC groups:</strong> {selectedScan.result.hybrid_groups?.join(', ') || 'None'}</p>
-                    <div className="table" style={{ marginTop: 10 }}>
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Cryptographic Configuration Field</th>
-                            <th>Detected Value</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {buildCryptoRows(selectedScan.result).map(([label, value]) => (
-                            <tr key={label}>
-                              <td><strong>{label}</strong></td>
-                              <td>{value}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
-                ) : (
-                  <p className="muted">No parsed result available.</p>
-                )}
+        {tab === 'history' && (() => {
+          const totalCount = scans.length;
+          const completedCount = scans.filter((s) => s.status === 'Completed' || s.status === 'Completed with Warnings').length;
+          const activeCount = scans.filter((s) => ['Request Created', 'Request Sent', 'Queued', 'Running', 'Assessing'].includes(s.status)).length;
+          const failedCount = scans.filter((s) => s.status === 'Failed').length;
+
+          const q = historySearch.trim().toLowerCase();
+          const filteredScans = scans.filter((s) => {
+            if (historyStatusFilter === 'ACTIVE' && !['Request Created', 'Request Sent', 'Queued', 'Running', 'Assessing'].includes(s.status)) return false;
+            if (historyStatusFilter === 'COMPLETED' && !['Completed', 'Completed with Warnings'].includes(s.status)) return false;
+            if (historyStatusFilter === 'FAILED' && s.status !== 'Failed') return false;
+            if (!q) return true;
+            const meta = s.asset_metadata || {};
+            return [s.id, s.host, String(s.port), s.status, s.worker_id, meta.asset_id, meta.asset_name]
+              .filter(Boolean)
+              .some((v) => String(v).toLowerCase().includes(q));
+          });
+
+          return (
+            <>
+              <div className="history-stats">
+                <button
+                  type="button"
+                  className={`history-stat ${historyStatusFilter === 'ALL' ? 'active' : ''}`}
+                  onClick={() => setHistoryStatusFilter('ALL')}
+                >
+                  <span>Total Scans</span>
+                  <strong>{totalCount}</strong>
+                </button>
+                <button
+                  type="button"
+                  className={`history-stat ${historyStatusFilter === 'COMPLETED' ? 'active' : ''}`}
+                  onClick={() => setHistoryStatusFilter('COMPLETED')}
+                >
+                  <span>Completed</span>
+                  <strong className="low">{completedCount}</strong>
+                </button>
+                <button
+                  type="button"
+                  className={`history-stat ${historyStatusFilter === 'ACTIVE' ? 'active' : ''}`}
+                  onClick={() => setHistoryStatusFilter('ACTIVE')}
+                >
+                  <span>In Progress (Created / Sent)</span>
+                  <strong className="high">{activeCount}</strong>
+                </button>
+                <button
+                  type="button"
+                  className={`history-stat ${historyStatusFilter === 'FAILED' ? 'active' : ''}`}
+                  onClick={() => setHistoryStatusFilter('FAILED')}
+                >
+                  <span>Failed</span>
+                  <strong className="critical">{failedCount}</strong>
+                </button>
               </div>
-            )}
-          </section>
-        )}
+
+              <section className="card">
+                <div className="history-toolbar">
+                  <input
+                    type="search"
+                    className="history-search"
+                    placeholder="Search by Scan ID, Host, IP, Asset Name, or Worker..."
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                  />
+                  <div className="pill-group">
+                    {[
+                      ['ALL', 'All'],
+                      ['ACTIVE', 'In Progress'],
+                      ['COMPLETED', 'Completed'],
+                      ['FAILED', 'Failed'],
+                    ].map(([val, label]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        className={`pill-btn ${historyStatusFilter === val ? 'active' : ''}`}
+                        onClick={() => setHistoryStatusFilter(val)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="table">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Scan ID &amp; Time</th>
+                        <th>Asset / Target</th>
+                        <th>Status</th>
+                        <th>Worker</th>
+                        <th>Duration</th>
+                        <th>Details</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredScans.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="muted" style={{ textAlign: 'center', padding: 18 }}>
+                            No scans match your current filter.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredScans.map((s) => {
+                          const meta = s.asset_metadata || {};
+                          return (
+                            <tr key={s.id}>
+                              <td>
+                                <code>{s.id}</code>
+                                <small style={{ display: 'block' }}>
+                                  {s.created_at ? new Date(s.created_at).toLocaleString() : '-'}
+                                </small>
+                              </td>
+                              <td className="target-cell">
+                                <strong>{meta.asset_name || `${s.host}:${s.port}`}</strong>
+                                <small>
+                                  {s.host}:{s.port}
+                                  {meta.asset_id ? ` · ${meta.asset_id}` : ''}
+                                  {meta.environment ? ` · ${meta.environment}` : ''}
+                                </small>
+                              </td>
+                              <td><span className={sevBadge(s.status)}>{s.status}</span></td>
+                              <td>{s.worker_id || '-'}</td>
+                              <td>{s.duration_seconds != null ? `${s.duration_seconds}s` : '-'}</td>
+                              <td style={{ maxWidth: 260 }}>{s.message}</td>
+                              <td>
+                                <div className="inline">
+                                  <button type="button" onClick={() => inspectScan(s.id)}>Inspect</button>
+                                  <button
+                                    type="button"
+                                    className="primary"
+                                    disabled={rescanningId === s.id}
+                                    onClick={() => handleRescan(s.id)}
+                                    title="Queue this exact scan & asset metadata again"
+                                  >
+                                    {rescanningId === s.id ? 'Sending…' : 'Re-send'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => loadScanIntoForm(s)}
+                                    title="Open fields in New Scan form to edit before sending"
+                                  >
+                                    Edit
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          );
+        })()}
 
         {tab === 'assets' && (
           <section className="card">
@@ -1128,6 +1336,151 @@ export default function App() {
         )}
       </main>
 
+      {selectedScan && (() => {
+        const meta = selectedScan.request?.asset_metadata || {};
+        const res = selectedScan.result;
+        return (
+          <div className="drawer-backdrop" onClick={() => setSelectedScan(null)}>
+            <div className="drawer drawer-wide" onClick={(e) => e.stopPropagation()}>
+              <div className="dialog-top">
+                <div>
+                  <span className={sevBadge(selectedScan.status)}>{selectedScan.status}</span>
+                  <h2 style={{ marginTop: 6 }}>{meta.asset_name || `${selectedScan.host}:${selectedScan.port}`}</h2>
+                  <p className="muted" style={{ marginBottom: 0 }}>
+                    <code>{selectedScan.id}</code> · {selectedScan.host}:{selectedScan.port}
+                    {selectedScan.worker_id ? ` · Worker: ${selectedScan.worker_id}` : ''}
+                    {selectedScan.duration_seconds != null ? ` · ${selectedScan.duration_seconds}s` : ''}
+                  </p>
+                </div>
+                <div className="inline">
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={rescanningId === selectedScan.id}
+                    onClick={() => handleRescan(selectedScan.id)}
+                  >
+                    {rescanningId === selectedScan.id ? 'Sending…' : 'Re-send Scan'}
+                  </button>
+                  <button type="button" onClick={() => loadScanIntoForm(selectedScan)}>
+                    Edit &amp; Re-send
+                  </button>
+                  <button type="button" onClick={() => setSelectedScan(null)}>Close</button>
+                </div>
+              </div>
+
+              <div className="drawer-tabs">
+                <button
+                  type="button"
+                  className={drawerTab === 'crypto' ? 'active' : ''}
+                  onClick={() => setDrawerTab('crypto')}
+                >
+                  Cryptographic Config (20)
+                </button>
+                <button
+                  type="button"
+                  className={drawerTab === 'asset' ? 'active' : ''}
+                  onClick={() => setDrawerTab('asset')}
+                >
+                  Asset Metadata (13)
+                </button>
+                <button
+                  type="button"
+                  className={drawerTab === 'raw' ? 'active' : ''}
+                  onClick={() => setDrawerTab('raw')}
+                >
+                  Protocols &amp; Ciphers
+                </button>
+              </div>
+
+              {drawerTab === 'crypto' && (
+                res ? (
+                  <div className="table">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Cryptographic Configuration Field</th>
+                          <th>Detected Value</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {buildCryptoRows(res).map(([label, value]) => (
+                          <tr key={label}>
+                            <td><strong>{label}</strong></td>
+                            <td>{value}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="muted">{selectedScan.message || 'No scan result available yet.'}</p>
+                )
+              )}
+
+              {drawerTab === 'asset' && (
+                <div className="kv-grid">
+                  {[
+                    ['Asset ID', meta.asset_id],
+                    ['Asset Name', meta.asset_name],
+                    ['Asset Type', meta.asset_type],
+                    ['Manufacturer', meta.manufacturer],
+                    ['Model', meta.model],
+                    ['IP Address', meta.ip_address],
+                    ['Hostname', meta.hostname || selectedScan.host],
+                    ['Operating System', meta.operating_system],
+                    ['OS/Firmware Version', meta.os_version],
+                    ['Environment', meta.environment],
+                    ['Location', meta.location],
+                    ['Asset Owner', meta.asset_owner],
+                    ['Criticality', meta.criticality],
+                  ].map(([k, v]) => (
+                    <div className="kv-item" key={k}>
+                      <span>{k}</span>
+                      <strong>{v || '-'}</strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {drawerTab === 'raw' && (
+                res ? (
+                  <>
+                    <p><strong>Hybrid / PQC groups:</strong> {res.hybrid_groups?.join(', ') || 'None'}</p>
+                    <p><strong>Protocols:</strong> {(res.protocols || []).filter((p) => p.enabled).map((p) => `${p.type} ${p.version}`).join(', ') || 'None'}</p>
+                    <div className="table" style={{ marginTop: 10 }}>
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Status</th>
+                            <th>TLS</th>
+                            <th>Cipher Suite</th>
+                            <th>Bits</th>
+                            <th>Strength</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(res.ciphers || []).slice(0, 60).map((c, idx) => (
+                            <tr key={idx}>
+                              <td>{c.status}</td>
+                              <td>{c.sslversion}</td>
+                              <td><code>{c.cipher}</code></td>
+                              <td>{c.bits || '-'}</td>
+                              <td>{c.strength || '-'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                ) : (
+                  <p className="muted">No protocol/cipher evidence available.</p>
+                )
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
       {showAccountDrawer && (
         <div className="drawer-backdrop" onClick={() => setShowAccountDrawer(false)}>
           <div className="drawer" onClick={(e) => e.stopPropagation()}>
@@ -1150,10 +1503,16 @@ export default function App() {
               <div className="inline wide">
                 <button
                   className="primary"
-                  onClick={() => {
-                    setAdminToken(adminTokenInput.trim());
-                    setShowAccountDrawer(false);
-                    setMessage({ type: 'ok', text: 'Admin token saved.' });
+                  onClick={async () => {
+                    const token = adminTokenInput.trim();
+                    setAdminToken(token);
+                    try {
+                      await apiFetch('/api/auth/verify', { method: 'POST', body: '{}' });
+                      setShowAccountDrawer(false);
+                      setMessage({ type: 'ok', text: 'Signed in: Bearer token verified.' });
+                    } catch (err) {
+                      setMessage({ type: 'error', text: err.message });
+                    }
                   }}
                 >
                   Sign in / Save
