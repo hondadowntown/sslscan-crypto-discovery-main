@@ -1,0 +1,16 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #f2f5f8;
+  --navy: #0e1d31;
+  --teal: #0d9488;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: #11243a;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
