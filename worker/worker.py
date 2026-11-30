@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -78,9 +79,11 @@ def api_request(
 
 
 def check_docker() -> tuple[bool, str | None]:
+    local_bin = shutil.which("sslscan")
+    cmd = [local_bin, "--version"] if local_bin else ["docker", "run", "--rm", "--pull=never", IMAGE, "--version"]
     try:
         proc = subprocess.run(
-            ["docker", "run", "--rm", "--pull=never", IMAGE, "--version"],
+            cmd,
             capture_output=True,
             text=True,
             errors="replace",
@@ -388,20 +391,36 @@ def run_docker_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
 
     timeout = int(request.get("timeout", 10))
     connect_timeout = min(timeout, 5)
-    args = [
-        "docker", "run", "--rm",
-        "--add-host", "host.docker.internal:host-gateway",
-        "-v", f"{SCAN_DIR.resolve()}:/results",
-        IMAGE,
-        "--no-colour", f"--timeout={timeout}", f"--connect-timeout={connect_timeout}",
-    ]
-    if request.get("certificate", True):
-        args.append("--show-certificate")
-    if request.get("groups", True):
-        args.append("--all-groups")
-    if request.get("signatures", True):
-        args.append("--show-sigs")
-    args += [f"--xml=/results/{scan_id}.xml", f"{request['host']}:{request['port']}"]
+    local_bin = shutil.which("sslscan")
+    if local_bin:
+        args = [
+            local_bin,
+            "--no-colour", f"--timeout={timeout}", f"--connect-timeout={connect_timeout}",
+        ]
+        if request.get("certificate", True):
+            args.append("--show-certificate")
+        if request.get("groups", True):
+            args.append("--all-groups")
+        if request.get("signatures", True):
+            args.append("--show-sigs")
+        args += [f"--xml={xml_path}", f"{request['host']}:{request['port']}"]
+    else:
+        container_name = f"sslscan-{scan_id}"
+        subprocess.run(["docker", "rm", "-f", container_name], capture_output=True, text=True)
+        args = [
+            "docker", "run", "--name", container_name,
+            "--add-host", "host.docker.internal:host-gateway",
+            "-v", f"{SCAN_DIR.resolve()}:/results",
+            IMAGE,
+            "--no-colour", f"--timeout={timeout}", f"--connect-timeout={connect_timeout}",
+        ]
+        if request.get("certificate", True):
+            args.append("--show-certificate")
+        if request.get("groups", True):
+            args.append("--all-groups")
+        if request.get("signatures", True):
+            args.append("--show-sigs")
+        args += [f"--xml=/results/{scan_id}.xml", f"{request['host']}:{request['port']}"]
 
     started = time.monotonic()
     process_timeout = max(timeout + 300, 360)

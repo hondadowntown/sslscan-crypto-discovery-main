@@ -242,6 +242,19 @@ router.post('/scans/:id/rescan', requireAdminAuth, async (req, res) => {
   }
 });
 
+router.delete('/scans/:id', requireAdminAuth, async (req, res) => {
+  try {
+    const [result] = await pool.execute('DELETE FROM scans WHERE id = ?', [req.params.id]);
+    if (!result.affectedRows) {
+      return res.status(404).json({ error: 'Scan not found.' });
+    }
+    await recordAudit(req.actor || 'dashboard-user', 'scan_deleted', req.params.id, `Deleted scan ${req.params.id}`);
+    res.json({ ok: true, id: req.params.id });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.post('/scans/bulk', requireAdminAuth, async (req, res) => {
   const { items, authorized = false } = req.body || {};
   if (!authorized) {

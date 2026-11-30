@@ -168,7 +168,10 @@ export default function App() {
   const [drawerTab, setDrawerTab] = useState('crypto');
   const [historySearch, setHistorySearch] = useState('');
   const [historyStatusFilter, setHistoryStatusFilter] = useState('ALL');
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyPageSize, setHistoryPageSize] = useState(10);
   const [rescanningId, setRescanningId] = useState('');
+  const [deletingId, setDeletingId] = useState('');
   const [assets, setAssets] = useState([]);
   const [risks, setRisks] = useState([]);
   const [workers, setWorkers] = useState([]);
@@ -299,6 +302,7 @@ export default function App() {
             return '';
           };
           return {
+            _selected: true,
             asset_id: get('Asset ID', 'asset_id'),
             asset_name: get('Asset Name', 'asset_name'),
             asset_type: get('Asset Type', 'asset_type') || 'Server',
@@ -326,10 +330,15 @@ export default function App() {
 
   async function handleBulkScan() {
     setMessage(null);
+    const selectedItems = excelRows.filter((r) => r._selected);
+    if (selectedItems.length === 0) {
+      setMessage({ type: 'error', text: 'Select at least one row to import and scan.' });
+      return;
+    }
     try {
       const res = await apiFetch('/api/scans/bulk', {
         method: 'POST',
-        body: JSON.stringify({ items: excelRows, authorized: bulkAuthorized }),
+        body: JSON.stringify({ items: selectedItems, authorized: bulkAuthorized }),
       });
       setMessage({
         type: 'ok',
@@ -392,6 +401,22 @@ export default function App() {
     setSelectedScan(null);
     setTab('new');
     setMessage({ type: 'ok', text: `Loaded fields from scan ${scan.id} into New Scan form.` });
+  }
+
+  async function handleDeleteScan(id) {
+    if (!window.confirm(`Delete scan ${id}?`)) return;
+    setMessage(null);
+    setDeletingId(id);
+    try {
+      await apiFetch(`/api/scans/${id}`, { method: 'DELETE' });
+      if (selectedScan?.id === id) setSelectedScan(null);
+      setMessage({ type: 'ok', text: `Scan ${id} deleted.` });
+      await loadAll();
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    } finally {
+      setDeletingId('');
+    }
   }
 
   async function updateTreatment(riskId, state) {
@@ -752,259 +777,330 @@ export default function App() {
         {tab === 'new' && (
           <>
             <section className="card">
-              <div className="section-head" style={{ marginBottom: 12 }}>
+              <div className="section-head" style={{ marginBottom: 14 }}>
                 <div>
                   <h2>Asset Intake &amp; New Scan</h2>
-                  <p className="muted">Enter asset inventory details before queuing the TLS scan.</p>
+                  <p className="muted">Enter asset inventory details and target endpoint to queue a TLS scan.</p>
                 </div>
-                <button type="button" className="button" onClick={downloadExcelTemplate}>
-                  Download Excel Template (.xlsx)
+                <button
+                  type="button"
+                  onClick={() => setScanForm({ ...INITIAL_SCAN_FORM })}
+                >
+                  Clear Form
                 </button>
               </div>
 
-              <form className="form" onSubmit={handleStartScan}>
-                <label>
-                  1. Asset ID
-                  <input
-                    type="text"
-                    required
-                    placeholder="Unique asset ID (e.g. AST-001)"
-                    value={scanForm.asset_id}
-                    onChange={(e) => setScanForm({ ...scanForm, asset_id: e.target.value })}
-                  />
-                </label>
-                <label>
-                  2. Asset Name
-                  <input
-                    type="text"
-                    required
-                    placeholder="Server, firewall, switch, database..."
-                    value={scanForm.asset_name}
-                    onChange={(e) => setScanForm({ ...scanForm, asset_name: e.target.value })}
-                  />
-                </label>
-                <label>
-                  3. Asset Type
-                  <select
-                    value={scanForm.asset_type}
-                    onChange={(e) => setScanForm({ ...scanForm, asset_type: e.target.value })}
-                  >
-                    {ASSET_TYPES.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                  </select>
-                </label>
-                <label>
-                  4. Manufacturer
-                  <select
-                    value={scanForm.manufacturer}
-                    onChange={(e) => setScanForm({ ...scanForm, manufacturer: e.target.value })}
-                  >
-                    {MANUFACTURERS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                  </select>
-                </label>
-                <label>
-                  5. Model
-                  <input
-                    type="text"
-                    placeholder="Hardware or device model"
-                    value={scanForm.model}
-                    onChange={(e) => setScanForm({ ...scanForm, model: e.target.value })}
-                  />
-                </label>
-                <label>
-                  6. IP Address
-                  <input
-                    type="text"
-                    placeholder="e.g. 192.168.10.20"
-                    value={scanForm.ip_address}
-                    onChange={(e) => setScanForm({ ...scanForm, ip_address: e.target.value })}
-                  />
-                </label>
-                <label>
-                  7. Hostname
-                  <input
-                    type="text"
-                    placeholder="Device hostname (e.g. example.com)"
-                    value={scanForm.hostname}
-                    onChange={(e) => setScanForm({ ...scanForm, hostname: e.target.value })}
-                  />
-                </label>
-                <label>
-                  8. Operating System
-                  <select
-                    value={scanForm.operating_system}
-                    onChange={(e) => setScanForm({ ...scanForm, operating_system: e.target.value })}
-                  >
-                    {OPERATING_SYSTEMS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                  </select>
-                </label>
-                <label>
-                  9. OS/Firmware Version
-                  <input
-                    type="text"
-                    placeholder="Installed version"
-                    value={scanForm.os_version}
-                    onChange={(e) => setScanForm({ ...scanForm, os_version: e.target.value })}
-                  />
-                </label>
-                <label>
-                  10. Environment
-                  <select
-                    value={scanForm.environment}
-                    onChange={(e) => setScanForm({ ...scanForm, environment: e.target.value })}
-                  >
-                    {ENVIRONMENTS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                  </select>
-                </label>
-                <label>
-                  11. Location
-                  <select
-                    value={scanForm.location}
-                    onChange={(e) => setScanForm({ ...scanForm, location: e.target.value })}
-                  >
-                    {LOCATIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                  </select>
-                </label>
-                <label>
-                  12. Asset Owner
-                  <input
-                    type="text"
-                    placeholder="Responsible department/person"
-                    value={scanForm.asset_owner}
-                    onChange={(e) => setScanForm({ ...scanForm, asset_owner: e.target.value })}
-                  />
-                </label>
-                <label>
-                  13. Criticality
-                  <select
-                    value={scanForm.criticality}
-                    onChange={(e) => setScanForm({ ...scanForm, criticality: e.target.value })}
-                  >
-                    {CRITICALITIES.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                  </select>
-                </label>
-                <label>
-                  TLS Port
-                  <input
-                    type="number"
-                    min={1}
-                    max={65535}
-                    value={scanForm.port}
-                    onChange={(e) => setScanForm({ ...scanForm, port: Number(e.target.value) })}
-                  />
-                </label>
-                <label>
-                  Timeout (seconds)
-                  <input
-                    type="number"
-                    min={2}
-                    max={60}
-                    value={scanForm.timeout}
-                    onChange={(e) => setScanForm({ ...scanForm, timeout: Number(e.target.value) })}
-                  />
-                </label>
+              <form onSubmit={handleStartScan}>
+                <div className="form-section">
+                  <p className="form-section-title">1. Asset Identification</p>
+                  <div className="form-grid-3">
+                    <label>
+                      Asset ID *
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. AST-101"
+                        value={scanForm.asset_id}
+                        onChange={(e) => setScanForm({ ...scanForm, asset_id: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Asset Name *
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Core Web Gateway"
+                        value={scanForm.asset_name}
+                        onChange={(e) => setScanForm({ ...scanForm, asset_name: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Asset Type
+                      <select
+                        value={scanForm.asset_type}
+                        onChange={(e) => setScanForm({ ...scanForm, asset_type: e.target.value })}
+                      >
+                        {ASSET_TYPES.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      Manufacturer
+                      <select
+                        value={scanForm.manufacturer}
+                        onChange={(e) => setScanForm({ ...scanForm, manufacturer: e.target.value })}
+                      >
+                        {MANUFACTURERS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      Model
+                      <input
+                        type="text"
+                        placeholder="e.g. PowerEdge R750"
+                        value={scanForm.model}
+                        onChange={(e) => setScanForm({ ...scanForm, model: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                </div>
 
-                <label className="scan-check wide">
-                  <input
-                    type="checkbox"
-                    checked={scanForm.certificate}
-                    onChange={(e) => setScanForm({ ...scanForm, certificate: e.target.checked })}
-                  />
-                  Include certificate chain metadata
-                </label>
-                <label className="scan-check wide">
-                  <input
-                    type="checkbox"
-                    checked={scanForm.groups}
-                    onChange={(e) => setScanForm({ ...scanForm, groups: e.target.checked })}
-                  />
-                  Enumerate all key-exchange groups (PQC / hybrid)
-                </label>
-                <label className="scan-check wide">
-                  <input
-                    type="checkbox"
-                    checked={scanForm.signatures}
-                    onChange={(e) => setScanForm({ ...scanForm, signatures: e.target.checked })}
-                  />
-                  Show signature algorithms
-                </label>
-                <label className="scan-check wide">
-                  <input
-                    type="checkbox"
-                    checked={scanForm.authorized}
-                    onChange={(e) => setScanForm({ ...scanForm, authorized: e.target.checked })}
-                  />
-                  I confirm I am authorized to scan this target (uses Hostname or IP Address)
-                </label>
-                <div className="wide">
+                <div className="form-section">
+                  <p className="form-section-title">2. Network &amp; System Target</p>
+                  <div className="form-grid-3">
+                    <label>
+                      Hostname
+                      <input
+                        type="text"
+                        placeholder="e.g. cloudflare.com"
+                        value={scanForm.hostname}
+                        onChange={(e) => setScanForm({ ...scanForm, hostname: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      IP Address
+                      <input
+                        type="text"
+                        placeholder="e.g. 192.168.10.20"
+                        value={scanForm.ip_address}
+                        onChange={(e) => setScanForm({ ...scanForm, ip_address: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      TLS Port
+                      <input
+                        type="number"
+                        min={1}
+                        max={65535}
+                        value={scanForm.port}
+                        onChange={(e) => setScanForm({ ...scanForm, port: Number(e.target.value) })}
+                      />
+                    </label>
+                    <label>
+                      Operating System
+                      <select
+                        value={scanForm.operating_system}
+                        onChange={(e) => setScanForm({ ...scanForm, operating_system: e.target.value })}
+                      >
+                        {OPERATING_SYSTEMS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      OS / Firmware Version
+                      <input
+                        type="text"
+                        placeholder="e.g. Ubuntu 24.04 LTS"
+                        value={scanForm.os_version}
+                        onChange={(e) => setScanForm({ ...scanForm, os_version: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Scan Timeout (seconds)
+                      <input
+                        type="number"
+                        min={2}
+                        max={60}
+                        value={scanForm.timeout}
+                        onChange={(e) => setScanForm({ ...scanForm, timeout: Number(e.target.value) })}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="form-section">
+                  <p className="form-section-title">3. Ownership &amp; Governance</p>
+                  <div className="form-grid-3">
+                    <label>
+                      Environment
+                      <select
+                        value={scanForm.environment}
+                        onChange={(e) => setScanForm({ ...scanForm, environment: e.target.value })}
+                      >
+                        {ENVIRONMENTS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      Location
+                      <select
+                        value={scanForm.location}
+                        onChange={(e) => setScanForm({ ...scanForm, location: e.target.value })}
+                      >
+                        {LOCATIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      Asset Owner
+                      <input
+                        type="text"
+                        placeholder="e.g. Infrastructure Team"
+                        value={scanForm.asset_owner}
+                        onChange={(e) => setScanForm({ ...scanForm, asset_owner: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Criticality
+                      <select
+                        value={scanForm.criticality}
+                        onChange={(e) => setScanForm({ ...scanForm, criticality: e.target.value })}
+                      >
+                        {CRITICALITIES.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="scan-options-row">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={scanForm.certificate}
+                      onChange={(e) => setScanForm({ ...scanForm, certificate: e.target.checked })}
+                    />
+                    Include certificate chain metadata
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={scanForm.groups}
+                      onChange={(e) => setScanForm({ ...scanForm, groups: e.target.checked })}
+                    />
+                    Enumerate all key-exchange groups (PQC / hybrid)
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={scanForm.signatures}
+                      onChange={(e) => setScanForm({ ...scanForm, signatures: e.target.checked })}
+                    />
+                    Show signature algorithms
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={scanForm.authorized}
+                      onChange={(e) => setScanForm({ ...scanForm, authorized: e.target.checked })}
+                    />
+                    I confirm I am authorized to scan this target
+                  </label>
+                </div>
+
+                <div className="inline">
                   <button type="submit" className="primary">Save Asset &amp; Start Scan</button>
                 </div>
               </form>
             </section>
 
             <section className="card">
-              <div className="section-head" style={{ marginBottom: 10 }}>
+              <div className="section-head" style={{ marginBottom: 12 }}>
                 <div>
                   <h2>Bulk Excel Upload (.xlsx / .xls / .csv)</h2>
-                  <p className="muted">Download the Excel template, fill in your assets, and upload it to queue all scans at once.</p>
+                  <p className="muted">Download the Excel template, fill in your assets, and select which rows to queue.</p>
                 </div>
-                <button type="button" onClick={downloadExcelTemplate}>
+                <button type="button" className="button" onClick={downloadExcelTemplate}>
                   Download Template (.xlsx)
                 </button>
               </div>
-              <div className="inline" style={{ marginBottom: 12 }}>
+              <div className="upload-box">
                 <input
                   type="file"
                   accept=".xlsx,.xls,.csv"
                   onChange={handleExcelUpload}
                 />
-                {excelFileName && <span className="muted">Loaded: {excelFileName} ({excelRows.length} rows)</span>}
+                {excelFileName ? (
+                  <span className="badge unknown">Loaded: {excelFileName} ({excelRows.length} rows)</span>
+                ) : (
+                  <span className="muted">Choose an .xlsx, .xls, or .csv file to preview rows</span>
+                )}
               </div>
 
-              {excelRows.length > 0 && (
-                <>
-                  <div className="table" style={{ maxHeight: 280, marginBottom: 12 }}>
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Asset ID</th>
-                          <th>Asset Name</th>
-                          <th>Type</th>
-                          <th>IP Address</th>
-                          <th>Hostname</th>
-                          <th>Port</th>
-                          <th>Environment</th>
-                          <th>Criticality</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {excelRows.map((r, idx) => (
-                          <tr key={idx}>
-                            <td>{r.asset_id || '-'}</td>
-                            <td>{r.asset_name || '-'}</td>
-                            <td>{r.asset_type}</td>
-                            <td>{r.ip_address || '-'}</td>
-                            <td>{r.hostname || '-'}</td>
-                            <td>{r.port}</td>
-                            <td>{r.environment}</td>
-                            <td><span className={sevBadge(r.criticality)}>{r.criticality}</span></td>
+              {excelRows.length > 0 && (() => {
+                const selectedCount = excelRows.filter((r) => r._selected).length;
+                const allSelected = selectedCount === excelRows.length;
+                return (
+                  <>
+                    <div className="inline" style={{ marginBottom: 8 }}>
+                      <button
+                        type="button"
+                        onClick={() => setExcelRows(excelRows.map((r) => ({ ...r, _selected: true })))}
+                      >
+                        Select All ({excelRows.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setExcelRows(excelRows.map((r) => ({ ...r, _selected: false })))}
+                      >
+                        Deselect All
+                      </button>
+                      <span className="muted">{selectedCount} of {excelRows.length} selected</span>
+                    </div>
+                    <div className="table" style={{ maxHeight: 280, marginBottom: 12 }}>
+                      <table>
+                        <thead>
+                          <tr>
+                            <th style={{ width: 36 }}>
+                              <input
+                                type="checkbox"
+                                aria-label="Select all uploaded rows"
+                                checked={allSelected}
+                                onChange={(e) => setExcelRows(excelRows.map((r) => ({ ...r, _selected: e.target.checked })))}
+                              />
+                            </th>
+                            <th>Asset ID</th>
+                            <th>Asset Name</th>
+                            <th>Type</th>
+                            <th>IP Address</th>
+                            <th>Hostname</th>
+                            <th>Port</th>
+                            <th>Environment</th>
+                            <th>Criticality</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <label className="scan-check" style={{ marginBottom: 10 }}>
-                    <input
-                      type="checkbox"
-                      checked={bulkAuthorized}
-                      onChange={(e) => setBulkAuthorized(e.target.checked)}
-                    />
-                    I confirm I am authorized to scan all {excelRows.length} uploaded asset(s)
-                  </label>
-                  <button type="button" className="primary" onClick={handleBulkScan}>
-                    Import &amp; Queue {excelRows.length} Scan(s)
-                  </button>
-                </>
-              )}
+                        </thead>
+                        <tbody>
+                          {excelRows.map((r, idx) => (
+                            <tr key={idx}>
+                              <td>
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Select row ${idx + 1}`}
+                                  checked={Boolean(r._selected)}
+                                  onChange={(e) => {
+                                    const next = [...excelRows];
+                                    next[idx] = { ...next[idx], _selected: e.target.checked };
+                                    setExcelRows(next);
+                                  }}
+                                />
+                              </td>
+                              <td>{r.asset_id || '-'}</td>
+                              <td>{r.asset_name || '-'}</td>
+                              <td>{r.asset_type}</td>
+                              <td>{r.ip_address || '-'}</td>
+                              <td>{r.hostname || '-'}</td>
+                              <td>{r.port}</td>
+                              <td>{r.environment}</td>
+                              <td><span className={sevBadge(r.criticality)}>{r.criticality}</span></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <label className="scan-check" style={{ marginBottom: 10 }}>
+                      <input
+                        type="checkbox"
+                        checked={bulkAuthorized}
+                        onChange={(e) => setBulkAuthorized(e.target.checked)}
+                      />
+                      I confirm I am authorized to scan the {selectedCount} selected asset(s)
+                    </label>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={selectedCount === 0}
+                      onClick={handleBulkScan}
+                    >
+                      Import &amp; Queue {selectedCount} Selected Scan(s)
+                    </button>
+                  </>
+                );
+              })()}
             </section>
           </>
         )}
@@ -1027,13 +1123,19 @@ export default function App() {
               .some((v) => String(v).toLowerCase().includes(q));
           });
 
+          const totalFiltered = filteredScans.length;
+          const totalPages = Math.max(1, Math.ceil(totalFiltered / historyPageSize));
+          const safePage = Math.min(historyPage, totalPages);
+          const startIdx = (safePage - 1) * historyPageSize;
+          const pagedScans = filteredScans.slice(startIdx, startIdx + historyPageSize);
+
           return (
             <>
               <div className="history-stats">
                 <button
                   type="button"
                   className={`history-stat ${historyStatusFilter === 'ALL' ? 'active' : ''}`}
-                  onClick={() => setHistoryStatusFilter('ALL')}
+                  onClick={() => { setHistoryStatusFilter('ALL'); setHistoryPage(1); }}
                 >
                   <span>Total Scans</span>
                   <strong>{totalCount}</strong>
@@ -1041,7 +1143,7 @@ export default function App() {
                 <button
                   type="button"
                   className={`history-stat ${historyStatusFilter === 'COMPLETED' ? 'active' : ''}`}
-                  onClick={() => setHistoryStatusFilter('COMPLETED')}
+                  onClick={() => { setHistoryStatusFilter('COMPLETED'); setHistoryPage(1); }}
                 >
                   <span>Completed</span>
                   <strong className="low">{completedCount}</strong>
@@ -1049,7 +1151,7 @@ export default function App() {
                 <button
                   type="button"
                   className={`history-stat ${historyStatusFilter === 'ACTIVE' ? 'active' : ''}`}
-                  onClick={() => setHistoryStatusFilter('ACTIVE')}
+                  onClick={() => { setHistoryStatusFilter('ACTIVE'); setHistoryPage(1); }}
                 >
                   <span>In Progress (Created / Sent)</span>
                   <strong className="high">{activeCount}</strong>
@@ -1057,7 +1159,7 @@ export default function App() {
                 <button
                   type="button"
                   className={`history-stat ${historyStatusFilter === 'FAILED' ? 'active' : ''}`}
-                  onClick={() => setHistoryStatusFilter('FAILED')}
+                  onClick={() => { setHistoryStatusFilter('FAILED'); setHistoryPage(1); }}
                 >
                   <span>Failed</span>
                   <strong className="critical">{failedCount}</strong>
@@ -1071,7 +1173,7 @@ export default function App() {
                     className="history-search"
                     placeholder="Search by Scan ID, Host, IP, Asset Name, or Worker..."
                     value={historySearch}
-                    onChange={(e) => setHistorySearch(e.target.value)}
+                    onChange={(e) => { setHistorySearch(e.target.value); setHistoryPage(1); }}
                   />
                   <div className="pill-group">
                     {[
@@ -1084,7 +1186,7 @@ export default function App() {
                         key={val}
                         type="button"
                         className={`pill-btn ${historyStatusFilter === val ? 'active' : ''}`}
-                        onClick={() => setHistoryStatusFilter(val)}
+                        onClick={() => { setHistoryStatusFilter(val); setHistoryPage(1); }}
                       >
                         {label}
                       </button>
@@ -1106,14 +1208,14 @@ export default function App() {
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredScans.length === 0 ? (
+                      {pagedScans.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="muted" style={{ textAlign: 'center', padding: 18 }}>
                             No scans match your current filter.
                           </td>
                         </tr>
                       ) : (
-                        filteredScans.map((s) => {
+                        pagedScans.map((s) => {
                           const meta = s.asset_metadata || {};
                           return (
                             <tr key={s.id}>
@@ -1154,6 +1256,14 @@ export default function App() {
                                   >
                                     Edit
                                   </button>
+                                  <button
+                                    type="button"
+                                    className="danger-btn"
+                                    disabled={deletingId === s.id}
+                                    onClick={() => handleDeleteScan(s.id)}
+                                  >
+                                    {deletingId === s.id ? 'Deleting…' : 'Delete'}
+                                  </button>
                                 </div>
                               </td>
                             </tr>
@@ -1162,6 +1272,49 @@ export default function App() {
                       )}
                     </tbody>
                   </table>
+                </div>
+
+                <div className="pagination-bar">
+                  <div className="inline">
+                    <span className="muted">
+                      Showing {totalFiltered === 0 ? 0 : startIdx + 1}–{Math.min(startIdx + historyPageSize, totalFiltered)} of {totalFiltered}
+                    </span>
+                    <select
+                      aria-label="Rows per page"
+                      value={historyPageSize}
+                      onChange={(e) => { setHistoryPageSize(Number(e.target.value)); setHistoryPage(1); }}
+                    >
+                      <option value={10}>10 / page</option>
+                      <option value={25}>25 / page</option>
+                      <option value={50}>50 / page</option>
+                    </select>
+                  </div>
+                  <div className="pagination-controls">
+                    <button
+                      type="button"
+                      disabled={safePage <= 1}
+                      onClick={() => setHistoryPage(safePage - 1)}
+                    >
+                      Previous
+                    </button>
+                    {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        className={p === safePage ? 'active' : ''}
+                        onClick={() => setHistoryPage(p)}
+                      >
+                        {p}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setHistoryPage(safePage + 1)}
+                    >
+                      Next
+                    </button>
+                  </div>
                 </div>
               </section>
             </>
@@ -1363,6 +1516,14 @@ export default function App() {
                   </button>
                   <button type="button" onClick={() => loadScanIntoForm(selectedScan)}>
                     Edit &amp; Re-send
+                  </button>
+                  <button
+                    type="button"
+                    className="danger-btn"
+                    disabled={deletingId === selectedScan.id}
+                    onClick={() => handleDeleteScan(selectedScan.id)}
+                  >
+                    {deletingId === selectedScan.id ? 'Deleting…' : 'Delete'}
                   </button>
                   <button type="button" onClick={() => setSelectedScan(null)}>Close</button>
                 </div>
