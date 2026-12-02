@@ -9,10 +9,31 @@ const router = express.Router();
 const TARGET_RE = /^(?=.{1,253}$)[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const SEVERITIES = ['Critical', 'High', 'Medium', 'Low', 'Unknown'];
 
-function parseTarget(rawHost, rawPort = 443) {
+const CIDR_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/;
+
+function isValidIpv4Cidr(value) {
+  const m = String(value || '').trim().match(CIDR_RE);
+  if (!m) return false;
+  const octets = m.slice(1, 5).map(Number);
+  const prefix = Number(m[5]);
+  if (octets.some((o) => o < 0 || o > 255) || prefix < 0 || prefix > 32) return false;
+  if (prefix < 24) {
+    throw new Error(`Subnet ${value} is too large; maximum supported CIDR size is /24.`);
+  }
+  return true;
+}
+
+function parseTarget(rawHost, rawPort = 0) {
   let host = String(rawHost || '').trim();
-  let port = rawPort;
+  let port = rawPort === '' || rawPort === null || rawPort === undefined ? 0 : rawPort;
   if (!host) throw new Error('Enter a hostname or IP address.');
+
+  if (host.includes('/') && !host.includes('://')) {
+    if (!isValidIpv4Cidr(host)) {
+      throw new Error(`Invalid IPv4 CIDR subnet: ${host}`);
+    }
+    return { host, port: 0 };
+  }
 
   if (host.includes('://')) {
     const u = new URL(host);
@@ -37,8 +58,8 @@ function parseTarget(rawHost, rawPort = 443) {
 
   host = host.replace(/\.+$/, '');
   const portNum = Number(port);
-  if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
-    throw new Error('Enter a valid port from 1 to 65535.');
+  if (!Number.isInteger(portNum) || portNum < 0 || portNum > 65535) {
+    throw new Error('Enter a valid port from 0 (auto) to 65535.');
   }
   if (!TARGET_RE.test(host) && !host.includes(':')) {
     throw new Error('Enter a valid hostname or IP address.');
@@ -164,54 +185,38 @@ router.get('/scans/:id', async (req, res) => {
 });
 
 function normalizeAssetMetadata(body = {}) {
+  const ipOrHost = String(body.ip_address || body.hostname || body.host || '').trim();
+  const isSubnet = ipOrHost.includes('/') && !ipOrHost.includes('://');
   return {
     application_name: String(body.application_name || '').trim(),
-    hosting_type: String(body.hosting_type || 'On-premises').trim(),
-    application_url: String(body.application_url || '').trim(),
-    deployment_type: String(body.deployment_type || 'Virtual').trim(),
-    service_ports: String(body.service_ports || '').trim(),
-    asset_id: String(body.asset_id || '').trim(),
-    asset_name: String(body.asset_name || body.application_name || '').trim(),
-    asset_type: String(body.asset_type || 'Server').trim(),
-    manufacturer: String(body.manufacturer || '').trim(),
-    model: String(body.model || '').trim(),
-    ip_address: String(body.ip_address || '').trim(),
-    hostname: String(body.hostname || '').trim(),
-    operating_system: String(body.operating_system || '').trim(),
-    os_version: String(body.os_version || '').trim(),
     environment: String(body.environment || 'Production').trim(),
-    location: String(body.location || body.hosting_type || '').trim(),
-    asset_owner: String(body.asset_owner || '').trim(),
-    criticality: String(body.criticality || 'Medium').trim(),
+    deployment_type: String(body.deployment_type || 'Hybrid').trim(),
+    hosting_type: String(body.hosting_type || 'On-premises').trim(),
+    location: String(body.location || '').trim(),
+    asset_name: String(body.asset_name || body.application_name || ipOrHost).trim(),
+    asset_type: String(body.asset_type || (isSubnet ? 'Subnet' : 'Auto-detect')).trim(),
+    ip_address: ipOrHost,
+    hostname: String(body.hostname || ipOrHost).trim(),
+    discovery_method: String(body.discovery_method || (isSubnet ? 'subnet' : 'individual')).trim(),
   };
 }
 
 async function queueAssetScan(body, conn = pool) {
   const metadata = normalizeAssetMetadata(body);
-  const scanMode = String(body.scan_mode || 'tls').trim().toLowerCase();
-  const cbomVersion = body.cbom_version === '1.6' ? '1.6' : '1.7';
   const rawHost = body.host || metadata.hostname || metadata.ip_address;
-
-  let host;
-  let port;
-  if (scanMode === 'cbom-lens') {
-    host = String(rawHost || metadata.asset_name || 'local-filesystem').trim().slice(0, 250);
-    port = Number(body.port) || 0;
-  } else {
-    ({ host, port } = parseTarget(rawHost, body.port ?? 443));
-  }
+  const { host, port } = parseTarget(rawHost, body.port ?? 0);
+  const isSubnet = host.includes('/') && !host.includes('://');
+  const scanMode = isSubnet ? 'subnet' : 'host';
 
   const id = crypto.randomBytes(6).toString('hex');
-  const assetKey = scanMode === 'cbom-lens' ? `cbom:${host}` : `${host}:${port}`;
+  const assetKey = port > 0 ? `${host}:${port}` : host;
   const nowSql = toMysqlDate();
 
   const requestPayload = {
     host,
     port,
+    target_type: isSubnet ? 'subnet' : 'host',
     scan_mode: scanMode,
-    cbom_version: cbomVersion,
-    fs_paths: Array.isArray(body.fs_paths) ? body.fs_paths : [],
-    container_images: Array.isArray(body.container_images) ? body.container_images : [],
     timeout: Math.min(Math.max(Number(body.timeout) || 10, 2), 60),
     certificate: body.certificate !== undefined ? Boolean(body.certificate) : true,
     groups: body.groups !== undefined ? Boolean(body.groups) : true,
@@ -377,17 +382,14 @@ function expandScopeItems(items) {
     const rawTarget = String(item.host || item.hostname || item.ip_address || '').trim();
     if (rawTarget.includes('/') && !rawTarget.includes('://')) {
       try {
-        const cidrHosts = expandIpv4Cidr(rawTarget);
-        if (cidrHosts && cidrHosts.length) {
-          for (const h of cidrHosts) {
-            expandedItems.push({ ...item, host: h, hostname: h, ip_address: h });
-          }
-          continue;
+        if (!isValidIpv4Cidr(rawTarget)) {
+          throw new Error(`Invalid IPv4 CIDR subnet: ${rawTarget}`);
         }
+        expandedItems.push({ ...item, host: rawTarget, hostname: rawTarget, ip_address: rawTarget, port: 0 });
       } catch (err) {
         errors.push({ row: i + 1, error: err.message });
-        continue;
       }
+      continue;
     }
     expandedItems.push(item);
   }
@@ -443,7 +445,7 @@ router.post('/scopes', requireAdminAuth, async (req, res) => {
   for (const item of expandedItems) {
     const scanMode = String(item.scan_mode || 'tls').trim().toLowerCase();
     if (scanMode !== 'cbom-lens') {
-      parseTarget(item.host || item.hostname || item.ip_address, item.port ?? 443);
+      parseTarget(item.host || item.hostname || item.ip_address, item.port ?? 0);
     }
   }
 
@@ -897,6 +899,25 @@ router.get('/cbom', async (req, res) => {
     }
     res.setHeader('Content-Type', 'application/json');
     res.send(JSON.stringify(cbom, null, 2));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/worker-logs', async (_req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT id, worker_id, scan_id, direction, event_type, status, message, payload_json, created_at
+       FROM worker_logs
+       ORDER BY id DESC
+       LIMIT 100`
+    );
+    res.json(
+      rows.map((r) => ({
+        ...r,
+        payload: r.payload_json ? JSON.parse(r.payload_json) : null,
+      }))
+    );
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

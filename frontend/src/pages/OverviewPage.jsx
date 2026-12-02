@@ -188,7 +188,7 @@ export default function OverviewPage({ overview, sevMode, setSevMode, maxExposur
               {(overview?.recent_scans || []).map((s) => (
                 <tr key={s.id}>
                   <td><code>{s.id}</code></td>
-                  <td>{s.host}:{s.port}</td>
+                  <td>{s.port > 0 ? `${s.host}:${s.port}` : s.host}</td>
                   <td><span className={sevBadge(s.status)}>{s.status}</span></td>
                   <td>{s.worker_id || '-'}</td>
                   <td>{s.duration_seconds != null ? `${s.duration_seconds}s` : '-'}</td>

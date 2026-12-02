@@ -16,27 +16,48 @@ import ScannerSetupPage from './pages/ScannerSetupPage.jsx';
 import AuditLogsPage from './pages/AuditLogsPage.jsx';
 import RiskRegisterPage from './pages/RiskRegisterPage.jsx';
 import QuantumReadinessPage from './pages/QuantumReadinessPage.jsx';
+import Sidebar from './components/Sidebar.jsx';
 
-const NAV_DISCOVERY = [
-  { id: 'new', label: 'New Scan' },
-  { id: 'start', label: 'Start Scans' },
+const NAV_DEFINE = [
+  { id: 'new', label: 'Engagement & Scope' },
+];
+
+const NAV_DISCOVER = [
+  { id: 'setup', label: 'Collection Setup' },
+  { id: 'start', label: 'Run Scan / Start' },
   { id: 'history', label: 'Scan History' },
   { id: 'assets', label: 'Cryptographic Inventory' },
-  { id: 'analytics', label: 'Scan Analytics' },
-  { id: 'setup', label: 'Scanner Setup' },
+  { id: 'analytics', label: 'Coverage & Evidence' },
+];
+
+const NAV_DIAGNOSE = [
+  { id: 'readiness', label: 'PQC Readiness' },
+  { id: 'register', label: 'Quantum Risk Register' },
+];
+
+const NAV_DESIGN = [
+  { id: 'treatment', label: 'Migration & Treatment' },
+];
+
+const NAV_DRIVE = [
   { id: 'logs', label: 'Audit Logs' },
 ];
 
-const NAV_RISK = [
-  { id: 'register', label: 'Risk Register' },
-  { id: 'readiness', label: 'Quantum Readiness' },
-  { id: 'treatment', label: 'Risk Treatment' },
+const STAGES = [
+  { id: 'define', label: 'Define', defaultTab: 'new' },
+  { id: 'discover', label: 'Discover', defaultTab: 'assets' },
+  { id: 'diagnose', label: 'Diagnose', defaultTab: 'readiness' },
+  { id: 'design', label: 'Design', defaultTab: 'treatment' },
+  { id: 'drive', label: 'Drive', defaultTab: 'logs' },
 ];
 
 const ALL_TABS = [
-  { id: 'overview', label: 'Overview', group: 'Dashboard' },
-  ...NAV_DISCOVERY.map((t) => ({ ...t, group: 'Discovery' })),
-  ...NAV_RISK.map((t) => ({ ...t, group: 'Risk Management' })),
+  { id: 'overview', label: 'Overview', group: 'Overview', stage: 'discover' },
+  ...NAV_DEFINE.map((t) => ({ ...t, group: '01 Define', stage: 'define' })),
+  ...NAV_DISCOVER.map((t) => ({ ...t, group: '02 Discover', stage: 'discover' })),
+  ...NAV_DIAGNOSE.map((t) => ({ ...t, group: '03 Diagnose', stage: 'diagnose' })),
+  ...NAV_DESIGN.map((t) => ({ ...t, group: '04 Design', stage: 'design' })),
+  ...NAV_DRIVE.map((t) => ({ ...t, group: '05 Drive', stage: 'drive' })),
 ];
 
 function getTabFromHash() {
@@ -103,8 +124,10 @@ function buildCryptoRows(result) {
 
 export default function App() {
   const [tab, setTab] = useState(getTabFromHash);
-  const navigate = (nextTab) => {
+  const [activeMenuKey, setActiveMenuKey] = useState('');
+  const navigate = (nextTab, menuKey = '') => {
     setTab(nextTab);
+    setActiveMenuKey(menuKey);
     window.location.hash = `#/${nextTab}`;
   };
   const [assetFilter, setAssetFilter] = useState('');
@@ -259,11 +282,11 @@ export default function App() {
             if (!target) {
               throw new Error(`Scope ${sIdx + 1}: Each individual asset requires an IP Address / FQDN.`);
             }
-            const ports = String(asset.service_ports || '443')
+            const ports = String(asset.service_ports || '')
               .split(',')
               .map((p) => Number(p.trim()))
               .filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535);
-            const portList = ports.length ? ports : [443];
+            const portList = ports.length ? ports : [0];
 
             for (const port of portList) {
               items.push({
@@ -276,7 +299,7 @@ export default function App() {
                 ip_address: target,
                 hostname: target,
                 asset_type: asset.asset_type,
-                service_ports: String(port),
+                service_ports: port > 0 ? String(port) : 'auto',
                 port,
                 timeout: scopeForm.timeout,
                 certificate: scopeForm.certificate,
@@ -306,8 +329,8 @@ export default function App() {
               ip_address: t,
               hostname: t,
               asset_type: 'Auto-detect',
-              service_ports: '443',
-              port: 443,
+              service_ports: 'auto',
+              port: 0,
               timeout: scopeForm.timeout,
               certificate: scopeForm.certificate,
               groups: scopeForm.groups,
@@ -430,7 +453,7 @@ export default function App() {
         ip_address: meta.ip_address || meta.hostname || scan.host || '',
         asset_name: meta.asset_name || '',
         asset_type: meta.asset_type || 'Auto-detect',
-        service_ports: String(scan.port || opts.port || 443),
+        service_ports: scan.port > 0 ? String(scan.port) : '',
       }],
     }]);
     setSelectedScan(null);
@@ -516,53 +539,38 @@ export default function App() {
 
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <div className="brand" onClick={() => navigate('overview')}>
-          <img src="/zeno-logo.png" alt="ZENO Quantum Clarity" className="brand-logo" />
-        </div>
-
-        <nav aria-label="Dashboard">
-          <button
-            aria-current={tab === 'overview' ? 'page' : undefined}
-            onClick={() => navigate('overview')}
-          >
-            Overview
-          </button>
-        </nav>
-
-        <p className="nav-label">Discovery</p>
-        <nav aria-label="Discovery">
-          {NAV_DISCOVERY.map((item) => (
-            <button
-              key={item.id}
-              aria-current={tab === item.id ? 'page' : undefined}
-              onClick={() => navigate(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
-
-        <p className="nav-label">Risk Management</p>
-        <nav aria-label="Risk management">
-          {NAV_RISK.map((item) => (
-            <button
-              key={item.id}
-              aria-current={tab === item.id ? 'page' : undefined}
-              onClick={() => navigate(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
-      </aside>
+      <Sidebar
+        tab={tab}
+        activeKey={activeMenuKey}
+        onSelect={(nextTab, menuKey) => navigate(nextTab, menuKey)}
+        onOpenAdmin={() => setShowAccountDrawer(true)}
+      />
 
       <main>
         <div className="top">
-          <p className="eyebrow">{currentTab.group}</p>
+          <p className="eyebrow">{currentTab.group} / {currentTab.label}</p>
+          <div className="org-badge">
+            <span aria-hidden="true">&#127970;</span>
+            <div>
+              <strong>Zeno Quantum Clarity</strong>
+              <small>Post-Quantum Crypto Discovery</small>
+            </div>
+          </div>
           <div className="top-actions">
-            <button onClick={() => setShowAccountDrawer(true)}>Risk settings</button>
-            <button onClick={() => setShowAccountDrawer(true)}>Risk account</button>
+            <button
+              type="button"
+              onClick={() => apiDownload('/api/reports/export', 'sslscan-risk-report.json').catch((err) => setMessage({ type: 'error', text: err.message }))}
+            >
+              Export Report
+            </button>
+            <button
+              type="button"
+              className="user-pill"
+              onClick={() => setShowAccountDrawer(true)}
+              title="Account & Settings"
+            >
+              {(loginForm.username || 'AD').slice(0, 2).toUpperCase()}
+            </button>
             <button onClick={handleLogout}>Sign out</button>
           </div>
         </div>
@@ -573,6 +581,11 @@ export default function App() {
             {tab === 'overview' && (
               <p className="muted">
                 Scan activity, cryptographic exposure and priority actions.
+              </p>
+            )}
+            {tab === 'assets' && (
+              <p className="muted">
+                One inventory. Every source. Evidence you can trace.
               </p>
             )}
           </div>
@@ -589,6 +602,19 @@ export default function App() {
             </div>
           )}
         </header>
+
+        <div className="stage-stepper" role="navigation" aria-label="Zeno stages">
+          {STAGES.map((st) => (
+            <button
+              key={st.id}
+              type="button"
+              className={`stage-step ${currentTab.stage === st.id ? 'active' : ''}`}
+              onClick={() => navigate(st.defaultTab)}
+            >
+              {st.label}
+            </button>
+          ))}
+        </div>
 
         {message && (
           <div id="message" className={message.type === 'error' ? 'error' : ''}>
@@ -668,7 +694,7 @@ export default function App() {
           />
         )}
 
-        {tab === 'assets' && <AssetsPage assets={assets} setMessage={setMessage} />}
+        {tab === 'assets' && <AssetsPage assets={assets} setMessage={setMessage} inspectScan={inspectScan} />}
 
         {tab === 'analytics' && <AnalyticsPage analytics={analytics} />}
 
@@ -694,9 +720,9 @@ export default function App() {
               <div className="dialog-top">
                 <div>
                   <span className={sevBadge(selectedScan.status)}>{selectedScan.status}</span>
-                  <h2 style={{ marginTop: 6 }}>{meta.asset_name || `${selectedScan.host}:${selectedScan.port}`}</h2>
+                  <h2 style={{ marginTop: 6 }}>{meta.asset_name || (selectedScan.port > 0 ? `${selectedScan.host}:${selectedScan.port}` : selectedScan.host)}</h2>
                   <p className="muted" style={{ marginBottom: 0 }}>
-                    <code>{selectedScan.id}</code> · {selectedScan.host}:{selectedScan.port}
+                    <code>{selectedScan.id}</code> · {selectedScan.port > 0 ? `${selectedScan.host}:${selectedScan.port}` : selectedScan.host}
                     {selectedScan.worker_id ? ` · Worker: ${selectedScan.worker_id}` : ''}
                     {selectedScan.duration_seconds != null ? ` · ${selectedScan.duration_seconds}s` : ''}
                   </p>
@@ -807,29 +833,125 @@ export default function App() {
               )}
 
               {drawerTab === 'asset' && (
-                <div className="kv-grid">
-                  {[
-                    ['Application Name', meta.application_name],
-                    ['Environment', meta.environment],
-                    ['Deployment Model', meta.deployment_type],
-                    ['Hosting Platform', meta.hosting_type],
-                    ['Location', meta.location],
-                    ['Asset Name', meta.asset_name],
-                    ['IP Address / FQDN', meta.ip_address || meta.hostname || selectedScan.host],
-                    ['Asset Type', meta.asset_type],
-                    ['Service Ports', meta.service_ports || String(selectedScan.port)],
-                  ].map(([k, v]) => (
-                    <div className="kv-item" key={k}>
-                      <span>{k}</span>
-                      <strong>{v || '-'}</strong>
-                    </div>
-                  ))}
-                </div>
+                <>
+                  <div className="kv-grid">
+                    {[
+                      ['Application Name', meta.application_name],
+                      ['Environment', meta.environment],
+                      ['Deployment Model', meta.deployment_type],
+                      ['Hosting Platform', meta.hosting_type],
+                      ['Location', meta.location],
+                      ['Asset Name', res?.actual_asset_name || meta.asset_name],
+                      ['IP Address / FQDN', meta.ip_address || meta.hostname || selectedScan.host],
+                      ['Asset Type', res?.detected_asset_type || meta.asset_type],
+                      ['Discovered Open Ports', res?.discovered_open_ports?.join(', ') || (selectedScan.port > 0 ? String(selectedScan.port) : 'Auto-detect')],
+                      ...(res?.subnet ? [['Live Hosts in Subnet', String(res.live_hosts_count ?? (res.discovered_hosts || []).length)]] : []),
+                    ].map(([k, v]) => (
+                      <div className="kv-item" key={k}>
+                        <span>{k}</span>
+                        <strong>{v || '-'}</strong>
+                      </div>
+                    ))}
+                  </div>
+
+                  {(() => {
+                    const hostList = Array.isArray(res?.discovered_hosts) && res.discovered_hosts.length > 0
+                      ? res.discovered_hosts
+                      : res
+                        ? [{
+                            host: selectedScan.host,
+                            actual_name: res.actual_asset_name || meta.asset_name || selectedScan.host,
+                            asset_type: res.detected_asset_type || meta.asset_type || 'Server',
+                            open_ports: res.discovered_open_ports || (selectedScan.port > 0 ? [selectedScan.port] : []),
+                            tls_ports: res.tls_ports || (selectedScan.port > 0 ? [selectedScan.port] : []),
+                            hybrid_groups: res.hybrid_groups || [],
+                            certificates_count: (res.certificates || []).length,
+                          }]
+                        : [];
+
+                    return (
+                      <div style={{ marginTop: 16 }}>
+                        <h3 style={{ marginBottom: 8 }}>
+                          Discovered Assets ({hostList.length})
+                        </h3>
+                        {hostList.length === 0 ? (
+                          <p className="muted">No discovered assets recorded for this scan yet.</p>
+                        ) : (
+                          <div className="table">
+                            <table>
+                              <thead>
+                                <tr>
+                                  <th>#</th>
+                                  <th>Asset Name</th>
+                                  <th>Asset Type</th>
+                                  <th>IP Address / Host</th>
+                                  <th>Open Ports</th>
+                                  <th>TLS Ports</th>
+                                  <th>Hybrid / PQC</th>
+                                  <th>Certificates</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {hostList.map((h, i) => (
+                                  <tr key={`${h.host}-${i}`}>
+                                    <td>{i + 1}</td>
+                                    <td><strong>{h.actual_name || h.host}</strong></td>
+                                    <td>{h.asset_type || 'Server'}</td>
+                                    <td><code>{h.host}</code></td>
+                                    <td>{(h.open_ports || []).join(', ') || '-'}</td>
+                                    <td>{(h.tls_ports || []).join(', ') || 'None'}</td>
+                                    <td>{(h.hybrid_groups || []).join(', ') || 'None'}</td>
+                                    <td>{h.certificates_count ?? (h.certificates || []).length ?? 0}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </>
               )}
 
               {drawerTab === 'raw' && (
                 res ? (
                   <>
+                    {Array.isArray(res.discovered_hosts) && res.discovered_hosts.length > 0 && (
+                      <div style={{ marginBottom: 14 }}>
+                        <h3 style={{ marginBottom: 6 }}>
+                          Discovered Hosts in Subnet ({res.subnet || selectedScan.host}) — {res.discovered_hosts.length} Live
+                        </h3>
+                        <div className="table">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>Actual Asset Name</th>
+                                <th>Asset Type</th>
+                                <th>Host IP</th>
+                                <th>Open Ports</th>
+                                <th>TLS Ports</th>
+                                <th>Hybrid / PQC</th>
+                                <th>Certificates</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {res.discovered_hosts.map((h) => (
+                                <tr key={h.host}>
+                                  <td><strong>{h.actual_name || h.host}</strong></td>
+                                  <td>{h.asset_type || 'Server'}</td>
+                                  <td><code>{h.host}</code></td>
+                                  <td>{(h.open_ports || []).join(', ') || '-'}</td>
+                                  <td>{(h.tls_ports || []).join(', ') || 'None'}</td>
+                                  <td>{(h.hybrid_groups || []).join(', ') || 'None'}</td>
+                                  <td>{h.certificates_count ?? 0}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
                     <p><strong>Hybrid / PQC groups:</strong> {res.hybrid_groups?.join(', ') || 'None'}</p>
                     <p><strong>Protocols:</strong> {(res.protocols || []).filter((p) => p.enabled).map((p) => `${p.type} ${p.version}`).join(', ') || 'None'}</p>
                     <div className="table" style={{ marginTop: 10 }}>

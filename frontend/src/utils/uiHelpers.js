@@ -22,7 +22,7 @@ export const EMPTY_INFRA_ASSET = {
   ip_address: '',
   asset_name: '',
   asset_type: 'Auto-detect',
-  service_ports: '443',
+  service_ports: '',
 };
 
 export function createEmptyScope(hostingPlatform = 'On-premises') {

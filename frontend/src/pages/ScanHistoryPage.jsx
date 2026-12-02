@@ -138,9 +138,9 @@ export default function ScanHistoryPage({
                         </small>
                       </td>
                       <td className="target-cell">
-                        <strong>{meta.asset_name || `${s.host}:${s.port}`}</strong>
+                        <strong>{meta.asset_name || (s.port > 0 ? `${s.host}:${s.port}` : s.host)}</strong>
                         <small>
-                          {s.host}:{s.port}
+                          {s.port > 0 ? `${s.host}:${s.port}` : s.host}
                           {meta.asset_id ? ` · ${meta.asset_id}` : ''}
                           {meta.environment ? ` · ${meta.environment}` : ''}
                         </small>

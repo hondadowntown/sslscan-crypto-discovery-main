@@ -57,8 +57,8 @@ function addScanToBom(scanRecord, specVersion, componentsMap, depsMap) {
   const meta = scanRecord.context || reqObj.asset_metadata || {};
 
   const host = result?.target?.host || scanRecord.host;
-  const port = Number(result?.target?.port || scanRecord.port || 443);
-  const endpoint = `${host}:${port}`;
+  const port = Number(result?.target?.port || scanRecord.port || 0);
+  const endpoint = port > 0 ? `${host}:${port}` : host;
   const is17 = specVersion === '1.7';
 
   const ensureDep = (fromRef, toRef) => {

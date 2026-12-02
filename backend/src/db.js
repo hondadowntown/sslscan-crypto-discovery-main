@@ -165,6 +165,19 @@ export async function ensureSchema() {
       last_started_at DATETIME(3) NULL,
       INDEX idx_scopes_created (created_at DESC)
     ) ENGINE=InnoDB`,
+    `CREATE TABLE IF NOT EXISTS worker_logs (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      worker_id VARCHAR(128) NOT NULL,
+      scan_id CHAR(12) NULL,
+      direction VARCHAR(16) NOT NULL,
+      event_type VARCHAR(64) NOT NULL,
+      status VARCHAR(32) NOT NULL DEFAULT 'ok',
+      message TEXT NULL,
+      payload_json LONGTEXT NULL,
+      created_at DATETIME(3) NOT NULL,
+      INDEX idx_worker_logs_worker (worker_id, created_at DESC),
+      INDEX idx_worker_logs_scan (scan_id)
+    ) ENGINE=InnoDB`,
   ];
 
   for (const sql of statements) {
@@ -186,6 +199,42 @@ export async function recordAudit(actor, action, subject, details, conn = pool) 
   await conn.execute(
     'INSERT INTO audit_logs (created_at, actor, action, subject, details) VALUES (?, ?, ?, ?, ?)',
     [toMysqlDate(), actor, action, subject, typeof details === 'string' ? details : JSON.stringify(details)]
+  );
+}
+
+export async function recordWorkerLog(
+  workerId,
+  scanId,
+  direction,
+  eventType,
+  status,
+  message,
+  payload = null,
+  conn = pool
+) {
+  const nowSql = toMysqlDate();
+  const payloadStr = payload === null || payload === undefined
+    ? null
+    : (typeof payload === 'string' ? payload : JSON.stringify(payload));
+  await conn.execute(
+    `INSERT INTO worker_logs (worker_id, scan_id, direction, event_type, status, message, payload_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [workerId || 'remote-worker', scanId || null, direction, eventType, status || 'ok', message || '', payloadStr, nowSql]
+  );
+  await conn.execute(
+    `UPDATE workers
+     SET last_seen = ?,
+         metadata = JSON_SET(
+           COALESCE(metadata, JSON_OBJECT()),
+           '$.last_event', ?,
+           '$.last_direction', ?,
+           '$.last_scan_id', ?,
+           '$.last_status', ?,
+           '$.last_message', ?,
+           '$.updated_at', ?
+         )
+     WHERE id = ?`,
+    [nowSql, eventType, direction, scanId || '', status || 'ok', String(message || '').slice(0, 500), nowSql, workerId || 'remote-worker']
   );
 }
 

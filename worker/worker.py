@@ -8,6 +8,8 @@ classical and post-quantum (PQC) cryptographic risks, and posts results back.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
+import ipaddress
 import json
 import os
 import shutil
@@ -24,7 +26,26 @@ from pathlib import Path
 WORKER_DIR = Path(__file__).resolve().parent
 WORKSPACE = WORKER_DIR.parent
 SCAN_DIR = WORKER_DIR / "scans"
+LOG_FILE = SCAN_DIR / "worker.log"
 IMAGE = os.environ.get("SSLSCAN_IMAGE", "sslscan-local:2.2.3")
+
+
+def log_worker(worker_id: str, event: str, message: str, payload: dict | None = None, level: str = "INFO") -> None:
+    ts = now_iso()
+    line = f"[{ts}] [{level}] [{worker_id}] [{event}] {message}"
+    if payload is not None:
+        try:
+            line += f" | payload={json.dumps(payload, default=str)}"
+        except Exception:
+            pass
+    stream = sys.stderr if level == "ERROR" else sys.stdout
+    print(line, file=stream, flush=True)
+    try:
+        SCAN_DIR.mkdir(parents=True, exist_ok=True)
+        with LOG_FILE.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:
+        pass
 
 
 def load_env_file(env_path: Path) -> None:
@@ -592,18 +613,309 @@ def run_cbom_lens_scan(scan_id: str, request: dict) -> tuple[dict, str, int, flo
     return parsed, completed.stdout, completed.returncode, duration
 
 
+COMMON_SCAN_PORTS = [
+    443, 8443, 9443, 4443, 6443, 10443,
+    8080, 8000, 8010, 8888, 9000, 9090,
+    80, 22, 21, 25, 465, 587, 993, 995,
+    636, 3389, 5432, 3306, 1433, 6379, 27017,
+]
+
+
+def discover_open_ports(host: str, timeout: float = 1.5) -> list[int]:
+    def probe(port: int) -> int | None:
+        try:
+            with socket.create_connection((host, port), timeout=timeout):
+                return port
+        except OSError:
+            return None
+
+    open_ports: list[int] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=20) as ex:
+        for res in ex.map(probe, COMMON_SCAN_PORTS):
+            if res is not None:
+                open_ports.append(res)
+    return open_ports
+
+
+def run_auto_port_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]:
+    host = request["host"]
+    started = time.monotonic()
+    open_ports = discover_open_ports(host)
+    if not open_ports:
+        raise RuntimeError(
+            f"No open ports discovered on {host} (probed {len(COMMON_SCAN_PORTS)} common service/TLS ports)."
+        )
+
+    merged_protocols = []
+    merged_ciphers = []
+    merged_groups = []
+    merged_hybrid = []
+    merged_certs = []
+    merged_findings = [
+        {"severity": "info", "message": f"Open ports discovered on {host}: {', '.join(str(p) for p in open_ports)}"}
+    ]
+    raw_xml_parts = []
+    tls_ports = []
+
+    for port in open_ports:
+        port_req = {**request, "port": port}
+        try:
+            p_parsed, p_xml, _rc, _dur = run_docker_scan(f"{scan_id}_{port}", port_req)
+            if p_parsed.get("protocols") or p_parsed.get("ciphers") or p_parsed.get("certificates"):
+                tls_ports.append(port)
+                merged_protocols.extend(p_parsed.get("protocols") or [])
+                merged_ciphers.extend(p_parsed.get("ciphers") or [])
+                merged_groups.extend(p_parsed.get("groups") or [])
+                merged_hybrid.extend(p_parsed.get("hybrid_groups") or [])
+                merged_certs.extend(p_parsed.get("certificates") or [])
+                merged_findings.extend(p_parsed.get("findings") or [])
+                if p_xml:
+                    raw_xml_parts.append(p_xml)
+        except Exception:
+            # Non-TLS open port (e.g. HTTP/80, SSH/22, MySQL/3306 without TLS)
+            continue
+
+    if not tls_ports:
+        merged_findings.append({
+            "severity": "medium",
+            "message": f"Open ports found ({', '.join(str(p) for p in open_ports)}) on {host}, but no TLS/SSL service responded.",
+        })
+
+    primary_port = tls_ports[0] if tls_ports else 0
+    parsed = {
+        "scan_id": scan_id,
+        "target": {"host": host, "port": primary_port},
+        "discovered_open_ports": open_ports,
+        "tls_ports": tls_ports,
+        "protocols": merged_protocols,
+        "ciphers": merged_ciphers,
+        "groups": merged_groups,
+        "hybrid_groups": sorted(set(merged_hybrid)),
+        "certificates": merged_certs,
+        "findings": merged_findings,
+    }
+    parsed["crypto_summary"] = build_crypto_summary(parsed)
+    duration = round(time.monotonic() - started, 2)
+    return parsed, "\n".join(raw_xml_parts), 0, duration
+
+
+SUBNET_PROBE_PORTS = [443, 8443, 9443, 80, 8080, 22, 3389, 3306, 5432, 445, 465, 587, 993, 995]
+
+
+def detect_asset_type(
+    open_ports: list[int] | None = None,
+    tls_ports: list[int] | None = None,
+    certs: list[dict] | None = None,
+    hostname: str = "",
+) -> str:
+    ports = set(open_ports or []) | set(tls_ports or [])
+    name_l = str(hostname or "").lower()
+    issuer_l = " ".join(str(c.get("issuer") or "").lower() for c in (certs or []))
+
+    if ports & {3306, 5432, 1433, 6379, 27017}:
+        return "Database"
+    if 6443 in ports:
+        return "Container / Kubernetes"
+    if 636 in ports:
+        return "Directory Server"
+    if ports & {25, 465, 587, 993, 995}:
+        return "Mail Server"
+    if 3389 in ports and not (ports & {443, 80, 8443}):
+        return "Endpoint / Windows"
+    if 445 in ports and not (ports & {443, 80, 8443}):
+        return "Storage / File Server"
+    if any(k in name_l or k in issuer_l for k in ("cloudflare", "akamai", "fastly", "cloudfront", "elb", "gateway", "lb-", "proxy")):
+        return "Load Balancer"
+    if any(k in name_l for k in ("fw", "firewall", "paloalto", "forti", "cisco")):
+        return "Firewall"
+    if any(k in name_l for k in ("router", "switch", "gw", "gateway")):
+        return "Network"
+    if ports & {443, 8443, 9443, 4443, 80, 8080, 8000}:
+        return "Web Server"
+    if 22 in ports:
+        return "Linux Server"
+    return "Server"
+
+
+def resolve_actual_name(host: str, certs: list[dict] | None = None) -> str:
+    # 1. Try TLS certificate Common Name (CN) if present
+    for cert in certs or []:
+        subj = str(cert.get("subject") or "").strip()
+        if not subj:
+            continue
+        if "CN=" in subj:
+            cn = subj.split("CN=", 1)[1].split(",", 1)[0].split("/", 1)[0].strip()
+            if cn and cn != "*" and not cn.startswith("*."):
+                return cn
+        elif not any(ch in subj for ch in ("=", "/", ",")) and "." in subj:
+            return subj
+
+    # 2. Try reverse DNS lookup (PTR / local hostname)
+    try:
+        fqdn, _aliases, _addrs = socket.gethostbyaddr(host)
+        if fqdn and fqdn.strip():
+            return fqdn.strip().rstrip(".")
+    except OSError:
+        pass
+
+    return host
+
+
+def run_subnet_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]:
+    cidr = str(request["host"]).strip()
+    started = time.monotonic()
+    net = ipaddress.ip_network(cidr, strict=False)
+    if net.num_addresses > 256:
+        raise RuntimeError(f"Subnet {cidr} is too large ({net.num_addresses} addresses); maximum is /24.")
+
+    host_ips = [str(ip) for ip in (net.hosts() if net.prefixlen <= 30 else net)]
+
+    def probe_host(ip_str: str) -> tuple[str, list[int]]:
+        open_p = []
+        for p in SUBNET_PROBE_PORTS:
+            try:
+                with socket.create_connection((ip_str, p), timeout=0.5):
+                    open_p.append(p)
+            except OSError:
+                continue
+        return ip_str, open_p
+
+    live_map: list[tuple[str, list[int]]] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=64) as ex:
+        for ip_str, open_p in ex.map(probe_host, host_ips):
+            if open_p:
+                live_map.append((ip_str, open_p))
+
+    merged_protocols = []
+    merged_ciphers = []
+    merged_groups = []
+    merged_hybrid = []
+    merged_certs = []
+    merged_findings = [
+        {
+            "severity": "info",
+            "message": f"Subnet {cidr} scan discovered {len(live_map)} live host(s) out of {len(host_ips)} IP(s).",
+        }
+    ]
+    raw_xml_parts = []
+    discovered_hosts = []
+    all_open_ports = set()
+
+    for ip_str, open_p in live_map:
+        all_open_ports.update(open_p)
+        host_tls_ports = []
+        host_protocols = []
+        host_ciphers = []
+        host_groups = []
+        host_hybrid = []
+        host_certs = []
+        host_findings = [
+            {"severity": "info", "message": f"Open ports discovered on {ip_str}: {', '.join(str(p) for p in open_p)}"}
+        ]
+
+        for p in open_p:
+            try:
+                p_parsed, p_xml, _rc, _dur = run_docker_scan(f"{scan_id}_{ip_str.replace('.', '_')}_{p}", {**request, "host": ip_str, "port": p})
+                if p_parsed.get("protocols") or p_parsed.get("ciphers") or p_parsed.get("certificates"):
+                    host_tls_ports.append(p)
+                    host_protocols.extend(p_parsed.get("protocols") or [])
+                    host_ciphers.extend(p_parsed.get("ciphers") or [])
+                    host_groups.extend(p_parsed.get("groups") or [])
+                    h_hyb = p_parsed.get("hybrid_groups") or []
+                    host_hybrid.extend(h_hyb)
+                    c_list = p_parsed.get("certificates") or []
+                    host_certs.extend(c_list)
+                    host_findings.extend(p_parsed.get("findings") or [])
+
+                    merged_protocols.extend(p_parsed.get("protocols") or [])
+                    merged_ciphers.extend(p_parsed.get("ciphers") or [])
+                    merged_groups.extend(p_parsed.get("groups") or [])
+                    merged_hybrid.extend(h_hyb)
+                    merged_certs.extend(c_list)
+                    merged_findings.extend(p_parsed.get("findings") or [])
+                    if p_xml:
+                        raw_xml_parts.append(p_xml)
+            except Exception:
+                continue
+
+        actual_name = resolve_actual_name(ip_str, host_certs)
+        detected_type = detect_asset_type(open_p, host_tls_ports, host_certs, actual_name)
+        host_entry = {
+            "host": ip_str,
+            "actual_name": actual_name,
+            "asset_type": detected_type,
+            "open_ports": open_p,
+            "tls_ports": host_tls_ports,
+            "protocols": host_protocols,
+            "ciphers": host_ciphers,
+            "groups": host_groups,
+            "hybrid_groups": sorted(set(host_hybrid)),
+            "certificates": host_certs,
+            "certificates_count": len(host_certs),
+            "findings": host_findings,
+        }
+        host_entry["crypto_summary"] = build_crypto_summary(host_entry)
+        discovered_hosts.append(host_entry)
+
+    if not live_map:
+        merged_findings.append({
+            "severity": "medium",
+            "message": f"No live hosts responded on probed ports across subnet {cidr}.",
+        })
+
+    parsed = {
+        "scan_id": scan_id,
+        "target": {"host": cidr, "port": 0},
+        "actual_asset_name": cidr,
+        "subnet": cidr,
+        "live_hosts_count": len(discovered_hosts),
+        "discovered_hosts": discovered_hosts,
+        "discovered_open_ports": sorted(all_open_ports),
+        "protocols": merged_protocols,
+        "ciphers": merged_ciphers,
+        "groups": merged_groups,
+        "hybrid_groups": sorted(set(merged_hybrid)),
+        "certificates": merged_certs,
+        "findings": merged_findings,
+    }
+    parsed["crypto_summary"] = build_crypto_summary(parsed)
+    duration = round(time.monotonic() - started, 2)
+    return parsed, "\n".join(raw_xml_parts), 0, duration
+
+
 def process_job(base_url: str, token: str, worker_id: str, job: dict) -> None:
     scan_id = job["id"]
     request = job.get("request") or {"host": job["host"], "port": job["port"]}
     started_at = now_iso()
-    scan_mode = str(request.get("scan_mode") or "tls").lower()
-    print(f"[{worker_id}] Running {scan_mode} scan {scan_id} -> {request['host']}:{request['port']}")
+    scan_mode = str(request.get("scan_mode") or ("subnet" if "/" in str(request.get("host") or "") else "host")).lower()
+    req_host = str(request.get("host") or "")
+    req_port = int(request.get("port") or 0)
+    is_subnet = scan_mode == "subnet" or ("/" in req_host and "://" not in req_host)
+    target_label = f"{req_host} (subnet)" if is_subnet else (f"{req_host}:{req_port}" if req_port > 0 else f"{req_host} (auto-discover ports)")
+    log_worker(worker_id, "INCOMING_JOB", f"Received {scan_mode} scan {scan_id} -> {target_label}", request)
 
     try:
         if scan_mode == "cbom-lens":
             parsed, raw_xml, exit_code, duration = run_cbom_lens_scan(scan_id, request)
+        elif is_subnet:
+            parsed, raw_xml, exit_code, duration = run_subnet_scan(scan_id, request)
+        elif req_port == 0:
+            parsed, raw_xml, exit_code, duration = run_auto_port_scan(scan_id, request)
         else:
             parsed, raw_xml, exit_code, duration = run_docker_scan(scan_id, request)
+        if not parsed.get("actual_asset_name"):
+            parsed["actual_asset_name"] = resolve_actual_name(req_host, parsed.get("certificates"))
+        if not parsed.get("detected_asset_type"):
+            parsed["detected_asset_type"] = (
+                "Subnet"
+                if is_subnet
+                else detect_asset_type(
+                    parsed.get("discovered_open_ports") or ([req_port] if req_port > 0 else []),
+                    parsed.get("tls_ports") or ([req_port] if req_port > 0 else []),
+                    parsed.get("certificates"),
+                    parsed.get("actual_asset_name") or req_host,
+                )
+            )
         assessment = evaluate_risks(
             parsed,
             job.get("context"),
@@ -632,9 +944,16 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict) -> None:
             },
             timeout=60,
         )
-        print(f"[{worker_id}] Uploaded results for scan {scan_id} ({duration}s)")
+        log_worker(worker_id, "OUTGOING_RESULT", f"Uploaded results for scan {scan_id} ({duration}s)", {
+            "scan_id": scan_id,
+            "status": discovery_status,
+            "actual_asset_name": parsed.get("actual_asset_name"),
+            "detected_asset_type": parsed.get("detected_asset_type"),
+            "open_ports": parsed.get("discovered_open_ports", []),
+            "live_hosts_count": parsed.get("live_hosts_count", 0),
+        })
     except Exception as exc:
-        print(f"[{worker_id}] Scan {scan_id} failed: {exc}", file=sys.stderr)
+        log_worker(worker_id, "SCAN_FAILED", f"Scan {scan_id} failed: {exc}", {"scan_id": scan_id}, level="ERROR")
         try:
             api_request(
                 base_url,
@@ -648,8 +967,9 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict) -> None:
                     "exit_code": 1,
                 },
             )
+            log_worker(worker_id, "OUTGOING_FAIL", f"Reported failure for scan {scan_id} to backend", {"scan_id": scan_id})
         except Exception as report_err:
-            print(f"[{worker_id}] Failed to report error to Node API: {report_err}", file=sys.stderr)
+            log_worker(worker_id, "REPORT_ERROR", f"Failed to report error to Node API: {report_err}", level="ERROR")
 
 
 def main() -> int:
@@ -697,7 +1017,7 @@ def main() -> int:
         )
         return 0
 
-    print(f"Starting local Docker Python worker '{args.worker_id}' -> {args.api_url} (idle poll every {int(args.poll_interval)}s)")
+    log_worker(args.worker_id, "STARTUP", f"Starting worker -> {args.api_url} (idle poll every {int(args.poll_interval)}s)")
     last_heartbeat = 0.0
 
     while True:
@@ -717,8 +1037,9 @@ def main() -> int:
                         "scanner_version": version,
                     },
                 )
+                log_worker(args.worker_id, "OUTGOING_HEARTBEAT", f"Heartbeat sent ({version})", {"docker_available": docker_ok})
             except Exception as exc:
-                print(f"[{args.worker_id}] Heartbeat error: {exc}", file=sys.stderr)
+                log_worker(args.worker_id, "HEARTBEAT_ERROR", f"Heartbeat error: {exc}", level="ERROR")
             last_heartbeat = now
 
         try:
@@ -730,7 +1051,7 @@ def main() -> int:
                     return 0
                 continue
         except Exception as exc:
-            print(f"[{args.worker_id}] Poll error: {exc}", file=sys.stderr)
+            log_worker(args.worker_id, "POLL_ERROR", f"Poll error: {exc}", level="ERROR")
 
         if args.once:
             return 0

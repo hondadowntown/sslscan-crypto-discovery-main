@@ -85,7 +85,10 @@ export default function StartScansPage({
               savedScopes.map((s) => {
                 const targets = (s.items || [])
                   .slice(0, 3)
-                  .map((it) => `${it.ip_address || it.hostname}:${it.port || 443}`)
+                  .map((it) => {
+                    const h = it.ip_address || it.hostname;
+                    return Number(it.port) > 0 ? `${h}:${it.port}` : h;
+                  })
                   .join(', ');
                 const extra = (s.items || []).length > 3 ? ` +${s.items.length - 3} more` : '';
                 return (
