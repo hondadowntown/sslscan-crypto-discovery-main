@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import pool, { recordAudit, toMysqlDate } from '../db.js';
 import { requireAdminAuth } from '../auth.js';
+import { buildCycloneDxCbom } from '../cbom.js';
 
 const router = express.Router();
 
@@ -43,6 +44,35 @@ function parseTarget(rawHost, rawPort = 443) {
     throw new Error('Enter a valid hostname or IP address.');
   }
   return { host, port: portNum };
+}
+
+function expandIpv4Cidr(rawTarget) {
+  const value = String(rawTarget || '').trim();
+  const match = value.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/);
+  if (!match) return null;
+
+  const octets = match.slice(1, 5).map(Number);
+  const prefix = Number(match[5]);
+  if (octets.some((o) => o < 0 || o > 255) || prefix < 0 || prefix > 32) {
+    throw new Error(`Invalid IPv4 CIDR: ${value}`);
+  }
+  if (prefix < 24) {
+    throw new Error(`Subnet ${value} is too large; maximum supported CIDR size is /24 (254 hosts).`);
+  }
+
+  const ipInt = (((octets[0] << 24) >>> 0) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0;
+  const hostBits = 32 - prefix;
+  const total = 2 ** hostBits;
+  const network = (ipInt & (~((total - 1) >>> 0) >>> 0)) >>> 0;
+
+  const start = prefix <= 30 ? 1 : 0;
+  const end = prefix <= 30 ? total - 1 : total;
+  const hosts = [];
+  for (let i = start; i < end; i++) {
+    const addr = (network + i) >>> 0;
+    hosts.push(`${(addr >>> 24) & 255}.${(addr >>> 16) & 255}.${(addr >>> 8) & 255}.${addr & 255}`);
+  }
+  return hosts;
 }
 
 function normalizeSeverity(value) {
@@ -158,15 +188,30 @@ function normalizeAssetMetadata(body = {}) {
 
 async function queueAssetScan(body, conn = pool) {
   const metadata = normalizeAssetMetadata(body);
+  const scanMode = String(body.scan_mode || 'tls').trim().toLowerCase();
+  const cbomVersion = body.cbom_version === '1.6' ? '1.6' : '1.7';
   const rawHost = body.host || metadata.hostname || metadata.ip_address;
-  const { host, port } = parseTarget(rawHost, body.port ?? 443);
+
+  let host;
+  let port;
+  if (scanMode === 'cbom-lens') {
+    host = String(rawHost || metadata.asset_name || 'local-filesystem').trim().slice(0, 250);
+    port = Number(body.port) || 0;
+  } else {
+    ({ host, port } = parseTarget(rawHost, body.port ?? 443));
+  }
+
   const id = crypto.randomBytes(6).toString('hex');
-  const assetKey = `${host}:${port}`;
+  const assetKey = scanMode === 'cbom-lens' ? `cbom:${host}` : `${host}:${port}`;
   const nowSql = toMysqlDate();
 
   const requestPayload = {
     host,
     port,
+    scan_mode: scanMode,
+    cbom_version: cbomVersion,
+    fs_paths: Array.isArray(body.fs_paths) ? body.fs_paths : [],
+    container_images: Array.isArray(body.container_images) ? body.container_images : [],
     timeout: Math.min(Math.max(Number(body.timeout) || 10, 2), 60),
     certificate: body.certificate !== undefined ? Boolean(body.certificate) : true,
     groups: body.groups !== undefined ? Boolean(body.groups) : true,
@@ -268,22 +313,48 @@ router.post('/scans/bulk', requireAdminAuth, async (req, res) => {
   if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'Provide at least one asset row.' });
   }
-  if (items.length > 500) {
-    return res.status(400).json({ error: 'Maximum 500 rows per Excel upload.' });
+
+  const expandedItems = [];
+  const errors = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i] || {};
+    const rawTarget = String(item.host || item.hostname || item.ip_address || '').trim();
+    if (rawTarget.includes('/') && !rawTarget.includes('://')) {
+      try {
+        const cidrHosts = expandIpv4Cidr(rawTarget);
+        if (cidrHosts && cidrHosts.length) {
+          for (const h of cidrHosts) {
+            expandedItems.push({ ...item, host: h, hostname: h, ip_address: h });
+          }
+          continue;
+        }
+      } catch (err) {
+        errors.push({ row: i + 1, error: err.message });
+        continue;
+      }
+    }
+    expandedItems.push(item);
+  }
+
+  if (expandedItems.length > 500) {
+    return res.status(400).json({ error: 'Maximum 500 targets per request.' });
   }
 
   const conn = await pool.getConnection();
   const queued = [];
-  const errors = [];
   try {
     await conn.beginTransaction();
-    for (let i = 0; i < items.length; i++) {
+    for (let i = 0; i < expandedItems.length; i++) {
       try {
-        const created = await queueAssetScan(items[i], conn);
+        const created = await queueAssetScan(expandedItems[i], conn);
         queued.push(created);
       } catch (err) {
         errors.push({ row: i + 1, error: err.message });
       }
+    }
+    if (queued.length === 0 && errors.length > 0) {
+      await conn.rollback();
+      return res.status(400).json({ error: errors[0].error, errors });
     }
     await conn.commit();
     res.status(202).json({
@@ -558,6 +629,55 @@ router.get('/reports/export', async (_req, res) => {
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Content-Disposition', 'attachment; filename="sslscan-risk-report.json"');
     res.send(JSON.stringify({ generated_at: new Date().toISOString(), risks }, null, 2));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/scans/:id/cbom', async (req, res) => {
+  try {
+    const version = req.query.version === '1.6' ? '1.6' : '1.7';
+    const [rows] = await pool.execute(
+      'SELECT id, host, port, request_json, result_json FROM scans WHERE id = ?',
+      [req.params.id]
+    );
+    if (!rows.length) {
+      return res.status(404).json({ error: 'Scan not found.' });
+    }
+    const row = rows[0];
+    const result = row.result_json
+      ? (typeof row.result_json === 'string' ? JSON.parse(row.result_json) : row.result_json)
+      : null;
+
+    const cbom = result?.cbom_document || buildCycloneDxCbom([row], version);
+    if (req.query.download === '1') {
+      res.setHeader('Content-Disposition', `attachment; filename="cbom-${row.id}-${version}.json"`);
+    }
+    res.setHeader('Content-Type', 'application/json');
+    res.send(JSON.stringify(cbom, null, 2));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/cbom', async (req, res) => {
+  try {
+    const version = req.query.version === '1.6' ? '1.6' : '1.7';
+    const [assets] = await pool.query(
+      'SELECT id, host, port, context_json, latest_json FROM assets WHERE latest_json IS NOT NULL'
+    );
+    const records = assets.map((a) => ({
+      host: a.host,
+      port: a.port,
+      context: a.context_json ? JSON.parse(a.context_json) : {},
+      result_json: a.latest_json,
+    }));
+    const cbom = buildCycloneDxCbom(records, version);
+    if (req.query.download === '1') {
+      res.setHeader('Content-Disposition', `attachment; filename="zeno-cbom-${version}.json"`);
+    }
+    res.setHeader('Content-Type', 'application/json');
+    res.send(JSON.stringify(cbom, null, 2));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

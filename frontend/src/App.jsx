@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import * as XLSX from 'xlsx';
 import { apiFetch, apiUrl, getAdminToken, setAdminToken } from './api.js';
 import QuantumReadinessView from './QuantumReadinessView.jsx';
 
@@ -10,20 +9,9 @@ const DISCOVERY_METHODS = [
   { id: 'individual', label: 'Add Individual Assets', hint: 'Manually specify known infrastructure targets.' },
   { id: 'subnet', label: 'Automatic Subnet Discovery', hint: 'Discover live assets within authorized network ranges.' },
   { id: 'both', label: 'Both — Individual Assets and Subnets', hint: 'Combine known targets with automatic discovery.' },
+  { id: 'cbom-lens', label: 'CBOM-Lens Deep Scan (Filesystem / Container)', hint: 'Scan local paths or container images for certs, keys, secrets, and CycloneDX CBOM.' },
 ];
 const ENVIRONMENTS = ['Production', 'Disaster Recovery', 'UAT', 'Development', 'Testing', 'Shared'];
-
-const EXCEL_HEADERS = [
-  'Application / System Name',
-  'Application Environment',
-  'Infrastructure Deployment Model',
-  'Hosting Platform',
-  'Data Center / Location',
-  'IP Address / FQDN',
-  'Asset Name',
-  'Asset Type',
-  'Service Ports',
-];
 
 const EMPTY_INFRA_ASSET = {
   ip_address: '',
@@ -40,6 +28,9 @@ const INITIAL_SCOPE_FORM = {
   location: '',
   discovery_method: 'individual',
   subnet_cidr: '',
+  fs_paths: '',
+  container_images: '',
+  cbom_version: '1.7',
   timeout: 10,
   certificate: true,
   groups: true,
@@ -179,9 +170,6 @@ export default function App() {
 
   const [scopeForm, setScopeForm] = useState(INITIAL_SCOPE_FORM);
   const [infraAssets, setInfraAssets] = useState([{ ...EMPTY_INFRA_ASSET }]);
-  const [excelRows, setExcelRows] = useState([]);
-  const [excelFileName, setExcelFileName] = useState('');
-  const [bulkAuthorized, setBulkAuthorized] = useState(true);
 
   async function loadAll() {
     try {
@@ -247,6 +235,33 @@ export default function App() {
       const items = [];
       const useIndividual = scopeForm.discovery_method === 'individual' || scopeForm.discovery_method === 'both';
       const useSubnet = scopeForm.discovery_method === 'subnet' || scopeForm.discovery_method === 'both';
+      const useCbomLens = scopeForm.discovery_method === 'cbom-lens';
+
+      if (useCbomLens) {
+        const fsPaths = String(scopeForm.fs_paths || '').split(',').map((s) => s.trim()).filter(Boolean);
+        const images = String(scopeForm.container_images || '').split(',').map((s) => s.trim()).filter(Boolean);
+        if (fsPaths.length === 0 && images.length === 0) {
+          throw new Error('Enter at least one Filesystem Path or Container Image for CBOM-Lens scan.');
+        }
+        const label = fsPaths[0] || images[0];
+        items.push({
+          scan_mode: 'cbom-lens',
+          cbom_version: scopeForm.cbom_version || '1.7',
+          fs_paths: fsPaths,
+          container_images: images,
+          application_name: scopeForm.application_name,
+          environment: scopeForm.environment,
+          hosting_type: scopeForm.hosting_platform,
+          deployment_type: scopeForm.deployment_model,
+          location: scopeForm.location,
+          asset_name: `${scopeForm.application_name} (${label})`,
+          ip_address: label,
+          hostname: label,
+          asset_type: images.length ? 'Container' : 'Filesystem',
+          service_ports: '0',
+          port: 0,
+        });
+      }
 
       if (useIndividual) {
         for (const asset of infraAssets) {
@@ -316,111 +331,11 @@ export default function App() {
         body: JSON.stringify({ items, authorized: scopeForm.authorized }),
       });
       setMessage({
-        type: 'ok',
-        text: `Request Created for ${res.queued_count} endpoint(s) under "${scopeForm.application_name}".`,
+        type: res.error_count ? 'warn' : 'ok',
+        text: `Request Created for ${res.queued_count} endpoint(s) under "${scopeForm.application_name}"${res.error_count ? ` (${res.error_count} skipped)` : ''}.`,
       });
       setScopeForm({ ...INITIAL_SCOPE_FORM });
       setInfraAssets([{ ...EMPTY_INFRA_ASSET }]);
-      await loadAll();
-      setTab('history');
-    } catch (err) {
-      setMessage({ type: 'error', text: err.message });
-    }
-  }
-
-  function downloadExcelTemplate() {
-    const sample = [{
-      'Application / System Name': 'Enterprise ERP',
-      'Application Environment': 'Production',
-      'Infrastructure Deployment Model': 'Hybrid',
-      'Hosting Platform': 'On-premises',
-      'Data Center / Location': 'Riyadh, Saudi Arabia',
-      'IP Address / FQDN': 'example.com',
-      'Asset Name': 'ERP-DB-01',
-      'Asset Type': 'Auto-detect',
-      'Service Ports': '443',
-    }];
-    const ws = XLSX.utils.json_to_sheet(sample, { header: EXCEL_HEADERS });
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'ScanScope');
-    XLSX.writeFile(wb, 'sslscan-scope-template.xlsx');
-  }
-
-  function handleExcelUpload(e) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setExcelFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      try {
-        const wb = XLSX.read(evt.target.result, { type: 'array' });
-        const sheet = wb.Sheets[wb.SheetNames[0]];
-        const raw = XLSX.utils.sheet_to_json(sheet, { defval: '' });
-        const mapped = raw.map((row) => {
-          const get = (...keys) => {
-            for (const k of keys) {
-              const found = Object.keys(row).find((rk) => rk.trim().toLowerCase() === k.toLowerCase());
-              if (found && String(row[found]).trim() !== '') return String(row[found]).trim();
-            }
-            return '';
-          };
-          const portsRaw = get('Service Ports', 'Port', 'port') || '443';
-          const firstPort = Number(portsRaw.split(',')[0].trim()) || 443;
-          const ipOrFqdn = get('IP Address / FQDN', 'IP Address', 'Hostname', 'ip_address', 'hostname');
-          return {
-            _selected: true,
-            application_name: get('Application / System Name', 'Application Name', 'Asset Name'),
-            environment: get('Application Environment', 'Environment', 'environment') || 'Production',
-            deployment_type: get('Infrastructure Deployment Model', 'Deployment Type', 'deployment_type') || 'Hybrid',
-            hosting_type: get('Hosting Platform', 'Hosting Type', 'hosting_type') || 'On-premises',
-            location: get('Data Center / Location', 'Location', 'location'),
-            ip_address: ipOrFqdn,
-            hostname: ipOrFqdn,
-            asset_name: get('Asset Name', 'Asset Name / Hostname', 'asset_name'),
-            asset_type: get('Asset Type', 'asset_type') || 'Auto-detect',
-            service_ports: portsRaw,
-            port: firstPort,
-          };
-        });
-        setExcelRows(mapped);
-        setMessage({ type: 'ok', text: `Loaded ${mapped.length} row(s) from ${file.name}. Review below and click Import & Queue.` });
-      } catch (err) {
-        setMessage({ type: 'error', text: `Could not parse Excel file: ${err.message}` });
-      }
-    };
-    reader.readAsArrayBuffer(file);
-  }
-
-  async function handleBulkScan() {
-    setMessage(null);
-    const selectedRows = excelRows.filter((r) => r._selected);
-    if (selectedRows.length === 0) {
-      setMessage({ type: 'error', text: 'Select at least one row to import and scan.' });
-      return;
-    }
-    const expandedItems = [];
-    for (const row of selectedRows) {
-      const ports = String(row.service_ports || row.port || '443')
-        .split(',')
-        .map((p) => Number(p.trim()))
-        .filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535);
-      const portList = ports.length ? ports : [443];
-      for (const port of portList) {
-        expandedItems.push({ ...row, port, service_ports: String(port) });
-      }
-    }
-    try {
-      const res = await apiFetch('/api/scans/bulk', {
-        method: 'POST',
-        body: JSON.stringify({ items: expandedItems, authorized: true }),
-      });
-      setMessage({
-        type: 'ok',
-        text: `Queued ${res.queued_count} scan(s)${res.error_count ? ` (${res.error_count} skipped)` : ''}.`,
-      });
-      setExcelRows([]);
-      setExcelFileName('');
-      setBulkAuthorized(true);
       await loadAll();
       setTab('history');
     } catch (err) {
@@ -957,6 +872,42 @@ export default function App() {
                     </div>
                   </div>
 
+                  {scopeForm.discovery_method === 'cbom-lens' && (
+                    <div className="infra-card" style={{ background: '#fff' }}>
+                      <div className="infra-card-head">
+                        <span>CBOM-Lens Deep Scan Targets</span>
+                      </div>
+                      <label className="scope-field">
+                        Filesystem Paths (comma-separated, optional)
+                        <input
+                          type="text"
+                          placeholder="e.g. /etc/ssl, /app/certs"
+                          value={scopeForm.fs_paths}
+                          onChange={(e) => setScopeForm({ ...scopeForm, fs_paths: e.target.value })}
+                        />
+                      </label>
+                      <label className="scope-field">
+                        Container Images (comma-separated, optional)
+                        <input
+                          type="text"
+                          placeholder="e.g. nginx:latest, alpine:latest"
+                          value={scopeForm.container_images}
+                          onChange={(e) => setScopeForm({ ...scopeForm, container_images: e.target.value })}
+                        />
+                      </label>
+                      <label className="scope-field">
+                        CycloneDX CBOM Spec Version
+                        <select
+                          value={scopeForm.cbom_version}
+                          onChange={(e) => setScopeForm({ ...scopeForm, cbom_version: e.target.value })}
+                        >
+                          <option value="1.7">CycloneDX 1.7 (PQC + Registry Fields)</option>
+                          <option value="1.6">CycloneDX 1.6</option>
+                        </select>
+                      </label>
+                    </div>
+                  )}
+
                   {(scopeForm.discovery_method === 'subnet' || scopeForm.discovery_method === 'both') && (
                     <label className="scope-field">
                       Subnet / Target Range(s) *
@@ -1066,114 +1017,6 @@ export default function App() {
                   <button type="submit" className="primary">Save Scope &amp; Start Scan</button>
                 </div>
               </form>
-            </section>
-
-            <section className="card">
-              <div className="section-head" style={{ marginBottom: 12 }}>
-                <div>
-                  <h2>Bulk Excel Upload (.xlsx / .xls / .csv)</h2>
-                  <p className="muted">Download the Excel template, fill in your assets, and select which rows to queue.</p>
-                </div>
-                <button type="button" className="button" onClick={downloadExcelTemplate}>
-                  Download Template (.xlsx)
-                </button>
-              </div>
-              <div className="upload-box">
-                <input
-                  type="file"
-                  accept=".xlsx,.xls,.csv"
-                  onChange={handleExcelUpload}
-                />
-                {excelFileName ? (
-                  <span className="badge unknown">Loaded: {excelFileName} ({excelRows.length} rows)</span>
-                ) : (
-                  <span className="muted">Choose an .xlsx, .xls, or .csv file to preview rows</span>
-                )}
-              </div>
-
-              {excelRows.length > 0 && (() => {
-                const selectedCount = excelRows.filter((r) => r._selected).length;
-                const allSelected = selectedCount === excelRows.length;
-                return (
-                  <>
-                    <div className="inline" style={{ marginBottom: 8 }}>
-                      <button
-                        type="button"
-                        onClick={() => setExcelRows(excelRows.map((r) => ({ ...r, _selected: true })))}
-                      >
-                        Select All ({excelRows.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setExcelRows(excelRows.map((r) => ({ ...r, _selected: false })))}
-                      >
-                        Deselect All
-                      </button>
-                      <span className="muted">{selectedCount} of {excelRows.length} selected</span>
-                    </div>
-                    <div className="table" style={{ maxHeight: 280, marginBottom: 12 }}>
-                      <table>
-                        <thead>
-                          <tr>
-                            <th style={{ width: 36 }}>
-                              <input
-                                type="checkbox"
-                                aria-label="Select all uploaded rows"
-                                checked={allSelected}
-                                onChange={(e) => setExcelRows(excelRows.map((r) => ({ ...r, _selected: e.target.checked })))}
-                              />
-                            </th>
-                            <th>Application / System</th>
-                            <th>Environment</th>
-                            <th>Hosting</th>
-                            <th>Asset Name</th>
-                            <th>IP / FQDN</th>
-                            <th>Asset Type</th>
-                            <th>Deployment</th>
-                            <th>OS / Platform</th>
-                            <th>Service Ports</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {excelRows.map((r, idx) => (
-                            <tr key={idx}>
-                              <td>
-                                <input
-                                  type="checkbox"
-                                  aria-label={`Select row ${idx + 1}`}
-                                  checked={Boolean(r._selected)}
-                                  onChange={(e) => {
-                                    const next = [...excelRows];
-                                    next[idx] = { ...next[idx], _selected: e.target.checked };
-                                    setExcelRows(next);
-                                  }}
-                                />
-                              </td>
-                              <td>{r.application_name || '-'}</td>
-                              <td>{r.environment}</td>
-                              <td>{r.hosting_type}</td>
-                              <td>{r.asset_name || '-'}</td>
-                              <td>{r.ip_address || '-'}</td>
-                              <td>{r.asset_type}</td>
-                              <td>{r.deployment_type}</td>
-                              <td>{r.operating_system}</td>
-                              <td>{r.service_ports || r.port}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                    <button
-                      type="button"
-                      className="primary"
-                      disabled={selectedCount === 0}
-                      onClick={handleBulkScan}
-                    >
-                      Import &amp; Queue {selectedCount} Selected Scan(s)
-                    </button>
-                  </>
-                );
-              })()}
             </section>
           </>
         )}
@@ -1396,19 +1239,26 @@ export default function App() {
 
         {tab === 'assets' && (
           <section className="card">
+            <div className="action-row" style={{ marginBottom: 12 }}>
+              <a className="secondary" href={apiUrl('/api/cbom?version=1.7&download=1')}>
+                Export CycloneDX CBOM 1.7
+              </a>
+              <a className="secondary" href={apiUrl('/api/cbom?version=1.6&download=1')}>
+                Export CycloneDX CBOM 1.6
+              </a>
+            </div>
             <div className="table">
               <table>
                 <thead>
                   <tr>
-                    <th>Asset ID</th>
+                    <th>Application</th>
                     <th>Asset Name</th>
-                    <th>Type</th>
+                    <th>Asset Type</th>
                     <th>Target</th>
-                    <th>OS / Version</th>
                     <th>Environment</th>
+                    <th>Deployment Model</th>
+                    <th>Hosting Platform</th>
                     <th>Location</th>
-                    <th>Owner</th>
-                    <th>Criticality</th>
                     <th>Latest Scan</th>
                   </tr>
                 </thead>
@@ -1417,15 +1267,14 @@ export default function App() {
                     const ctx = a.context || {};
                     return (
                       <tr key={a.id}>
-                        <td>{ctx.asset_id || '-'}</td>
+                        <td>{ctx.application_name || '-'}</td>
                         <td>{ctx.asset_name || '-'}</td>
                         <td>{ctx.asset_type || '-'}</td>
                         <td>{a.id}</td>
-                        <td>{[ctx.operating_system, ctx.os_version].filter(Boolean).join(' ') || '-'}</td>
                         <td>{ctx.environment || '-'}</td>
+                        <td>{ctx.deployment_type || '-'}</td>
+                        <td>{ctx.hosting_type || '-'}</td>
                         <td>{ctx.location || '-'}</td>
-                        <td>{ctx.asset_owner || '-'}</td>
-                        <td>{ctx.criticality ? <span className={sevBadge(ctx.criticality)}>{ctx.criticality}</span> : '-'}</td>
                         <td><code>{a.latest_scan_id || '-'}</code></td>
                       </tr>
                     );
@@ -1642,6 +1491,20 @@ export default function App() {
                 >
                   Protocols &amp; Ciphers
                 </button>
+                <a
+                  className="secondary"
+                  style={{ marginLeft: 'auto', padding: '6px 10px', fontSize: 12 }}
+                  href={apiUrl(`/api/scans/${selectedScan.id}/cbom?version=1.7&download=1`)}
+                >
+                  CBOM 1.7 JSON
+                </a>
+                <a
+                  className="secondary"
+                  style={{ padding: '6px 10px', fontSize: 12 }}
+                  href={apiUrl(`/api/scans/${selectedScan.id}/cbom?version=1.6&download=1`)}
+                >
+                  CBOM 1.6 JSON
+                </a>
               </div>
 
               {drawerTab === 'quantum' && (
@@ -1681,19 +1544,15 @@ export default function App() {
               {drawerTab === 'asset' && (
                 <div className="kv-grid">
                   {[
-                    ['Asset ID', meta.asset_id],
-                    ['Asset Name', meta.asset_name],
-                    ['Asset Type', meta.asset_type],
-                    ['Manufacturer', meta.manufacturer],
-                    ['Model', meta.model],
-                    ['IP Address', meta.ip_address],
-                    ['Hostname', meta.hostname || selectedScan.host],
-                    ['Operating System', meta.operating_system],
-                    ['OS/Firmware Version', meta.os_version],
+                    ['Application Name', meta.application_name],
                     ['Environment', meta.environment],
+                    ['Deployment Model', meta.deployment_type],
+                    ['Hosting Platform', meta.hosting_type],
                     ['Location', meta.location],
-                    ['Asset Owner', meta.asset_owner],
-                    ['Criticality', meta.criticality],
+                    ['Asset Name', meta.asset_name],
+                    ['IP Address / FQDN', meta.ip_address || meta.hostname || selectedScan.host],
+                    ['Asset Type', meta.asset_type],
+                    ['Service Ports', meta.service_ports || String(selectedScan.port)],
                   ].map(([k, v]) => (
                     <div className="kv-item" key={k}>
                       <span>{k}</span>

@@ -463,14 +463,146 @@ def run_docker_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
     return parsed, raw_xml, completed.returncode, duration
 
 
+def cbom_to_parsed(cbom_doc: dict, scan_id: str, request: dict) -> dict:
+    host = request.get("host") or "local-filesystem"
+    port = int(request.get("port") or 0)
+    certificates = []
+    ciphers = []
+    groups = []
+    findings = []
+
+    for comp in cbom_doc.get("components") or []:
+        if comp.get("type") != "cryptographic-asset":
+            continue
+        cp = comp.get("cryptoProperties") or {}
+        asset_type = cp.get("assetType")
+        name = comp.get("name") or "unknown"
+
+        if asset_type == "certificate":
+            cert_props = cp.get("certificateProperties") or {}
+            certificates.append({
+                "subject": cert_props.get("subjectName") or name,
+                "issuer": cert_props.get("issuerName") or "",
+                "not_valid_before": cert_props.get("notValidBefore") or "",
+                "not_valid_after": cert_props.get("notValidAfter") or "",
+                "signature_algorithm": cert_props.get("signatureAlgorithmRef") or "",
+                "pk_algorithm": "",
+                "pk_bits": 0,
+            })
+        elif asset_type == "algorithm":
+            alg_props = cp.get("algorithmProperties") or {}
+            prim = alg_props.get("primitive") or "other"
+            fam = alg_props.get("algorithmFamily") or ""
+            curve = alg_props.get("ellipticCurve") or ""
+            bits = int(alg_props.get("parameterSetIdentifier") or 0) if str(alg_props.get("parameterSetIdentifier") or "").isdigit() else 0
+            if prim in ("kem", "key-agree") or any(k in name.upper() for k in ("ML-KEM", "KYBER", "X25519", "SECP")):
+                groups.append({"name": name, "bits": bits, "sslversion": "CBOM-Lens", "curve": curve, "family": fam})
+            else:
+                ciphers.append({
+                    "status": "discovered",
+                    "sslversion": "CBOM-Lens",
+                    "cipher": name,
+                    "bits": bits,
+                    "strength": "strong" if fam in ("ML-KEM", "ML-DSA", "SLH-DSA", "AES") else "acceptable",
+                    "kex_curve": curve or None,
+                    "family": fam or None,
+                })
+        elif asset_type == "related-crypto-material":
+            findings.append({
+                "severity": "high",
+                "message": f"Cryptographic key/secret material discovered by CBOM-Lens: {name}",
+            })
+
+    parsed = {
+        "scan_id": scan_id,
+        "target": {"host": host, "port": port},
+        "protocols": [],
+        "ciphers": ciphers,
+        "groups": groups,
+        "hybrid_groups": [g["name"] for g in groups if any(k in g["name"].upper() for k in ("ML-KEM", "ML-DSA", "SLH-DSA", "KYBER"))],
+        "certificates": certificates,
+        "findings": findings,
+        "cbom_document": cbom_doc,
+    }
+    parsed["crypto_summary"] = build_crypto_summary(parsed)
+    return parsed
+
+
+def run_cbom_lens_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]:
+    SCAN_DIR.mkdir(parents=True, exist_ok=True)
+    cfg_path = SCAN_DIR / f"cbom-lens-{scan_id}.yaml"
+    cbom_ver = "1.6" if request.get("cbom_version") == "1.6" else "1.7"
+    fs_paths = [str(p) for p in (request.get("fs_paths") or []) if str(p).strip()]
+    images = [str(i) for i in (request.get("container_images") or []) if str(i).strip()]
+
+    if not fs_paths and not images:
+        host_val = str(request.get("host") or "").strip()
+        if host_val and host_val != "local-filesystem":
+            fs_paths = [host_val]
+
+    lines = [
+        "version: 0",
+        "service:",
+        "  mode: manual",
+        "  log: stderr",
+        "cbom:",
+        f'  version: "{cbom_ver}"',
+        "filesystem:",
+        f"  enabled: {'true' if fs_paths else 'false'}",
+    ]
+    if fs_paths:
+        lines.append("  paths:")
+        for p in fs_paths:
+            lines.append(f'    - "{p}"')
+
+    lines.append("containers:")
+    lines.append(f"  enabled: {'true' if images else 'false'}")
+    if images:
+        lines.append("  config:")
+        lines.append("    - type: docker")
+        lines.append("      images:")
+        for img in images:
+            lines.append(f'        - "{img}"')
+
+    cfg_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    cbom_bin = shutil.which("cbom-lens")
+    if cbom_bin:
+        cmd = [cbom_bin, "run", "--config", str(cfg_path)]
+    elif shutil.which("docker"):
+        cmd = [
+            "docker", "run", "--rm",
+            "-v", f"{SCAN_DIR}:/scans:ro",
+            "cbom-lens:local",
+            "run", "--config", f"/scans/{cfg_path.name}",
+        ]
+    else:
+        raise RuntimeError("Neither cbom-lens binary nor Docker is available to run CBOM-Lens scan.")
+
+    started = time.monotonic()
+    completed = subprocess.run(cmd, cwd=WORKSPACE, capture_output=True, text=True, errors="replace", timeout=180)
+    duration = round(time.monotonic() - started, 2)
+    if completed.returncode != 0:
+        diagnostic = (completed.stderr or completed.stdout or "cbom-lens failed.").strip()
+        raise RuntimeError(f"cbom-lens exited with {completed.returncode}: {diagnostic[-800:]}")
+
+    cbom_doc = json.loads(completed.stdout)
+    parsed = cbom_to_parsed(cbom_doc, scan_id, request)
+    return parsed, completed.stdout, completed.returncode, duration
+
+
 def process_job(base_url: str, token: str, worker_id: str, job: dict) -> None:
     scan_id = job["id"]
     request = job.get("request") or {"host": job["host"], "port": job["port"]}
     started_at = now_iso()
-    print(f"[{worker_id}] Running scan {scan_id} -> {request['host']}:{request['port']}")
+    scan_mode = str(request.get("scan_mode") or "tls").lower()
+    print(f"[{worker_id}] Running {scan_mode} scan {scan_id} -> {request['host']}:{request['port']}")
 
     try:
-        parsed, raw_xml, exit_code, duration = run_docker_scan(scan_id, request)
+        if scan_mode == "cbom-lens":
+            parsed, raw_xml, exit_code, duration = run_cbom_lens_scan(scan_id, request)
+        else:
+            parsed, raw_xml, exit_code, duration = run_docker_scan(scan_id, request)
         assessment = evaluate_risks(
             parsed,
             job.get("context"),
