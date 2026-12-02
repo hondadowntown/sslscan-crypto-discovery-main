@@ -1,42 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { apiDownload, apiFetch, getAdminToken, setAdminToken } from './api.js';
 import QuantumReadinessView from './QuantumReadinessView.jsx';
-
-const ASSET_TYPES = ['Auto-detect', 'Server', 'Network', 'Database', 'Storage', 'Endpoint', 'CCTV', 'Firewall', 'Switch', 'Load Balancer', 'Other'];
-const DEPLOYMENT_MODELS = ['On-premises', 'Cloud', 'Hybrid'];
-const HOSTING_PLATFORMS = ['On-premises', 'AWS', 'Azure', 'GCP', 'Private Cloud', 'SaaS', 'Hybrid'];
-const DISCOVERY_METHODS = [
-  { id: 'individual', label: 'Add Individual Assets', hint: 'Manually specify known infrastructure targets.' },
-  { id: 'subnet', label: 'Automatic Subnet Discovery', hint: 'Discover live assets within authorized network ranges.' },
-  { id: 'both', label: 'Both — Individual Assets and Subnets', hint: 'Combine known targets with automatic discovery.' },
-  { id: 'cbom-lens', label: 'CBOM-Lens Deep Scan (Filesystem / Container)', hint: 'Scan local paths or container images for certs, keys, secrets, and CycloneDX CBOM.' },
-];
-const ENVIRONMENTS = ['Production', 'Disaster Recovery', 'UAT', 'Development', 'Testing', 'Shared'];
-
-const EMPTY_INFRA_ASSET = {
-  ip_address: '',
-  asset_name: '',
-  asset_type: 'Auto-detect',
-  service_ports: '443',
-};
-
-const INITIAL_SCOPE_FORM = {
-  application_name: '',
-  environment: 'Production',
-  deployment_model: 'Hybrid',
-  hosting_platform: 'On-premises',
-  location: '',
-  discovery_method: 'individual',
-  subnet_cidr: '',
-  fs_paths: '',
-  container_images: '',
-  cbom_version: '1.7',
-  timeout: 10,
-  certificate: true,
-  groups: true,
-  signatures: true,
-  authorized: true,
-};
+import {
+  EMPTY_INFRA_ASSET,
+  INITIAL_SCOPE_FORM,
+  sevBadge,
+} from './utils/uiHelpers.js';
+import OverviewPage from './pages/OverviewPage.jsx';
+import NewScanPage from './pages/NewScanPage.jsx';
+import ScanHistoryPage from './pages/ScanHistoryPage.jsx';
+import AssetsPage from './pages/AssetsPage.jsx';
+import AnalyticsPage from './pages/AnalyticsPage.jsx';
+import ScannerSetupPage from './pages/ScannerSetupPage.jsx';
+import AuditLogsPage from './pages/AuditLogsPage.jsx';
+import RiskRegisterPage from './pages/RiskRegisterPage.jsx';
+import QuantumReadinessPage from './pages/QuantumReadinessPage.jsx';
 
 const NAV_DISCOVERY = [
   { id: 'new', label: 'New Scan' },
@@ -53,35 +31,15 @@ const NAV_RISK = [
   { id: 'treatment', label: 'Risk Treatment' },
 ];
 
-const ALL_TABS = [{ id: 'overview', label: 'Overview', group: 'Dashboard' },
-...NAV_DISCOVERY.map((t) => ({ ...t, group: 'Discovery' })),
-...NAV_RISK.map((t) => ({ ...t, group: 'Risk Management' })),
+const ALL_TABS = [
+  { id: 'overview', label: 'Overview', group: 'Dashboard' },
+  ...NAV_DISCOVERY.map((t) => ({ ...t, group: 'Discovery' })),
+  ...NAV_RISK.map((t) => ({ ...t, group: 'Risk Management' })),
 ];
 
-function bandForCell(impact, likelihood) {
-  const score = impact * likelihood;
-  if (score >= 16) return 'critical';
-  if (score >= 10) return 'high';
-  if (score >= 5) return 'medium';
-  return 'low';
-}
-
-const DEFAULT_HEATMAP = [5, 4, 3, 2, 1].map((impact) => ({
-  impact,
-  cells: [1, 2, 3, 4, 5].map((likelihood) => ({
-    likelihood,
-    count: 0,
-    band: bandForCell(impact, likelihood),
-  })),
-}));
-
-function sevBadge(sev = 'Unknown') {
-  const s = sev.toLowerCase();
-  if (s === 'critical' || s === 'failed') return 'badge critical';
-  if (s === 'high' || s === 'request sent' || s.includes('warning') || s === 'running' || s === 'assessing') return 'badge high';
-  if (s === 'medium') return 'badge medium';
-  if (s === 'low' || s === 'completed') return 'badge low';
-  return 'badge unknown';
+function getTabFromHash() {
+  const hash = window.location.hash.replace(/^#\/?/, '').trim();
+  return ALL_TABS.some((t) => t.id === hash) ? hash : 'overview';
 }
 
 function buildCryptoRows(result) {
@@ -142,7 +100,11 @@ function buildCryptoRows(result) {
 }
 
 export default function App() {
-  const [tab, setTab] = useState('overview');
+  const [tab, setTab] = useState(getTabFromHash);
+  const navigate = (nextTab) => {
+    setTab(nextTab);
+    window.location.hash = `#/${nextTab}`;
+  };
   const [assetFilter, setAssetFilter] = useState('');
   const [sevMode, setSevMode] = useState('effective');
   const [message, setMessage] = useState(null);
@@ -202,8 +164,13 @@ export default function App() {
       setAdminTokenInput('');
       setIsAuthenticated(false);
     };
+    const onHash = () => setTab(getTabFromHash());
     window.addEventListener('zeno:unauthorized', onUnauth);
-    return () => window.removeEventListener('zeno:unauthorized', onUnauth);
+    window.addEventListener('hashchange', onHash);
+    return () => {
+      window.removeEventListener('zeno:unauthorized', onUnauth);
+      window.removeEventListener('hashchange', onHash);
+    };
   }, []);
 
   useEffect(() => {
@@ -351,7 +318,7 @@ export default function App() {
       setScopeForm({ ...INITIAL_SCOPE_FORM });
       setInfraAssets([{ ...EMPTY_INFRA_ASSET }]);
       await loadAll();
-      setTab('history');
+      navigate('history');
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
     }
@@ -411,7 +378,7 @@ export default function App() {
       service_ports: String(scan.port || opts.port || 443),
     }]);
     setSelectedScan(null);
-    setTab('new');
+    navigate('new');
     setMessage({ type: 'ok', text: `Loaded fields from scan ${scan.id} into Scan Scope Configuration.` });
   }
 
@@ -494,14 +461,14 @@ export default function App() {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand" onClick={() => setTab('overview')}>
+        <div className="brand" onClick={() => navigate('overview')}>
           <img src="/zeno-logo.png" alt="ZENO Quantum Clarity" className="brand-logo" />
         </div>
 
         <nav aria-label="Dashboard">
           <button
             aria-current={tab === 'overview' ? 'page' : undefined}
-            onClick={() => setTab('overview')}
+            onClick={() => navigate('overview')}
           >
             Overview
           </button>
@@ -513,7 +480,7 @@ export default function App() {
             <button
               key={item.id}
               aria-current={tab === item.id ? 'page' : undefined}
-              onClick={() => setTab(item.id)}
+              onClick={() => navigate(item.id)}
             >
               {item.label}
             </button>
@@ -526,7 +493,7 @@ export default function App() {
             <button
               key={item.id}
               aria-current={tab === item.id ? 'page' : undefined}
-              onClick={() => setTab(item.id)}
+              onClick={() => navigate(item.id)}
             >
               {item.label}
             </button>
@@ -555,7 +522,7 @@ export default function App() {
           </div>
           {tab === 'overview' && (
             <div className="inline">
-              <button className="primary" onClick={() => setTab('new')}>New scan</button>
+              <button className="primary" onClick={() => navigate('new')}>New scan</button>
               <button
                 type="button"
                 className="button"
@@ -573,881 +540,83 @@ export default function App() {
           </div>
         )}
 
-        <section className="toolbar" aria-label="Assessment scope">
-          <label htmlFor="asset-select">Asset</label>
-          <select
-            id="asset-select"
-            value={assetFilter}
-            onChange={(e) => setAssetFilter(e.target.value)}
-          >
-            <option value="">All assets</option>
-            {assets.map((a) => (
-              <option key={a.id} value={a.id}>{a.id}</option>
-            ))}
-          </select>
-          <button onClick={loadAll}>Refresh</button>
-          <span id="assessment-status">
-            {overview?.assessed_assets
-              ? `${overview.assessed_assets} asset(s) assessed · ${overview.scans?.total_scans || 0} total scan(s)`
-              : 'No completed assessment · No assets scanned'}
-          </span>
-        </section>
+        {tab === 'overview' && (
+          <section className="toolbar" aria-label="Assessment scope">
+            <label htmlFor="asset-select">Asset</label>
+            <select
+              id="asset-select"
+              value={assetFilter}
+              onChange={(e) => setAssetFilter(e.target.value)}
+            >
+              <option value="">All assets</option>
+              {assets.map((a) => (
+                <option key={a.id} value={a.id}>{a.id}</option>
+              ))}
+            </select>
+            <button onClick={loadAll}>Refresh</button>
+            <span id="assessment-status">
+              {overview?.assessed_assets
+                ? `${overview.assessed_assets} asset(s) assessed · ${overview.scans?.total_scans || 0} total scan(s)`
+                : 'No completed assessment · No assets scanned'}
+            </span>
+          </section>
+        )}
 
         {tab === 'overview' && (
-          <>
-            <div className="cards">
-              <div className="metric">
-                <span>Assessed assets</span>
-                <strong>{overview?.assessed_assets ?? 0}</strong>
-              </div>
-              <div className="metric">
-                <span>Critical findings</span>
-                <strong>{overview?.critical_findings ?? 0}</strong>
-              </div>
-              <div className="metric">
-                <span>High findings</span>
-                <strong>{overview?.high_findings ?? 0}</strong>
-              </div>
-              <div className="metric">
-                <span>Quantum-vulnerable assets</span>
-                <strong>{overview?.quantum_vulnerable_assets ?? 0}</strong>
-              </div>
-              <div className="metric">
-                <span>Quantum readiness</span>
-                <strong>{overview?.quantum_readiness ?? 'Unavailable'}</strong>
-              </div>
-            </div>
-
-            <div className="toolbar" style={{ marginTop: 0 }}>
-              <label htmlFor="sev-mode">Severity shown in counts</label>
-              <select
-                id="sev-mode"
-                value={sevMode}
-                onChange={(e) => setSevMode(e.target.value)}
-              >
-                <option value="effective">Effective severity</option>
-                <option value="automated">Automated severity</option>
-              </select>
-              <span className="muted">
-                {overview?.total_findings ?? 0} findings · {overview?.open_classical_findings ?? 0} open classical findings · {overview?.active_overrides ?? 0} active overrides
-              </span>
-            </div>
-
-            <div className="grid">
-              <section className="card">
-                <h2>Risk heatmap</h2>
-                <p className="muted">Open findings by calculated impact and residual likelihood.</p>
-                <table className="heat">
-                  <thead>
-                    <tr>
-                      <th>Impact</th>
-                      <th>1</th>
-                      <th>2</th>
-                      <th>3</th>
-                      <th>4</th>
-                      <th>5</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(overview?.heatmap || DEFAULT_HEATMAP).map((row) => (
-                      <tr key={row.impact}>
-                        <th>{row.impact}</th>
-                        {row.cells.map((cell) => (
-                          <td key={cell.likelihood}>
-                            <button
-                              className={cell.band}
-                              onClick={() => setTab('register')}
-                              title={`Impact ${row.impact}, Likelihood ${cell.likelihood}: ${cell.count} finding(s)`}
-                            >
-                              {cell.count}
-                            </button>
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <details style={{ marginTop: 8 }}>
-                  <summary>Complete scoring matrix</summary>
-                  <p className="muted">
-                    Risk score = Impact × Residual Likelihood (1–4 Low, 5–9 Medium, 10–15 High, 16–25 Critical).
-                  </p>
-                </details>
-              </section>
-
-              <section className="card">
-                <h2>Classical and quantum exposure</h2>
-                <table className="exposure">
-                  <thead>
-                    <tr>
-                      <th>Severity</th>
-                      <th>Classical</th>
-                      <th>Quantum</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {['Critical', 'High', 'Medium', 'Low', 'Unknown'].map((sev) => {
-                      const row = overview?.exposure?.[sev] || { classical: 0, quantum: 0 };
-                      return (
-                        <tr key={sev}>
-                          <td><span className={sevBadge(sev)}>{sev}</span></td>
-                          <td className="classical">
-                            <div className="bar-wrap">
-                              <meter min={0} max={maxExposure} value={row.classical} />
-                              <b>{row.classical}</b>
-                            </div>
-                          </td>
-                          <td className="quantum">
-                            <div className="bar-wrap">
-                              <meter min={0} max={maxExposure} value={row.quantum} />
-                              <b>{row.quantum}</b>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-                <details style={{ marginTop: 8 }}>
-                  <summary>Severity totals</summary>
-                  <p className="muted">
-                    Total open findings: {overview?.total_findings ?? 0} ({overview?.open_classical_findings ?? 0} classical, {(overview?.total_findings ?? 0) - (overview?.open_classical_findings ?? 0)} quantum).
-                  </p>
-                </details>
-              </section>
-            </div>
-
-            <section className="card">
-              <h2>Priority findings</h2>
-              {(overview?.priority_findings || []).length === 0 ? (
-                <p className="muted">Successful scans populate this view.</p>
-              ) : (
-                <div className="table priority-table">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Asset</th>
-                        <th>Rule</th>
-                        <th>Component</th>
-                        <th>Channel</th>
-                        <th>Severity</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {overview.priority_findings.map((f) => (
-                        <tr key={f.id}>
-                          <td>{f.asset_id}</td>
-                          <td>{f.rule_id}</td>
-                          <td>{f.component}</td>
-                          <td>{f.channel}</td>
-                          <td><span className={sevBadge(f.severity)}>{f.severity}</span></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-
-            <section className="card">
-              <h2>Supporting assessment information</h2>
-              <details>
-                <summary>Trends, HNDL and treatment progress</summary>
-                <p className="muted">
-                  Remote Python workers evaluate TLS handshakes via <code>risk_engine.py</code> and store time-series assessments in MySQL.
-                </p>
-              </details>
-            </section>
-
-            <section className="card">
-              <div className="section-head">
-                <h2>Recent scans</h2>
-                <button className="button" onClick={() => setTab('history')}>View all</button>
-              </div>
-              <div className="table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>ID</th>
-                      <th>Target</th>
-                      <th>Status</th>
-                      <th>Worker</th>
-                      <th>Duration</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(overview?.recent_scans || []).map((s) => (
-                      <tr key={s.id}>
-                        <td><code>{s.id}</code></td>
-                        <td>{s.host}:{s.port}</td>
-                        <td><span className={sevBadge(s.status)}>{s.status}</span></td>
-                        <td>{s.worker_id || '-'}</td>
-                        <td>{s.duration_seconds != null ? `${s.duration_seconds}s` : '-'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          </>
+          <OverviewPage
+            overview={overview}
+            sevMode={sevMode}
+            setSevMode={setSevMode}
+            maxExposure={maxExposure}
+            navigate={navigate}
+          />
         )}
 
         {tab === 'new' && (
-          <>
-            <section className="scope-card">
-              <div className="scope-header">
-                <div className="scope-title-wrap">
-                  <div className="scope-icon" aria-hidden="true">&#128737;</div>
-                  <div>
-                    <h2 style={{ marginBottom: 2 }}>Cryptographic Asset Discovery</h2>
-                    <p className="muted" style={{ marginBottom: 0 }}>Scan Scope Configuration</p>
-                  </div>
-                </div>
-                <span className="scope-pill">New scope</span>
-              </div>
-
-              <form onSubmit={handleStartScan}>
-                <div className="scope-section-head">
-                  <span>01 — Application information</span>
-                </div>
-
-                <label className="scope-field">
-                  Application / System Name *
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Enterprise ERP"
-                    value={scopeForm.application_name}
-                    onChange={(e) => setScopeForm({ ...scopeForm, application_name: e.target.value })}
-                  />
-                </label>
-
-                <label className="scope-field">
-                  Application Environment *
-                  <select
-                    value={scopeForm.environment}
-                    onChange={(e) => setScopeForm({ ...scopeForm, environment: e.target.value })}
-                  >
-                    {ENVIRONMENTS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                  </select>
-                </label>
-
-                <div className="scope-field">
-                  <span>Infrastructure Deployment Model *</span>
-                  <div className="radio-row">
-                    {DEPLOYMENT_MODELS.map((model) => (
-                      <label key={model}>
-                        <input
-                          type="radio"
-                          name="deployment_model"
-                          checked={scopeForm.deployment_model === model}
-                          onChange={() => setScopeForm({ ...scopeForm, deployment_model: model })}
-                        />
-                        {model}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="infra-card" style={{ marginTop: 10 }}>
-                  <div className="infra-card-head">
-                    <span>Infrastructure Scope 1</span>
-                  </div>
-
-                  <label className="scope-field">
-                    Hosting Platform *
-                    <select
-                      value={scopeForm.hosting_platform}
-                      onChange={(e) => setScopeForm({ ...scopeForm, hosting_platform: e.target.value })}
-                    >
-                      {HOSTING_PLATFORMS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                    </select>
-                  </label>
-
-                  <label className="scope-field">
-                    Data Center / Location (optional)
-                    <input
-                      type="text"
-                      placeholder="e.g. Riyadh, Saudi Arabia"
-                      value={scopeForm.location}
-                      onChange={(e) => setScopeForm({ ...scopeForm, location: e.target.value })}
-                    />
-                  </label>
-
-                  <div className="scope-field">
-                    <span>Asset Discovery Method *</span>
-                    <div className="radio-stack">
-                      {DISCOVERY_METHODS.map((m) => (
-                        <label key={m.id}>
-                          <input
-                            type="radio"
-                            name="discovery_method"
-                            checked={scopeForm.discovery_method === m.id}
-                            onChange={() => setScopeForm({ ...scopeForm, discovery_method: m.id })}
-                          />
-                          <span>{m.label}</span>
-                          <span className="radio-hint">{m.hint}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-
-                  {scopeForm.discovery_method === 'cbom-lens' && (
-                    <div className="infra-card" style={{ background: '#fff' }}>
-                      <div className="infra-card-head">
-                        <span>CBOM-Lens Deep Scan Targets</span>
-                      </div>
-                      <label className="scope-field">
-                        Filesystem Paths (comma-separated, optional)
-                        <input
-                          type="text"
-                          placeholder="e.g. /etc/ssl, /app/certs"
-                          value={scopeForm.fs_paths}
-                          onChange={(e) => setScopeForm({ ...scopeForm, fs_paths: e.target.value })}
-                        />
-                      </label>
-                      <label className="scope-field">
-                        Container Images (comma-separated, optional)
-                        <input
-                          type="text"
-                          placeholder="e.g. nginx:latest, alpine:latest"
-                          value={scopeForm.container_images}
-                          onChange={(e) => setScopeForm({ ...scopeForm, container_images: e.target.value })}
-                        />
-                      </label>
-                      <label className="scope-field">
-                        CycloneDX CBOM Spec Version
-                        <select
-                          value={scopeForm.cbom_version}
-                          onChange={(e) => setScopeForm({ ...scopeForm, cbom_version: e.target.value })}
-                        >
-                          <option value="1.7">CycloneDX 1.7 (PQC + Registry Fields)</option>
-                          <option value="1.6">CycloneDX 1.6</option>
-                        </select>
-                      </label>
-                    </div>
-                  )}
-
-                  {(scopeForm.discovery_method === 'subnet' || scopeForm.discovery_method === 'both') && (
-                    <label className="scope-field">
-                      Subnet / Target Range(s) *
-                      <input
-                        type="text"
-                        placeholder="e.g. example.com, 192.168.1.10"
-                        value={scopeForm.subnet_cidr}
-                        onChange={(e) => setScopeForm({ ...scopeForm, subnet_cidr: e.target.value })}
-                      />
-                    </label>
-                  )}
-
-                  {(scopeForm.discovery_method === 'individual' || scopeForm.discovery_method === 'both') && (
-                    <>
-                      <div className="scope-section-head">
-                        <span>Individual infrastructure assets</span>
-                        <span className="muted" style={{ fontWeight: 500 }}>{infraAssets.length} entries</span>
-                      </div>
-
-                      {infraAssets.map((asset, idx) => (
-                        <div className="infra-card" key={idx} style={{ background: '#fff' }}>
-                          <div className="infra-card-head">
-                            <span>Asset {idx + 1}</span>
-                            {infraAssets.length > 1 && (
-                              <button
-                                type="button"
-                                className="danger-btn"
-                                onClick={() => setInfraAssets(infraAssets.filter((_, i) => i !== idx))}
-                              >
-                                Remove
-                              </button>
-                            )}
-                          </div>
-
-                          <label className="scope-field">
-                            IP Address / FQDN *
-                            <input
-                              type="text"
-                              required
-                              placeholder="10.10.10.20 or erp.company.com"
-                              value={asset.ip_address}
-                              onChange={(e) => {
-                                const next = [...infraAssets];
-                                next[idx] = { ...next[idx], ip_address: e.target.value };
-                                setInfraAssets(next);
-                              }}
-                            />
-                          </label>
-
-                          <label className="scope-field">
-                            Asset Name (optional)
-                            <input
-                              type="text"
-                              placeholder="ERP-DB-01"
-                              value={asset.asset_name}
-                              onChange={(e) => {
-                                const next = [...infraAssets];
-                                next[idx] = { ...next[idx], asset_name: e.target.value };
-                                setInfraAssets(next);
-                              }}
-                            />
-                          </label>
-
-                          <div className="scope-grid-2">
-                            <label className="scope-field">
-                              Asset Type (optional)
-                              <select
-                                value={asset.asset_type}
-                                onChange={(e) => {
-                                  const next = [...infraAssets];
-                                  next[idx] = { ...next[idx], asset_type: e.target.value };
-                                  setInfraAssets(next);
-                                }}
-                              >
-                                {ASSET_TYPES.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                              </select>
-                            </label>
-                            <label className="scope-field">
-                              Service Ports (optional)
-                              <input
-                                type="text"
-                                placeholder="443"
-                                value={asset.service_ports}
-                                onChange={(e) => {
-                                  const next = [...infraAssets];
-                                  next[idx] = { ...next[idx], service_ports: e.target.value };
-                                  setInfraAssets(next);
-                                }}
-                              />
-                            </label>
-                          </div>
-                        </div>
-                      ))}
-
-                      <button
-                        type="button"
-                        className="add-infra-btn"
-                        onClick={() => setInfraAssets([...infraAssets, { ...EMPTY_INFRA_ASSET }])}
-                      >
-                        + Add Individual Asset
-                      </button>
-                    </>
-                  )}
-                </div>
-
-                <div className="inline">
-                  <button type="submit" className="primary">Save Scope &amp; Start Scan</button>
-                </div>
-              </form>
-            </section>
-          </>
+          <NewScanPage
+            scopeForm={scopeForm}
+            setScopeForm={setScopeForm}
+            infraAssets={infraAssets}
+            setInfraAssets={setInfraAssets}
+            handleStartScan={handleStartScan}
+          />
         )}
 
-        {tab === 'history' && (() => {
-          const totalCount = scans.length;
-          const completedCount = scans.filter((s) => s.status === 'Completed' || s.status === 'Completed with Warnings').length;
-          const activeCount = scans.filter((s) => ['Request Created', 'Request Sent', 'Queued', 'Running', 'Assessing'].includes(s.status)).length;
-          const failedCount = scans.filter((s) => s.status === 'Failed').length;
-
-          const q = historySearch.trim().toLowerCase();
-          const filteredScans = scans.filter((s) => {
-            if (historyStatusFilter === 'ACTIVE' && !['Request Created', 'Request Sent', 'Queued', 'Running', 'Assessing'].includes(s.status)) return false;
-            if (historyStatusFilter === 'COMPLETED' && !['Completed', 'Completed with Warnings'].includes(s.status)) return false;
-            if (historyStatusFilter === 'FAILED' && s.status !== 'Failed') return false;
-            if (!q) return true;
-            const meta = s.asset_metadata || {};
-            return [s.id, s.host, String(s.port), s.status, s.worker_id, meta.asset_id, meta.asset_name]
-              .filter(Boolean)
-              .some((v) => String(v).toLowerCase().includes(q));
-          });
-
-          const totalFiltered = filteredScans.length;
-          const totalPages = Math.max(1, Math.ceil(totalFiltered / historyPageSize));
-          const safePage = Math.min(historyPage, totalPages);
-          const startIdx = (safePage - 1) * historyPageSize;
-          const pagedScans = filteredScans.slice(startIdx, startIdx + historyPageSize);
-
-          return (
-            <>
-              <div className="history-stats">
-                <button
-                  type="button"
-                  className={`history-stat ${historyStatusFilter === 'ALL' ? 'active' : ''}`}
-                  onClick={() => { setHistoryStatusFilter('ALL'); setHistoryPage(1); }}
-                >
-                  <span>Total Scans</span>
-                  <strong>{totalCount}</strong>
-                </button>
-                <button
-                  type="button"
-                  className={`history-stat ${historyStatusFilter === 'COMPLETED' ? 'active' : ''}`}
-                  onClick={() => { setHistoryStatusFilter('COMPLETED'); setHistoryPage(1); }}
-                >
-                  <span>Completed</span>
-                  <strong className="low">{completedCount}</strong>
-                </button>
-                <button
-                  type="button"
-                  className={`history-stat ${historyStatusFilter === 'ACTIVE' ? 'active' : ''}`}
-                  onClick={() => { setHistoryStatusFilter('ACTIVE'); setHistoryPage(1); }}
-                >
-                  <span>In Progress (Created / Sent)</span>
-                  <strong className="high">{activeCount}</strong>
-                </button>
-                <button
-                  type="button"
-                  className={`history-stat ${historyStatusFilter === 'FAILED' ? 'active' : ''}`}
-                  onClick={() => { setHistoryStatusFilter('FAILED'); setHistoryPage(1); }}
-                >
-                  <span>Failed</span>
-                  <strong className="critical">{failedCount}</strong>
-                </button>
-              </div>
-
-              <section className="card">
-                <div className="history-toolbar">
-                  <input
-                    type="search"
-                    className="history-search"
-                    placeholder="Search by Scan ID, Host, IP, Asset Name, or Worker..."
-                    value={historySearch}
-                    onChange={(e) => { setHistorySearch(e.target.value); setHistoryPage(1); }}
-                  />
-                  <div className="pill-group">
-                    {[
-                      ['ALL', 'All'],
-                      ['ACTIVE', 'In Progress'],
-                      ['COMPLETED', 'Completed'],
-                      ['FAILED', 'Failed'],
-                    ].map(([val, label]) => (
-                      <button
-                        key={val}
-                        type="button"
-                        className={`pill-btn ${historyStatusFilter === val ? 'active' : ''}`}
-                        onClick={() => { setHistoryStatusFilter(val); setHistoryPage(1); }}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="table">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Scan ID &amp; Time</th>
-                        <th>Asset / Target</th>
-                        <th>Status</th>
-                        <th>Worker</th>
-                        <th>Duration</th>
-                        <th>Details</th>
-                        <th>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pagedScans.length === 0 ? (
-                        <tr>
-                          <td colSpan={7} className="muted" style={{ textAlign: 'center', padding: 18 }}>
-                            No scans match your current filter.
-                          </td>
-                        </tr>
-                      ) : (
-                        pagedScans.map((s) => {
-                          const meta = s.asset_metadata || {};
-                          return (
-                            <tr key={s.id}>
-                              <td>
-                                <code>{s.id}</code>
-                                <small style={{ display: 'block' }}>
-                                  {s.created_at ? new Date(s.created_at).toLocaleString() : '-'}
-                                </small>
-                              </td>
-                              <td className="target-cell">
-                                <strong>{meta.asset_name || `${s.host}:${s.port}`}</strong>
-                                <small>
-                                  {s.host}:{s.port}
-                                  {meta.asset_id ? ` · ${meta.asset_id}` : ''}
-                                  {meta.environment ? ` · ${meta.environment}` : ''}
-                                </small>
-                              </td>
-                              <td><span className={sevBadge(s.status)}>{s.status}</span></td>
-                              <td>{s.worker_id || '-'}</td>
-                              <td>{s.duration_seconds != null ? `${s.duration_seconds}s` : '-'}</td>
-                              <td style={{ maxWidth: 260 }}>{s.message}</td>
-                              <td>
-                                <div className="inline">
-                                  <button type="button" onClick={() => inspectScan(s.id)}>Inspect</button>
-                                  <button
-                                    type="button"
-                                    className="primary"
-                                    disabled={rescanningId === s.id}
-                                    onClick={() => handleRescan(s.id)}
-                                    title="Queue this exact scan & asset metadata again"
-                                  >
-                                    {rescanningId === s.id ? 'Sending…' : 'Re-send'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => loadScanIntoForm(s)}
-                                    title="Open fields in New Scan form to edit before sending"
-                                  >
-                                    Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="danger-btn"
-                                    disabled={deletingId === s.id}
-                                    onClick={() => handleDeleteScan(s.id)}
-                                  >
-                                    {deletingId === s.id ? 'Deleting…' : 'Delete'}
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="pagination-bar">
-                  <div className="inline">
-                    <span className="muted">
-                      Showing {totalFiltered === 0 ? 0 : startIdx + 1}–{Math.min(startIdx + historyPageSize, totalFiltered)} of {totalFiltered}
-                    </span>
-                    <select
-                      aria-label="Rows per page"
-                      value={historyPageSize}
-                      onChange={(e) => { setHistoryPageSize(Number(e.target.value)); setHistoryPage(1); }}
-                    >
-                      <option value={10}>10 / page</option>
-                      <option value={25}>25 / page</option>
-                      <option value={50}>50 / page</option>
-                    </select>
-                  </div>
-                  <div className="pagination-controls">
-                    <button
-                      type="button"
-                      disabled={safePage <= 1}
-                      onClick={() => setHistoryPage(safePage - 1)}
-                    >
-                      Previous
-                    </button>
-                    {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        className={p === safePage ? 'active' : ''}
-                        onClick={() => setHistoryPage(p)}
-                      >
-                        {p}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      disabled={safePage >= totalPages}
-                      onClick={() => setHistoryPage(safePage + 1)}
-                    >
-                      Next
-                    </button>
-                  </div>
-                </div>
-              </section>
-            </>
-          );
-        })()}
-
-        {tab === 'assets' && (
-          <section className="card">
-            <div className="action-row" style={{ marginBottom: 12 }}>
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => apiDownload('/api/cbom?version=1.7&download=1', 'zeno-cbom-1.7.json').catch((err) => setMessage({ type: 'error', text: err.message }))}
-              >
-                Export CycloneDX CBOM 1.7
-              </button>
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => apiDownload('/api/cbom?version=1.6&download=1', 'zeno-cbom-1.6.json').catch((err) => setMessage({ type: 'error', text: err.message }))}
-              >
-                Export CycloneDX CBOM 1.6
-              </button>
-            </div>
-            <div className="table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Application</th>
-                    <th>Asset Name</th>
-                    <th>Asset Type</th>
-                    <th>Target</th>
-                    <th>Environment</th>
-                    <th>Deployment Model</th>
-                    <th>Hosting Platform</th>
-                    <th>Location</th>
-                    <th>Latest Scan</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {assets.map((a) => {
-                    const ctx = a.context || {};
-                    return (
-                      <tr key={a.id}>
-                        <td>{ctx.application_name || '-'}</td>
-                        <td>{ctx.asset_name || '-'}</td>
-                        <td>{ctx.asset_type || '-'}</td>
-                        <td>{a.id}</td>
-                        <td>{ctx.environment || '-'}</td>
-                        <td>{ctx.deployment_type || '-'}</td>
-                        <td>{ctx.hosting_type || '-'}</td>
-                        <td>{ctx.location || '-'}</td>
-                        <td><code>{a.latest_scan_id || '-'}</code></td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
+        {tab === 'history' && (
+          <ScanHistoryPage
+            scans={scans}
+            historySearch={historySearch}
+            setHistorySearch={setHistorySearch}
+            historyStatusFilter={historyStatusFilter}
+            setHistoryStatusFilter={setHistoryStatusFilter}
+            historyPage={historyPage}
+            setHistoryPage={setHistoryPage}
+            historyPageSize={historyPageSize}
+            setHistoryPageSize={setHistoryPageSize}
+            rescanningId={rescanningId}
+            deletingId={deletingId}
+            inspectScan={inspectScan}
+            handleRescan={handleRescan}
+            loadScanIntoForm={loadScanIntoForm}
+            handleDeleteScan={handleDeleteScan}
+          />
         )}
 
-        {tab === 'analytics' && (
-          <section className="card">
-            <h2>Protocol & PQC Adoption</h2>
-            <p><strong>Total assets:</strong> {analytics?.total_assets ?? 0} · <strong>Hybrid/PQC ready:</strong> {analytics?.hybrid_ready_assets ?? 0}</p>
-            <div className="table">
-              <table>
-                <thead>
-                  <tr><th>Protocol</th><th>Enabled Assets</th></tr>
-                </thead>
-                <tbody>
-                  {Object.entries(analytics?.protocol_counts || {}).map(([proto, count]) => (
-                    <tr key={proto}><td>{proto}</td><td>{count}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        )}
+        {tab === 'assets' && <AssetsPage assets={assets} setMessage={setMessage} />}
 
-        {tab === 'setup' && (
-          <section className="card">
-            <h2>Remote Python Workers</h2>
-            <p className="muted">Run <code>python worker/worker.py --api-url http://&lt;NODE_IP&gt;:8000 --token &lt;WORKER_TOKEN&gt;</code> on remote scanner machines.</p>
-            <div className="table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Worker ID</th>
-                    <th>Hostname</th>
-                    <th>Docker</th>
-                    <th>SSLScan Version</th>
-                    <th>Last Seen</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {workers.map((w) => (
-                    <tr key={w.id}>
-                      <td><code>{w.id}</code></td>
-                      <td>{w.hostname}</td>
-                      <td>{w.docker_available ? 'Available' : 'Unavailable'}</td>
-                      <td>{w.scanner_version || '-'}</td>
-                      <td>{w.last_seen}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        )}
+        {tab === 'analytics' && <AnalyticsPage analytics={analytics} />}
 
-        {tab === 'logs' && (
-          <section className="card">
-            <div className="table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Time</th>
-                    <th>Actor</th>
-                    <th>Action</th>
-                    <th>Subject</th>
-                    <th>Details</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {audit.map((a) => (
-                    <tr key={a.id}>
-                      <td>{a.created_at}</td>
-                      <td>{a.actor}</td>
-                      <td>{a.action}</td>
-                      <td><code>{a.subject}</code></td>
-                      <td>{a.details}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        )}
+        {tab === 'setup' && <ScannerSetupPage workers={workers} />}
+
+        {tab === 'logs' && <AuditLogsPage audit={audit} />}
 
         {(tab === 'register' || tab === 'treatment') && (
-          <section className="card">
-            <div className="table register-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Asset</th>
-                    <th>Rule</th>
-                    <th>Component</th>
-                    <th>Automated</th>
-                    <th>Effective</th>
-                    <th>State</th>
-                    <th>Treatment</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {risks.map((r) => (
-                    <tr key={r.id}>
-                      <td>{r.asset_id}</td>
-                      <td>{r.rule_id}</td>
-                      <td>{r.component}</td>
-                      <td><span className={sevBadge(r.automated_severity)}>{r.automated_severity}</span></td>
-                      <td><span className={sevBadge(r.effective_severity)}>{r.effective_severity}</span></td>
-                      <td>{r.state}</td>
-                      <td className="inline">
-                        <button onClick={() => updateTreatment(r.id, 'In Progress')}>In Progress</button>
-                        <button onClick={() => updateTreatment(r.id, 'Resolved')}>Resolve</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          <RiskRegisterPage risks={risks} updateTreatment={updateTreatment} />
         )}
 
-        {tab === 'readiness' && (() => {
-          const readinessRecords = assets
-            .filter((a) => !assetFilter || a.id === assetFilter)
-            .map((a) => ({
-              id: a.latest_scan_id || a.id,
-              host: a.host,
-              port: a.port,
-              asset_metadata: a.context || {},
-              result: a.latest,
-            }));
-          const firstMeta = readinessRecords[0]?.asset_metadata || {};
-          return (
-            <QuantumReadinessView
-              records={readinessRecords}
-              appName={assetFilter ? (firstMeta.application_name || firstMeta.asset_name || assetFilter) : 'All Scanned Applications'}
-              environment={assetFilter ? (firstMeta.environment || 'Production') : 'All Environments'}
-              reference="PQC-ASMT-001"
-            />
-          );
-        })()}
+        {tab === 'readiness' && (
+          <QuantumReadinessPage assets={assets} assetFilter={assetFilter} />
+        )}
       </main>
 
       {selectedScan && (() => {

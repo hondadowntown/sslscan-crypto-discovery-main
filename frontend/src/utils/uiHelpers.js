@@ -1,0 +1,61 @@
+export const ASSET_TYPES = ['Auto-detect', 'Server', 'Network', 'Database', 'Storage', 'Endpoint', 'CCTV', 'Firewall', 'Switch', 'Load Balancer', 'Other'];
+export const DEPLOYMENT_MODELS = ['On-premises', 'Cloud', 'Hybrid'];
+export const HOSTING_PLATFORMS = ['On-premises', 'AWS', 'Azure', 'GCP', 'Private Cloud', 'SaaS', 'Hybrid'];
+export const DISCOVERY_METHODS = [
+  { id: 'individual', label: 'Add Individual Assets', hint: 'Manually specify known infrastructure targets.' },
+  { id: 'subnet', label: 'Automatic Subnet Discovery', hint: 'Discover live assets within authorized network ranges.' },
+  { id: 'both', label: 'Both — Individual Assets and Subnets', hint: 'Combine known targets with automatic discovery.' },
+  { id: 'cbom-lens', label: 'CBOM-Lens Deep Scan (Filesystem / Container)', hint: 'Scan local paths or container images for certs, keys, secrets, and CycloneDX CBOM.' },
+];
+export const ENVIRONMENTS = ['Production', 'Disaster Recovery', 'UAT', 'Development', 'Testing', 'Shared'];
+
+export const EMPTY_INFRA_ASSET = {
+  ip_address: '',
+  asset_name: '',
+  asset_type: 'Auto-detect',
+  service_ports: '443',
+};
+
+export const INITIAL_SCOPE_FORM = {
+  application_name: '',
+  environment: 'Production',
+  deployment_model: 'Hybrid',
+  hosting_platform: 'On-premises',
+  location: '',
+  discovery_method: 'individual',
+  subnet_cidr: '',
+  fs_paths: '',
+  container_images: '',
+  cbom_version: '1.7',
+  timeout: 10,
+  certificate: true,
+  groups: true,
+  signatures: true,
+  authorized: true,
+};
+
+function bandForCell(impact, likelihood) {
+  const score = impact * likelihood;
+  if (score >= 16) return 'critical';
+  if (score >= 10) return 'high';
+  if (score >= 5) return 'medium';
+  return 'low';
+}
+
+export const DEFAULT_HEATMAP = [5, 4, 3, 2, 1].map((impact) => ({
+  impact,
+  cells: [1, 2, 3, 4, 5].map((likelihood) => ({
+    likelihood,
+    count: 0,
+    band: bandForCell(impact, likelihood),
+  })),
+}));
+
+export function sevBadge(sev) {
+  const s = String(sev || 'unknown').toLowerCase();
+  if (s === 'critical' || s === 'failed') return 'badge critical';
+  if (s === 'high' || s === 'completed with warnings' || s === 'request sent' || s === 'running' || s === 'assessing') return 'badge high';
+  if (s === 'medium' || s === 'request created' || s === 'queued') return 'badge medium';
+  if (s === 'low' || s === 'completed') return 'badge low';
+  return 'badge unknown';
+}
