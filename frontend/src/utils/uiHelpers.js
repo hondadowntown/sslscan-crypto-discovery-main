@@ -15,7 +15,6 @@ export const DISCOVERY_METHODS = [
   { id: 'individual', label: 'Add Individual Assets', hint: 'Manually specify known infrastructure targets.' },
   { id: 'subnet', label: 'Automatic Subnet Discovery', hint: 'Discover live assets within authorized network ranges.' },
   { id: 'both', label: 'Both — Individual Assets and Subnets', hint: 'Combine known targets with automatic discovery.' },
-  { id: 'cbom-lens', label: 'CBOM-Lens Deep Scan (Filesystem / Container)', hint: 'Scan local paths or container images for certs, keys, secrets, and CycloneDX CBOM.' },
 ];
 export const ENVIRONMENTS = ['Production', 'Disaster Recovery', 'UAT', 'Development', 'Testing', 'Shared'];
 

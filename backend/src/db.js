@@ -152,6 +152,19 @@ export async function ensureSchema() {
       revoked_at DATETIME(3) NULL,
       INDEX idx_sessions_user (user_id, expires_at)
     ) ENGINE=InnoDB`,
+    `CREATE TABLE IF NOT EXISTS scan_scopes (
+      id CHAR(12) PRIMARY KEY,
+      application_name VARCHAR(255) NOT NULL,
+      environment VARCHAR(64) NOT NULL,
+      deployment_model VARCHAR(64) NOT NULL,
+      items_json JSON NOT NULL,
+      target_count INT NOT NULL DEFAULT 0,
+      status VARCHAR(32) NOT NULL DEFAULT 'Saved',
+      created_by VARCHAR(128) NULL,
+      created_at DATETIME(3) NOT NULL,
+      last_started_at DATETIME(3) NULL,
+      INDEX idx_scopes_created (created_at DESC)
+    ) ENGINE=InnoDB`,
   ];
 
   for (const sql of statements) {

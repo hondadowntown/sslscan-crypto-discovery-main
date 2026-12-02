@@ -180,52 +180,23 @@ export default function NewScanPage({ scopeForm, setScopeForm, scopes, setScopes
               </div>
             </div>
 
-            {scope.discovery_method === 'cbom-lens' && (
+            {(scope.discovery_method === 'subnet' || scope.discovery_method === 'both') && (
               <div className="infra-card" style={{ background: '#fff' }}>
                 <div className="infra-card-head">
-                  <span>CBOM-Lens Deep Scan Targets</span>
+                  <span>Target subnets</span>
                 </div>
                 <label className="scope-field">
-                  Filesystem Paths (comma-separated, optional)
-                  <input
-                    type="text"
-                    placeholder="e.g. /etc/ssl, /app/certs"
-                    value={scope.fs_paths}
-                    onChange={(e) => updateScope(scopeIdx, { fs_paths: e.target.value })}
+                  <textarea
+                    rows={4}
+                    placeholder={'10.10.10.0/24\n10.10.20.0/24\n10.10.30.0/24'}
+                    value={scope.subnet_cidr}
+                    onChange={(e) => updateScope(scopeIdx, { subnet_cidr: e.target.value })}
                   />
                 </label>
-                <label className="scope-field">
-                  Container Images (comma-separated, optional)
-                  <input
-                    type="text"
-                    placeholder="e.g. nginx:latest, alpine:latest"
-                    value={scope.container_images}
-                    onChange={(e) => updateScope(scopeIdx, { container_images: e.target.value })}
-                  />
-                </label>
-                <label className="scope-field">
-                  CycloneDX CBOM Spec Version
-                  <select
-                    value={scope.cbom_version}
-                    onChange={(e) => updateScope(scopeIdx, { cbom_version: e.target.value })}
-                  >
-                    <option value="1.7">CycloneDX 1.7 (PQC + Registry Fields)</option>
-                    <option value="1.6">CycloneDX 1.6</option>
-                  </select>
-                </label>
+                <p className="muted" style={{ marginBottom: 0, fontSize: 12 }}>
+                  Enter one authorized IPv4 CIDR range per line.
+                </p>
               </div>
-            )}
-
-            {(scope.discovery_method === 'subnet' || scope.discovery_method === 'both') && (
-              <label className="scope-field">
-                Subnet / Target Range(s) *
-                <input
-                  type="text"
-                  placeholder="e.g. example.com, 192.168.1.10"
-                  value={scope.subnet_cidr}
-                  onChange={(e) => updateScope(scopeIdx, { subnet_cidr: e.target.value })}
-                />
-              </label>
             )}
 
             {(scope.discovery_method === 'individual' || scope.discovery_method === 'both') && (
@@ -271,28 +242,25 @@ export default function NewScanPage({ scopeForm, setScopeForm, scopes, setScopes
                       />
                     </label>
 
-                    <div className="scope-grid-2">
-                      <label className="scope-field">
-                        Asset Type (optional)
-                        <select
-                          value={asset.asset_type}
-                          onChange={(e) => updateAsset(scopeIdx, assetIdx, { asset_type: e.target.value })}
-                        >
-                          {ASSET_TYPES.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                        </select>
-                      </label>
-                      <label className="scope-field">
-                        Service Ports (optional)
-                        <input
-                          type="text"
-                          placeholder="443"
-                          value={asset.service_ports}
-                          onChange={(e) => updateAsset(scopeIdx, assetIdx, { service_ports: e.target.value })}
-                        />
-                      </label>
-                    </div>
+                    <label className="scope-field">
+                      Asset Type (optional)
+                      <select
+                        value={asset.asset_type}
+                        onChange={(e) => updateAsset(scopeIdx, assetIdx, { asset_type: e.target.value })}
+                      >
+                        {ASSET_TYPES.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                      </select>
+                    </label>
                   </div>
                 ))}
+
+                <button
+                  type="button"
+                  className="add-infra-btn"
+                  onClick={() => addAsset(scopeIdx)}
+                >
+                  + Add Individual Asset
+                </button>
               </>
             )}
           </div>
@@ -308,7 +276,7 @@ export default function NewScanPage({ scopeForm, setScopeForm, scopes, setScopes
         </button>
 
         <div className="inline">
-          <button type="submit" className="primary">Save Scope &amp; Start Scan</button>
+          <button type="submit" className="primary">Save Scope</button>
         </div>
       </form>
     </section>

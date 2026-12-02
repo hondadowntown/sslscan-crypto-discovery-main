@@ -8,6 +8,7 @@ import {
 } from './utils/uiHelpers.js';
 import OverviewPage from './pages/OverviewPage.jsx';
 import NewScanPage from './pages/NewScanPage.jsx';
+import StartScansPage from './pages/StartScansPage.jsx';
 import ScanHistoryPage from './pages/ScanHistoryPage.jsx';
 import AssetsPage from './pages/AssetsPage.jsx';
 import AnalyticsPage from './pages/AnalyticsPage.jsx';
@@ -18,6 +19,7 @@ import QuantumReadinessPage from './pages/QuantumReadinessPage.jsx';
 
 const NAV_DISCOVERY = [
   { id: 'new', label: 'New Scan' },
+  { id: 'start', label: 'Start Scans' },
   { id: 'history', label: 'Scan History' },
   { id: 'assets', label: 'Cryptographic Inventory' },
   { id: 'analytics', label: 'Scan Analytics' },
@@ -132,12 +134,14 @@ export default function App() {
 
   const [scopeForm, setScopeForm] = useState(INITIAL_SCOPE_FORM);
   const [scopes, setScopes] = useState(() => defaultScopesForModel(INITIAL_SCOPE_FORM.deployment_model));
+  const [savedScopes, setSavedScopes] = useState([]);
+  const [startingScopes, setStartingScopes] = useState(false);
 
   async function loadAll() {
     try {
       const qAsset = assetFilter ? `asset_id=${encodeURIComponent(assetFilter)}` : '';
       const ovQuery = [qAsset, `mode=${sevMode}`].filter(Boolean).join('&');
-      const [ov, sc, as, rk, wk, an, au] = await Promise.all([
+      const [ov, sc, as, rk, wk, an, au, sp] = await Promise.all([
         apiFetch(`/api/risk/overview?${ovQuery}`).catch(() => null),
         apiFetch('/api/scans').catch(() => []),
         apiFetch('/api/assets').catch(() => []),
@@ -145,6 +149,7 @@ export default function App() {
         apiFetch('/api/workers').catch(() => []),
         apiFetch('/api/analytics/overview').catch(() => null),
         apiFetch('/api/audit').catch(() => []),
+        apiFetch('/api/scopes').catch(() => []),
       ]);
       setOverview(ov);
       setScans(sc);
@@ -153,6 +158,7 @@ export default function App() {
       setWorkers(wk);
       setAnalytics(an);
       setAudit(au);
+      setSavedScopes(sp);
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
     }
@@ -283,7 +289,7 @@ export default function App() {
 
         if (useSubnet) {
           const rawTargets = String(scope.subnet_cidr || '')
-            .split(',')
+            .split(/[\n,]+/)
             .map((t) => t.trim())
             .filter(Boolean);
           if (rawTargets.length === 0) {
@@ -311,18 +317,57 @@ export default function App() {
         }
       }
 
-      const res = await apiFetch('/api/scans/bulk', {
+      const res = await apiFetch('/api/scopes', {
         method: 'POST',
-        body: JSON.stringify({ items, authorized: scopeForm.authorized }),
+        body: JSON.stringify({
+          application_name: scopeForm.application_name,
+          environment: scopeForm.environment,
+          deployment_model: scopeForm.deployment_model,
+          items,
+          authorized: scopeForm.authorized,
+        }),
       });
       setMessage({
-        type: res.error_count ? 'warn' : 'ok',
-        text: `Request Created for ${res.queued_count} endpoint(s) under "${scopeForm.application_name}"${res.error_count ? ` (${res.error_count} skipped)` : ''}.`,
+        type: 'ok',
+        text: `Scope saved for "${scopeForm.application_name}" (${res.target_count} target(s)). Select it in Start Scans to run.`,
       });
       setScopeForm({ ...INITIAL_SCOPE_FORM });
       setScopes(defaultScopesForModel(INITIAL_SCOPE_FORM.deployment_model));
       await loadAll();
+      navigate('start');
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    }
+  }
+
+  async function handleStartSavedScopes(scopeIds) {
+    setMessage(null);
+    setStartingScopes(true);
+    try {
+      const res = await apiFetch('/api/scopes/start', {
+        method: 'POST',
+        body: JSON.stringify({ scope_ids: scopeIds }),
+      });
+      setMessage({
+        type: res.error_count ? 'warn' : 'ok',
+        text: `Started ${res.queued_count} scan(s)${res.error_count ? ` (${res.error_count} skipped)` : ''}.`,
+      });
+      await loadAll();
       navigate('history');
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    } finally {
+      setStartingScopes(false);
+    }
+  }
+
+  async function handleDeleteScope(id) {
+    if (!window.confirm(`Delete saved scope ${id}?`)) return;
+    setMessage(null);
+    try {
+      await apiFetch(`/api/scopes/${id}`, { method: 'DELETE' });
+      setMessage({ type: 'ok', text: `Deleted saved scope ${id}.` });
+      await loadAll();
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
     }
@@ -525,11 +570,11 @@ export default function App() {
         <header>
           <div>
             <h1>{currentTab.label}</h1>
-            <p className="muted">
-              {tab === 'overview'
-                ? 'Scan activity, cryptographic exposure and priority actions.'
-                : 'Managed by Node.js + MySQL API and Remote Python Workers.'}
-            </p>
+            {tab === 'overview' && (
+              <p className="muted">
+                Scan activity, cryptographic exposure and priority actions.
+              </p>
+            )}
           </div>
           {tab === 'overview' && (
             <div className="inline">
@@ -590,6 +635,16 @@ export default function App() {
             scopes={scopes}
             setScopes={setScopes}
             handleStartScan={handleStartScan}
+          />
+        )}
+
+        {tab === 'start' && (
+          <StartScansPage
+            savedScopes={savedScopes}
+            startingScopes={startingScopes}
+            onStartScopes={handleStartSavedScopes}
+            onDeleteScope={handleDeleteScope}
+            navigate={navigate}
           />
         )}
 

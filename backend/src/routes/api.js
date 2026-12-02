@@ -369,15 +369,7 @@ router.delete('/scans/:id', requireAdminAuth, async (req, res) => {
   }
 });
 
-router.post('/scans/bulk', requireAdminAuth, async (req, res) => {
-  const { items, authorized = false } = req.body || {};
-  if (!authorized) {
-    return res.status(400).json({ error: 'Confirm authorization before importing and scanning assets.' });
-  }
-  if (!Array.isArray(items) || items.length === 0) {
-    return res.status(400).json({ error: 'Provide at least one asset row.' });
-  }
-
+function expandScopeItems(items) {
   const expandedItems = [];
   const errors = [];
   for (let i = 0; i < items.length; i++) {
@@ -399,6 +391,169 @@ router.post('/scans/bulk', requireAdminAuth, async (req, res) => {
     }
     expandedItems.push(item);
   }
+  return { expandedItems, errors };
+}
+
+router.get('/scopes', async (_req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT id, application_name, environment, deployment_model, items_json,
+              target_count, status, created_by, created_at, last_started_at
+       FROM scan_scopes
+       ORDER BY created_at DESC`
+    );
+    res.json(
+      rows.map((r) => ({
+        ...r,
+        items: typeof r.items_json === 'string' ? JSON.parse(r.items_json) : (r.items_json || []),
+      }))
+    );
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/scopes', requireAdminAuth, async (req, res) => {
+  const {
+    application_name: applicationName = '',
+    environment = 'Production',
+    deployment_model: deploymentModel = 'Hybrid',
+    items,
+    authorized = false,
+  } = req.body || {};
+  if (!authorized) {
+    return res.status(400).json({ error: 'Confirm authorization before saving a scan scope.' });
+  }
+  if (!String(applicationName).trim()) {
+    return res.status(400).json({ error: 'Application / System Name is required.' });
+  }
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'Provide at least one target or subnet.' });
+  }
+
+  const { expandedItems, errors } = expandScopeItems(items);
+  if (expandedItems.length === 0 && errors.length > 0) {
+    return res.status(400).json({ error: errors[0].error, errors });
+  }
+  if (expandedItems.length > 500) {
+    return res.status(400).json({ error: 'Maximum 500 targets per scope.' });
+  }
+
+  // Validate each target up front without queueing
+  for (const item of expandedItems) {
+    const scanMode = String(item.scan_mode || 'tls').trim().toLowerCase();
+    if (scanMode !== 'cbom-lens') {
+      parseTarget(item.host || item.hostname || item.ip_address, item.port ?? 443);
+    }
+  }
+
+  const id = crypto.randomBytes(6).toString('hex');
+  const nowSql = toMysqlDate();
+  try {
+    await pool.execute(
+      `INSERT INTO scan_scopes
+       (id, application_name, environment, deployment_model, items_json, target_count, status, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'Saved', ?, ?)`,
+      [
+        id,
+        String(applicationName).trim(),
+        String(environment).trim(),
+        String(deploymentModel).trim(),
+        JSON.stringify(expandedItems),
+        expandedItems.length,
+        req.actor || 'admin',
+        nowSql,
+      ]
+    );
+    await recordAudit(req.actor || 'admin', 'scope_saved', id, `Saved scope "${applicationName}" (${expandedItems.length} target(s))`);
+    res.status(201).json({ ok: true, id, target_count: expandedItems.length, status: 'Saved' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/scopes/start', requireAdminAuth, async (req, res) => {
+  const scopeIds = Array.isArray(req.body?.scope_ids) ? req.body.scope_ids.filter(Boolean) : [];
+  if (scopeIds.length === 0) {
+    return res.status(400).json({ error: 'Select at least one saved scope to start.' });
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    const placeholders = scopeIds.map(() => '?').join(',');
+    const [scopeRows] = await conn.execute(
+      `SELECT id, application_name, items_json FROM scan_scopes WHERE id IN (${placeholders})`,
+      scopeIds
+    );
+    if (!scopeRows.length) {
+      return res.status(404).json({ error: 'Selected scope(s) not found.' });
+    }
+
+    await conn.beginTransaction();
+    const queued = [];
+    const errors = [];
+    const nowSql = toMysqlDate();
+
+    for (const s of scopeRows) {
+      const scopeItems = typeof s.items_json === 'string' ? JSON.parse(s.items_json) : (s.items_json || []);
+      for (let i = 0; i < scopeItems.length; i++) {
+        try {
+          const created = await queueAssetScan(scopeItems[i], conn);
+          queued.push(created);
+        } catch (err) {
+          errors.push({ scope_id: s.id, row: i + 1, error: err.message });
+        }
+      }
+      await conn.execute(
+        `UPDATE scan_scopes SET status = 'Started', last_started_at = ? WHERE id = ?`,
+        [nowSql, s.id]
+      );
+      await recordAudit(req.actor || 'admin', 'scope_started', s.id, `Started ${scopeItems.length} scan(s) from scope "${s.application_name}"`, conn);
+    }
+
+    if (queued.length === 0 && errors.length > 0) {
+      await conn.rollback();
+      return res.status(400).json({ error: errors[0].error, errors });
+    }
+
+    await conn.commit();
+    res.status(202).json({
+      queued_count: queued.length,
+      error_count: errors.length,
+      scans: queued,
+      errors,
+    });
+  } catch (err) {
+    await conn.rollback();
+    res.status(500).json({ error: err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+router.delete('/scopes/:id', requireAdminAuth, async (req, res) => {
+  try {
+    const [result] = await pool.execute('DELETE FROM scan_scopes WHERE id = ?', [req.params.id]);
+    if (!result.affectedRows) {
+      return res.status(404).json({ error: 'Scope not found.' });
+    }
+    await recordAudit(req.actor || 'admin', 'scope_deleted', req.params.id, `Deleted saved scope ${req.params.id}`);
+    res.json({ ok: true, id: req.params.id });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/scans/bulk', requireAdminAuth, async (req, res) => {
+  const { items, authorized = false } = req.body || {};
+  if (!authorized) {
+    return res.status(400).json({ error: 'Confirm authorization before importing and scanning assets.' });
+  }
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'Provide at least one asset row.' });
+  }
+
+  const { expandedItems, errors } = expandScopeItems(items);
 
   if (expandedItems.length > 500) {
     return res.status(400).json({ error: 'Maximum 500 targets per request.' });
