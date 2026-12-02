@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { apiFetch, apiUrl, getAdminToken, setAdminToken } from './api.js';
+import { apiDownload, apiFetch, getAdminToken, setAdminToken } from './api.js';
 import QuantumReadinessView from './QuantumReadinessView.jsx';
 
 const ASSET_TYPES = ['Auto-detect', 'Server', 'Network', 'Database', 'Storage', 'Endpoint', 'CCTV', 'Firewall', 'Switch', 'Load Balancer', 'Other'];
@@ -54,8 +54,8 @@ const NAV_RISK = [
 ];
 
 const ALL_TABS = [{ id: 'overview', label: 'Overview', group: 'Dashboard' },
-  ...NAV_DISCOVERY.map((t) => ({ ...t, group: 'Discovery' })),
-  ...NAV_RISK.map((t) => ({ ...t, group: 'Risk Management' })),
+...NAV_DISCOVERY.map((t) => ({ ...t, group: 'Discovery' })),
+...NAV_RISK.map((t) => ({ ...t, group: 'Risk Management' })),
 ];
 
 function bandForCell(impact, likelihood) {
@@ -197,6 +197,16 @@ export default function App() {
   }
 
   useEffect(() => {
+    const onUnauth = () => {
+      setAdminToken('');
+      setAdminTokenInput('');
+      setIsAuthenticated(false);
+    };
+    window.addEventListener('zeno:unauthorized', onUnauth);
+    return () => window.removeEventListener('zeno:unauthorized', onUnauth);
+  }, []);
+
+  useEffect(() => {
     if (!isAuthenticated) return;
     loadAll();
     const timer = setInterval(loadAll, 5000);
@@ -215,13 +225,17 @@ export default function App() {
       setAdminTokenInput(res.token);
       setIsAuthenticated(true);
       setLoginForm({ username: res.actor || 'admin', password: '' });
-      setMessage({ type: 'ok', text: `Signed in as ${res.actor || 'admin'}.` });
     } catch (err) {
       setLoginError(err.message);
     }
   }
 
-  function handleLogout() {
+  async function handleLogout() {
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Ignore logout network errors; still clear local session
+    }
     setAdminToken('');
     setAdminTokenInput('');
     setIsAuthenticated(false);
@@ -542,7 +556,13 @@ export default function App() {
           {tab === 'overview' && (
             <div className="inline">
               <button className="primary" onClick={() => setTab('new')}>New scan</button>
-              <a className="button" href={apiUrl('/api/reports/export')}>Export report</a>
+              <button
+                type="button"
+                className="button"
+                onClick={() => apiDownload('/api/reports/export', 'sslscan-risk-report.json').catch((err) => setMessage({ type: 'error', text: err.message }))}
+              >
+                Export report
+              </button>
             </div>
           )}
         </header>
@@ -1240,12 +1260,20 @@ export default function App() {
         {tab === 'assets' && (
           <section className="card">
             <div className="action-row" style={{ marginBottom: 12 }}>
-              <a className="secondary" href={apiUrl('/api/cbom?version=1.7&download=1')}>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => apiDownload('/api/cbom?version=1.7&download=1', 'zeno-cbom-1.7.json').catch((err) => setMessage({ type: 'error', text: err.message }))}
+              >
                 Export CycloneDX CBOM 1.7
-              </a>
-              <a className="secondary" href={apiUrl('/api/cbom?version=1.6&download=1')}>
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => apiDownload('/api/cbom?version=1.6&download=1', 'zeno-cbom-1.6.json').catch((err) => setMessage({ type: 'error', text: err.message }))}
+              >
                 Export CycloneDX CBOM 1.6
-              </a>
+              </button>
             </div>
             <div className="table">
               <table>
@@ -1491,20 +1519,22 @@ export default function App() {
                 >
                   Protocols &amp; Ciphers
                 </button>
-                <a
+                <button
+                  type="button"
                   className="secondary"
                   style={{ marginLeft: 'auto', padding: '6px 10px', fontSize: 12 }}
-                  href={apiUrl(`/api/scans/${selectedScan.id}/cbom?version=1.7&download=1`)}
+                  onClick={() => apiDownload(`/api/scans/${selectedScan.id}/cbom?version=1.7&download=1`, `cbom-${selectedScan.id}-1.7.json`).catch((err) => setMessage({ type: 'error', text: err.message }))}
                 >
                   CBOM 1.7 JSON
-                </a>
-                <a
+                </button>
+                <button
+                  type="button"
                   className="secondary"
                   style={{ padding: '6px 10px', fontSize: 12 }}
-                  href={apiUrl(`/api/scans/${selectedScan.id}/cbom?version=1.6&download=1`)}
+                  onClick={() => apiDownload(`/api/scans/${selectedScan.id}/cbom?version=1.6&download=1`, `cbom-${selectedScan.id}-1.6.json`).catch((err) => setMessage({ type: 'error', text: err.message }))}
                 >
                   CBOM 1.6 JSON
-                </a>
+                </button>
               </div>
 
               {drawerTab === 'quantum' && (

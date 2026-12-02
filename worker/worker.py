@@ -660,8 +660,8 @@ def main() -> int:
     )
     parser.add_argument(
         "--token",
-        default=os.environ.get("WORKER_TOKEN", "change-me-worker-secret-token"),
-        help="Worker Bearer token",
+        default=os.environ.get("WORKER_TOKEN", ""),
+        help="Worker Bearer token (loaded from WORKER_TOKEN in .env)",
     )
     parser.add_argument(
         "--worker-id",
@@ -677,6 +677,9 @@ def main() -> int:
     parser.add_argument("--once", action="store_true", help="Poll once and exit")
     parser.add_argument("--scan", help="Run a one-off scan (host:port) and push directly to Node.js API")
     args = parser.parse_args()
+    if not args.token:
+        print("ERROR: WORKER_TOKEN is missing. Set WORKER_TOKEN in worker/.env or pass --token.", file=sys.stderr)
+        return 1
 
     if args.scan:
         if ":" in args.scan:

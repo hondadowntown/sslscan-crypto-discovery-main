@@ -29,8 +29,38 @@ export async function apiFetch(path, options = {}) {
 
   const res = await fetch(apiUrl(path), { ...options, headers });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !path.includes('/auth/login')) {
+    setAdminToken('');
+    window.dispatchEvent(new Event('zeno:unauthorized'));
+  }
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
   }
   return data;
+}
+
+export async function apiDownload(path, filename) {
+  const headers = {};
+  const token = getAdminToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const res = await fetch(apiUrl(path), { headers });
+  if (res.status === 401) {
+    setAdminToken('');
+    window.dispatchEvent(new Event('zeno:unauthorized'));
+    throw new Error('Authentication required.');
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `Download failed (${res.status})`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }

@@ -1,4 +1,24 @@
+import crypto from 'node:crypto';
 import mysql from 'mysql2/promise';
+
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export function verifyPassword(password, stored) {
+  if (!stored || !stored.includes(':')) return false;
+  const [salt, hex] = stored.split(':');
+  const expected = Buffer.from(hex, 'hex');
+  const actual = crypto.scryptSync(String(password), salt, 64);
+  if (expected.length !== actual.length) return false;
+  return crypto.timingSafeEqual(expected, actual);
+}
+
+export function hashToken(token) {
+  return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
 
 const pool = mysql.createPool({
   host: process.env.DB_HOST || '127.0.0.1',
@@ -113,10 +133,39 @@ export async function ensureSchema() {
       details TEXT NOT NULL,
       INDEX idx_audit_created (created_at DESC)
     ) ENGINE=InnoDB`,
+    `CREATE TABLE IF NOT EXISTS users (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      username VARCHAR(128) NOT NULL UNIQUE,
+      password_hash VARCHAR(255) NOT NULL,
+      role VARCHAR(64) NOT NULL DEFAULT 'admin',
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at DATETIME(3) NOT NULL,
+      last_login_at DATETIME(3) NULL
+    ) ENGINE=InnoDB`,
+    `CREATE TABLE IF NOT EXISTS user_sessions (
+      token_hash CHAR(64) PRIMARY KEY,
+      user_id BIGINT NOT NULL,
+      username VARCHAR(128) NOT NULL,
+      role VARCHAR(64) NOT NULL DEFAULT 'admin',
+      created_at DATETIME(3) NOT NULL,
+      expires_at DATETIME(3) NOT NULL,
+      revoked_at DATETIME(3) NULL,
+      INDEX idx_sessions_user (user_id, expires_at)
+    ) ENGINE=InnoDB`,
   ];
 
   for (const sql of statements) {
     await pool.query(sql);
+  }
+
+  const adminUser = (process.env.ADMIN_USERNAME || 'admin').trim();
+  const adminPass = process.env.ADMIN_PASSWORD || 'admin123';
+  const [existingAdmin] = await pool.execute('SELECT id FROM users WHERE username = ?', [adminUser]);
+  if (!existingAdmin.length) {
+    await pool.execute(
+      'INSERT INTO users (username, password_hash, role, is_active, created_at) VALUES (?, ?, ?, TRUE, ?)',
+      [adminUser, hashPassword(adminPass), 'admin', toMysqlDate()]
+    );
   }
 }
 

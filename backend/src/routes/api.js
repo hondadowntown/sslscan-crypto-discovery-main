@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import express from 'express';
-import pool, { recordAudit, toMysqlDate } from '../db.js';
+import pool, { hashPassword, hashToken, recordAudit, toMysqlDate, verifyPassword } from '../db.js';
 import { requireAdminAuth } from '../auth.js';
 import { buildCycloneDxCbom } from '../cbom.js';
 
@@ -238,20 +238,84 @@ async function queueAssetScan(body, conn = pool) {
   return { id, host, port, asset_id: metadata.asset_id || assetKey, status: 'Request Created' };
 }
 
-router.post('/auth/login', (req, res) => {
-  const { username = '', password = '' } = req.body || {};
-  const expectedUser = process.env.ADMIN_USERNAME || 'admin';
-  const expectedPass = process.env.ADMIN_PASSWORD || 'admin123';
-  const adminToken = process.env.ADMIN_TOKEN || 'change-me-admin-secret-token';
+router.post('/auth/login', async (req, res) => {
+  try {
+    const cleanUser = String(req.body?.username || '').trim();
+    const password = String(req.body?.password || '');
+    if (!cleanUser || !password) {
+      return res.status(400).json({ error: 'Username and password are required.' });
+    }
 
-  if (String(username).trim() !== expectedUser || String(password) !== expectedPass) {
-    return res.status(401).json({ error: 'Invalid username or password.' });
+    const [rows] = await pool.execute(
+      'SELECT id, username, password_hash, role, is_active FROM users WHERE username = ? LIMIT 1',
+      [cleanUser]
+    );
+    const user = rows[0];
+    if (!user || !user.is_active || !verifyPassword(password, user.password_hash)) {
+      return res.status(401).json({ error: 'Invalid username or password.' });
+    }
+
+    const token = `zeno_${crypto.randomBytes(32).toString('hex')}`;
+    const tokenHash = hashToken(token);
+    const nowSql = toMysqlDate();
+    const expiresSql = toMysqlDate(new Date(Date.now() + 24 * 60 * 60 * 1000));
+
+    await pool.execute(
+      `INSERT INTO user_sessions (token_hash, user_id, username, role, created_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [tokenHash, user.id, user.username, user.role, nowSql, expiresSql]
+    );
+    await pool.execute('UPDATE users SET last_login_at = ? WHERE id = ?', [nowSql, user.id]);
+    await recordAudit(user.username, 'user_login', user.username, `Session issued for ${user.username}`);
+
+    res.json({ ok: true, actor: user.username, role: user.role, token });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
-  res.json({ ok: true, actor: expectedUser, token: adminToken });
 });
 
-router.post('/auth/verify', requireAdminAuth, (req, res) => {
-  res.json({ ok: true, actor: req.actor });
+router.use(requireAdminAuth);
+
+router.post('/auth/verify', (req, res) => {
+  res.json({ ok: true, actor: req.actor, role: req.user?.role || 'admin' });
+});
+
+router.post('/auth/logout', async (req, res) => {
+  try {
+    if (req.tokenHash) {
+      await pool.execute('UPDATE user_sessions SET revoked_at = ? WHERE token_hash = ?', [toMysqlDate(), req.tokenHash]);
+    }
+    await recordAudit(req.actor || 'user', 'user_logout', req.actor || 'user', 'Session revoked');
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/auth/register', async (req, res) => {
+  try {
+    if (req.user?.role !== 'admin') {
+      return res.status(403).json({ error: 'Only admins can create new users.' });
+    }
+    const username = String(req.body?.username || '').trim();
+    const password = String(req.body?.password || '');
+    const role = String(req.body?.role || 'analyst').trim();
+    if (!username || password.length < 6) {
+      return res.status(400).json({ error: 'Username and password (min 6 chars) are required.' });
+    }
+    const [existing] = await pool.execute('SELECT id FROM users WHERE username = ?', [username]);
+    if (existing.length) {
+      return res.status(409).json({ error: 'Username already exists.' });
+    }
+    await pool.execute(
+      'INSERT INTO users (username, password_hash, role, is_active, created_at) VALUES (?, ?, ?, TRUE, ?)',
+      [username, hashPassword(password), role, toMysqlDate()]
+    );
+    await recordAudit(req.actor, 'user_created', username, `Created user ${username} (${role})`);
+    res.status(201).json({ ok: true, username, role });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 router.post('/scans', requireAdminAuth, async (req, res) => {
