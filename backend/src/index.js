@@ -12,12 +12,21 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const port = Number(process.env.PORT || 8000);
 
-app.use(cors());
+app.use(
+  cors({
+    origin: [
+      'https://zeno.vestoncore.com',
+      'https://vestoncore.com',
+      'http://localhost:5173',
+      'http://127.0.0.1:5173',
+    ],
+  })
+);
 app.use(express.json({ limit: '15mb' }));
 
-// Support both root (/api/...) and cPanel subpath (/ssl/api/...) or stripped Passenger base path (/...)
-app.use(['/api/worker', '/ssl/api/worker', '/worker'], workerRoutes);
-app.use(['/api', '/ssl/api'], apiRoutes);
+// Support both root (/api/...), cPanel subpath (/zeno/api/...), and stripped Passenger base path (/...)
+app.use(['/api/worker', '/zeno/api/worker', '/ssl/api/worker', '/worker'], workerRoutes);
+app.use(['/api', '/zeno/api', '/ssl/api'], apiRoutes);
 
 const frontendDist = path.resolve(__dirname, '../../frontend/dist');
 if (fs.existsSync(frontendDist)) {
@@ -26,20 +35,21 @@ if (fs.existsSync(frontendDist)) {
 
 app.use('/', apiRoutes);
 
-app.get(['/', '/ssl', '/ssl/api'], (_req, res) => {
+app.get(['/', '/zeno', '/zeno/api', '/ssl', '/ssl/api'], (_req, res) => {
   if (fs.existsSync(frontendDist)) {
     return res.sendFile(path.join(frontendDist, 'index.html'));
   }
   res.status(200).json({
     status: 'ok',
     service: 'SSLScan Node.js API',
-    api_base: 'https://sslbackend.hati.pk/api',
+    api_base: 'https://vestoncore.com/zeno/api',
+    frontend_url: 'https://zeno.vestoncore.com/',
   });
 });
 
 if (fs.existsSync(frontendDist)) {
   app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api/') || req.path.startsWith('/ssl/api/')) return next();
+    if (req.path.startsWith('/api/') || req.path.startsWith('/zeno/api/') || req.path.startsWith('/ssl/api/')) return next();
     res.sendFile(path.join(frontendDist, 'index.html'));
   });
 }
