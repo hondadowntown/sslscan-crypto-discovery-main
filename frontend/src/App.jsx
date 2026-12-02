@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { apiDownload, apiFetch, getAdminToken, setAdminToken } from './api.js';
 import QuantumReadinessView from './QuantumReadinessView.jsx';
 import {
-  EMPTY_INFRA_ASSET,
+  defaultScopesForModel,
   INITIAL_SCOPE_FORM,
   sevBadge,
 } from './utils/uiHelpers.js';
@@ -131,7 +131,7 @@ export default function App() {
   const [audit, setAudit] = useState([]);
 
   const [scopeForm, setScopeForm] = useState(INITIAL_SCOPE_FORM);
-  const [infraAssets, setInfraAssets] = useState([{ ...EMPTY_INFRA_ASSET }]);
+  const [scopes, setScopes] = useState(() => defaultScopesForModel(INITIAL_SCOPE_FORM.deployment_model));
 
   async function loadAll() {
     try {
@@ -214,96 +214,100 @@ export default function App() {
     setMessage(null);
     try {
       const items = [];
-      const useIndividual = scopeForm.discovery_method === 'individual' || scopeForm.discovery_method === 'both';
-      const useSubnet = scopeForm.discovery_method === 'subnet' || scopeForm.discovery_method === 'both';
-      const useCbomLens = scopeForm.discovery_method === 'cbom-lens';
 
-      if (useCbomLens) {
-        const fsPaths = String(scopeForm.fs_paths || '').split(',').map((s) => s.trim()).filter(Boolean);
-        const images = String(scopeForm.container_images || '').split(',').map((s) => s.trim()).filter(Boolean);
-        if (fsPaths.length === 0 && images.length === 0) {
-          throw new Error('Enter at least one Filesystem Path or Container Image for CBOM-Lens scan.');
-        }
-        const label = fsPaths[0] || images[0];
-        items.push({
-          scan_mode: 'cbom-lens',
-          cbom_version: scopeForm.cbom_version || '1.7',
-          fs_paths: fsPaths,
-          container_images: images,
-          application_name: scopeForm.application_name,
-          environment: scopeForm.environment,
-          hosting_type: scopeForm.hosting_platform,
-          deployment_type: scopeForm.deployment_model,
-          location: scopeForm.location,
-          asset_name: `${scopeForm.application_name} (${label})`,
-          ip_address: label,
-          hostname: label,
-          asset_type: images.length ? 'Container' : 'Filesystem',
-          service_ports: '0',
-          port: 0,
-        });
-      }
+      for (let sIdx = 0; sIdx < scopes.length; sIdx++) {
+        const scope = scopes[sIdx];
+        const useIndividual = scope.discovery_method === 'individual' || scope.discovery_method === 'both';
+        const useSubnet = scope.discovery_method === 'subnet' || scope.discovery_method === 'both';
+        const useCbomLens = scope.discovery_method === 'cbom-lens';
 
-      if (useIndividual) {
-        for (const asset of infraAssets) {
-          const target = (asset.ip_address || asset.asset_name || '').trim();
-          if (!target) {
-            throw new Error('Each individual asset requires an IP Address / FQDN.');
+        if (useCbomLens) {
+          const fsPaths = String(scope.fs_paths || '').split(',').map((s) => s.trim()).filter(Boolean);
+          const images = String(scope.container_images || '').split(',').map((s) => s.trim()).filter(Boolean);
+          if (fsPaths.length === 0 && images.length === 0) {
+            throw new Error(`Scope ${sIdx + 1}: Enter at least one Filesystem Path or Container Image for CBOM-Lens scan.`);
           }
-          const ports = String(asset.service_ports || '443')
-            .split(',')
-            .map((p) => Number(p.trim()))
-            .filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535);
-          const portList = ports.length ? ports : [443];
+          const label = fsPaths[0] || images[0];
+          items.push({
+            scan_mode: 'cbom-lens',
+            cbom_version: scope.cbom_version || '1.7',
+            fs_paths: fsPaths,
+            container_images: images,
+            application_name: scopeForm.application_name,
+            environment: scopeForm.environment,
+            hosting_type: scope.hosting_platform,
+            deployment_type: scopeForm.deployment_model,
+            location: scope.location,
+            asset_name: `${scopeForm.application_name} (${label})`,
+            ip_address: label,
+            hostname: label,
+            asset_type: images.length ? 'Container' : 'Filesystem',
+            service_ports: '0',
+            port: 0,
+          });
+        }
 
-          for (const port of portList) {
+        if (useIndividual) {
+          for (const asset of scope.assets) {
+            const target = (asset.ip_address || asset.asset_name || '').trim();
+            if (!target) {
+              throw new Error(`Scope ${sIdx + 1}: Each individual asset requires an IP Address / FQDN.`);
+            }
+            const ports = String(asset.service_ports || '443')
+              .split(',')
+              .map((p) => Number(p.trim()))
+              .filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535);
+            const portList = ports.length ? ports : [443];
+
+            for (const port of portList) {
+              items.push({
+                application_name: scopeForm.application_name,
+                environment: scopeForm.environment,
+                hosting_type: scope.hosting_platform,
+                deployment_type: scopeForm.deployment_model,
+                location: scope.location,
+                asset_name: asset.asset_name || scopeForm.application_name,
+                ip_address: target,
+                hostname: target,
+                asset_type: asset.asset_type,
+                service_ports: String(port),
+                port,
+                timeout: scopeForm.timeout,
+                certificate: scopeForm.certificate,
+                groups: scopeForm.groups,
+                signatures: scopeForm.signatures,
+              });
+            }
+          }
+        }
+
+        if (useSubnet) {
+          const rawTargets = String(scope.subnet_cidr || '')
+            .split(',')
+            .map((t) => t.trim())
+            .filter(Boolean);
+          if (rawTargets.length === 0) {
+            throw new Error(`Scope ${sIdx + 1}: Enter at least one Subnet / IP / Host target for subnet discovery.`);
+          }
+          for (const t of rawTargets) {
             items.push({
               application_name: scopeForm.application_name,
               environment: scopeForm.environment,
-              hosting_type: scopeForm.hosting_platform,
+              hosting_type: scope.hosting_platform,
               deployment_type: scopeForm.deployment_model,
-              location: scopeForm.location,
-              asset_name: asset.asset_name || scopeForm.application_name,
-              ip_address: target,
-              hostname: target,
-              asset_type: asset.asset_type,
-              service_ports: String(port),
-              port,
+              location: scope.location,
+              asset_name: `${scopeForm.application_name} (${t})`,
+              ip_address: t,
+              hostname: t,
+              asset_type: 'Auto-detect',
+              service_ports: '443',
+              port: 443,
               timeout: scopeForm.timeout,
               certificate: scopeForm.certificate,
               groups: scopeForm.groups,
               signatures: scopeForm.signatures,
             });
           }
-        }
-      }
-
-      if (useSubnet) {
-        const rawTargets = String(scopeForm.subnet_cidr || '')
-          .split(',')
-          .map((t) => t.trim())
-          .filter(Boolean);
-        if (rawTargets.length === 0) {
-          throw new Error('Enter at least one Subnet / IP / Host target for subnet discovery.');
-        }
-        for (const t of rawTargets) {
-          items.push({
-            application_name: scopeForm.application_name,
-            environment: scopeForm.environment,
-            hosting_type: scopeForm.hosting_platform,
-            deployment_type: scopeForm.deployment_model,
-            location: scopeForm.location,
-            asset_name: `${scopeForm.application_name} (${t})`,
-            ip_address: t,
-            hostname: t,
-            asset_type: 'Auto-detect',
-            service_ports: '443',
-            port: 443,
-            timeout: scopeForm.timeout,
-            certificate: scopeForm.certificate,
-            groups: scopeForm.groups,
-            signatures: scopeForm.signatures,
-          });
         }
       }
 
@@ -316,7 +320,7 @@ export default function App() {
         text: `Request Created for ${res.queued_count} endpoint(s) under "${scopeForm.application_name}"${res.error_count ? ` (${res.error_count} skipped)` : ''}.`,
       });
       setScopeForm({ ...INITIAL_SCOPE_FORM });
-      setInfraAssets([{ ...EMPTY_INFRA_ASSET }]);
+      setScopes(defaultScopesForModel(INITIAL_SCOPE_FORM.deployment_model));
       await loadAll();
       navigate('history');
     } catch (err) {
@@ -357,25 +361,32 @@ export default function App() {
   function loadScanIntoForm(scan) {
     const meta = scan.asset_metadata || scan.request?.asset_metadata || {};
     const opts = scan.request_options || scan.request || {};
+    const depModel = meta.deployment_type || 'Hybrid';
     setScopeForm({
       ...INITIAL_SCOPE_FORM,
       application_name: meta.application_name || meta.asset_name || '',
       environment: meta.environment || 'Production',
-      deployment_model: meta.deployment_type || 'Hybrid',
-      hosting_platform: meta.hosting_type || 'On-premises',
-      location: meta.location || '',
-      discovery_method: 'individual',
+      deployment_model: depModel,
       timeout: Number(opts.timeout || 10),
       certificate: opts.certificate !== undefined ? Boolean(opts.certificate) : true,
       groups: opts.groups !== undefined ? Boolean(opts.groups) : true,
       signatures: opts.signatures !== undefined ? Boolean(opts.signatures) : true,
       authorized: true,
     });
-    setInfraAssets([{
-      ip_address: meta.ip_address || meta.hostname || scan.host || '',
-      asset_name: meta.asset_name || '',
-      asset_type: meta.asset_type || 'Auto-detect',
-      service_ports: String(scan.port || opts.port || 443),
+    setScopes([{
+      hosting_platform: meta.hosting_type || 'On-premises',
+      location: meta.location || '',
+      discovery_method: 'individual',
+      subnet_cidr: '',
+      fs_paths: '',
+      container_images: '',
+      cbom_version: '1.7',
+      assets: [{
+        ip_address: meta.ip_address || meta.hostname || scan.host || '',
+        asset_name: meta.asset_name || '',
+        asset_type: meta.asset_type || 'Auto-detect',
+        service_ports: String(scan.port || opts.port || 443),
+      }],
     }]);
     setSelectedScan(null);
     navigate('new');
@@ -576,8 +587,8 @@ export default function App() {
           <NewScanPage
             scopeForm={scopeForm}
             setScopeForm={setScopeForm}
-            infraAssets={infraAssets}
-            setInfraAssets={setInfraAssets}
+            scopes={scopes}
+            setScopes={setScopes}
             handleStartScan={handleStartScan}
           />
         )}

@@ -64,6 +64,7 @@ def api_request(
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/json",
+        "User-Agent": "Zeno-Scanner-Worker/2.0",
     }
     if data is not None:
         headers["Content-Type"] = "application/json"

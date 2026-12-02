@@ -50,7 +50,7 @@ router.get('/jobs', async (req, res) => {
        WHERE status IN ('Request Created', 'Queued')
        ORDER BY created_at ASC
        LIMIT 1
-       FOR UPDATE SKIP LOCKED`
+       FOR UPDATE`
     );
 
     if (!rows.length) {

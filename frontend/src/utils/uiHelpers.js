@@ -1,6 +1,16 @@
 export const ASSET_TYPES = ['Auto-detect', 'Server', 'Network', 'Database', 'Storage', 'Endpoint', 'CCTV', 'Firewall', 'Switch', 'Load Balancer', 'Other'];
 export const DEPLOYMENT_MODELS = ['On-premises', 'Cloud', 'Hybrid'];
-export const HOSTING_PLATFORMS = ['On-premises', 'AWS', 'Azure', 'GCP', 'Private Cloud', 'SaaS', 'Hybrid'];
+export const CLOUD_HOSTING_PLATFORMS = [
+  'Oracle Cloud (OCI)',
+  'Google Cloud (GCP)',
+  'Alibaba Cloud',
+  'Microsoft Azure',
+  'Amazon Web Services (AWS)',
+  'Local KSA Cloud',
+  'Private Cloud',
+  'Other Cloud Provider',
+];
+export const HOSTING_PLATFORMS = ['On-premises', ...CLOUD_HOSTING_PLATFORMS];
 export const DISCOVERY_METHODS = [
   { id: 'individual', label: 'Add Individual Assets', hint: 'Manually specify known infrastructure targets.' },
   { id: 'subnet', label: 'Automatic Subnet Discovery', hint: 'Discover live assets within authorized network ranges.' },
@@ -16,17 +26,35 @@ export const EMPTY_INFRA_ASSET = {
   service_ports: '443',
 };
 
+export function createEmptyScope(hostingPlatform = 'On-premises') {
+  return {
+    hosting_platform: hostingPlatform,
+    location: '',
+    discovery_method: 'individual',
+    subnet_cidr: '',
+    fs_paths: '',
+    container_images: '',
+    cbom_version: '1.7',
+    assets: [{ ...EMPTY_INFRA_ASSET }],
+  };
+}
+
+export function defaultScopesForModel(model) {
+  if (model === 'On-premises') return [createEmptyScope('On-premises')];
+  if (model === 'Cloud') return [createEmptyScope(CLOUD_HOSTING_PLATFORMS[0])];
+  return [createEmptyScope('On-premises'), createEmptyScope(CLOUD_HOSTING_PLATFORMS[0])];
+}
+
+export function hostingOptionsForModel(model) {
+  if (model === 'On-premises') return ['On-premises'];
+  if (model === 'Cloud') return CLOUD_HOSTING_PLATFORMS;
+  return HOSTING_PLATFORMS;
+}
+
 export const INITIAL_SCOPE_FORM = {
   application_name: '',
   environment: 'Production',
   deployment_model: 'Hybrid',
-  hosting_platform: 'On-premises',
-  location: '',
-  discovery_method: 'individual',
-  subnet_cidr: '',
-  fs_paths: '',
-  container_images: '',
-  cbom_version: '1.7',
   timeout: 10,
   certificate: true,
   groups: true,
