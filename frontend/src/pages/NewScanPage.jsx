@@ -2,10 +2,7 @@ import React from 'react';
 import {
   ASSET_TYPES,
   CLOUD_HOSTING_PLATFORMS,
-  CONFIDENTIALITY_PERIOD_OPTIONS,
   createEmptyScope,
-  CRITICALITY_OPTIONS,
-  DATA_CLASSIFICATION_OPTIONS,
   defaultScopesForModel,
   DEPLOYMENT_MODELS,
   DISCOVERY_METHODS,
@@ -277,41 +274,6 @@ export default function NewScanPage({ scopeForm, setScopeForm, scopes, setScopes
         >
           + Add Infrastructure Scope
         </button>
-
-        <div className="scope-section-head" style={{ marginTop: 8 }}>
-          <span>03 — Quantum risk context (optional)</span>
-        </div>
-
-        <div className="scope-grid-2">
-          <label className="scope-field">
-            Application Criticality
-            <select
-              value={scopeForm.application_criticality}
-              onChange={(e) => setScopeForm({ ...scopeForm, application_criticality: e.target.value })}
-            >
-              {CRITICALITY_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-            </select>
-          </label>
-          <label className="scope-field">
-            Data Classification
-            <select
-              value={scopeForm.data_classification}
-              onChange={(e) => setScopeForm({ ...scopeForm, data_classification: e.target.value })}
-            >
-              {DATA_CLASSIFICATION_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-            </select>
-          </label>
-        </div>
-
-        <label className="scope-field">
-          Required Data Confidentiality Period
-          <select
-            value={scopeForm.confidentiality_period}
-            onChange={(e) => setScopeForm({ ...scopeForm, confidentiality_period: e.target.value })}
-          >
-            {CONFIDENTIALITY_PERIOD_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-          </select>
-        </label>
 
         <div className="inline">
           <button type="submit" className="primary">Save Scope &amp; Continue</button>

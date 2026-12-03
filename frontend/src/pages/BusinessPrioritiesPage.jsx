@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import ScopeSelect from '../components/ScopeSelect.jsx';
+import {
+  CONFIDENTIALITY_PERIOD_OPTIONS,
+  CRITICALITY_OPTIONS,
+  DATA_CLASSIFICATION_OPTIONS,
+} from '../utils/uiHelpers.js';
 
 export default function BusinessPrioritiesPage({
   savedScopes,
@@ -7,27 +13,22 @@ export default function BusinessPrioritiesPage({
   onSavePriorities,
   navigate,
 }) {
-  const [searchText, setSearchText] = useState('');
-  const [dropdownOpen, setDropdownOpen] = useState(false);
   const [authorized, setAuthorized] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [criticality, setCriticality] = useState('Unknown');
+  const [dataClassification, setDataClassification] = useState('Unknown');
+  const [confidentialityPeriod, setConfidentialityPeriod] = useState('Unknown');
 
   const selectedScope =
     savedScopes.find((s) => s.id === activeScopeId) ||
     savedScopes[0] ||
     null;
 
-  const filteredScopes = useMemo(() => {
-    const q = searchText.trim().toLowerCase();
-    if (!q) return savedScopes;
-    return savedScopes.filter((s) =>
-      [s.application_name, s.environment, s.deployment_model, s.id, s.status]
-        .filter(Boolean)
-        .some((v) => String(v).toLowerCase().includes(q))
-    );
-  }, [savedScopes, searchText]);
-
   useEffect(() => {
+    const first = selectedScope?.items?.[0] || {};
+    setCriticality(first.application_criticality || 'Unknown');
+    setDataClassification(first.data_classification || 'Unknown');
+    setConfidentialityPeriod(first.confidentiality_period || 'Unknown');
     setAuthorized(false);
   }, [selectedScope?.id]);
 
@@ -44,26 +45,18 @@ export default function BusinessPrioritiesPage({
   }
 
   const items = selectedScope.items || [];
-  const firstItem = items[0] || {};
   const uniqueScopes = new Set(items.map((it) => `${it.hosting_type || ''}|${it.location || ''}`)).size || 1;
   const subnetCount = items.filter((it) => String(it.ip_address || it.hostname || '').includes('/')).length;
   const individualCount = items.length - subnetCount;
-
-  const handleSelectScope = (scope) => {
-    setActiveScopeId(scope.id);
-    setSearchText('');
-    setDropdownOpen(false);
-    setAuthorized(false);
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);
     try {
       await onSavePriorities(selectedScope.id, {
-        application_criticality: firstItem.application_criticality || 'Unknown',
-        data_classification: firstItem.data_classification || 'Unknown',
-        confidentiality_period: firstItem.confidentiality_period || 'Unknown',
+        application_criticality: criticality,
+        data_classification: dataClassification,
+        confidentiality_period: confidentialityPeriod,
         authorized,
       });
     } finally {
@@ -79,80 +72,56 @@ export default function BusinessPrioritiesPage({
           <div>
             <h2 style={{ marginBottom: 2 }}>Business Priorities &amp; Risk Context</h2>
             <p className="muted" style={{ marginBottom: 0 }}>
-              Select a saved scope to review its summary and authorize scanning.
+              Select a saved scope to configure its quantum risk context, review the summary, and authorize scanning.
             </p>
           </div>
         </div>
         <span className="scope-pill">{selectedScope.status}</span>
       </div>
 
-      <div className="scope-field" style={{ position: 'relative' }}>
-        <span>Select Saved Scope (Searchable) *</span>
-        <input
-          type="text"
-          placeholder="Search scope by application name, environment, or ID..."
-          value={dropdownOpen ? searchText : `${selectedScope.application_name} (${selectedScope.environment} · ${selectedScope.deployment_model})`}
-          onFocus={() => {
-            setSearchText('');
-            setDropdownOpen(true);
-          }}
-          onChange={(e) => {
-            setSearchText(e.target.value);
-            setDropdownOpen(true);
-          }}
-          onBlur={() => setTimeout(() => setDropdownOpen(false), 180)}
-        />
-        {dropdownOpen && (
-          <div
-            style={{
-              position: 'absolute',
-              top: '100%',
-              left: 0,
-              right: 0,
-              zIndex: 30,
-              background: '#fff',
-              border: '1px solid #cbd5e1',
-              borderRadius: 8,
-              boxShadow: '0 8px 20px rgba(15, 23, 42, 0.12)',
-              maxHeight: 220,
-              overflowY: 'auto',
-              marginTop: 4,
-            }}
-          >
-            {filteredScopes.length === 0 ? (
-              <div className="muted" style={{ padding: '10px 12px', fontSize: 13 }}>
-                No matching scopes found.
-              </div>
-            ) : (
-              filteredScopes.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onMouseDown={() => handleSelectScope(s)}
-                  style={{
-                    display: 'block',
-                    width: '100%',
-                    textAlign: 'left',
-                    border: 'none',
-                    borderBottom: '1px solid #f1f5f9',
-                    borderRadius: 0,
-                    padding: '9px 12px',
-                    background: s.id === selectedScope.id ? '#eff6ff' : '#fff',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <strong>{s.application_name}</strong>
-                  <small style={{ display: 'block' }} className="muted">
-                    <code>{s.id}</code> · {s.environment} · {s.deployment_model} · {s.target_count} target(s) · {s.status}
-                  </small>
-                </button>
-              ))
-            )}
-          </div>
-        )}
-      </div>
+      <ScopeSelect
+        label="Select Saved Scope *"
+        scopes={savedScopes}
+        selectedScope={selectedScope}
+        onSelect={(s) => setActiveScopeId(s.id)}
+      />
 
       <form onSubmit={handleSubmit}>
+        <div className="scope-section-head" style={{ marginTop: 14 }}>
+          <span>03 — Quantum risk context (optional)</span>
+        </div>
+
+        <div className="scope-grid-2">
+          <label className="scope-field">
+            Application Criticality
+            <select
+              value={criticality}
+              onChange={(e) => setCriticality(e.target.value)}
+            >
+              {CRITICALITY_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+            </select>
+          </label>
+          <label className="scope-field">
+            Data Classification
+            <select
+              value={dataClassification}
+              onChange={(e) => setDataClassification(e.target.value)}
+            >
+              {DATA_CLASSIFICATION_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+            </select>
+          </label>
+        </div>
+
+        <label className="scope-field">
+          Required Data Confidentiality Period
+          <select
+            value={confidentialityPeriod}
+            onChange={(e) => setConfidentialityPeriod(e.target.value)}
+          >
+            {CONFIDENTIALITY_PERIOD_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+          </select>
+        </label>
+
         <div className="scope-section-head" style={{ marginTop: 14 }}>
           <span>04 — Assessment scope summary</span>
         </div>
