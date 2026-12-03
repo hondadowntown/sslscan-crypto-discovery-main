@@ -101,7 +101,7 @@ class AgentConfig(BaseModel):
     default_profile: ScanProfile = ScanProfile.FULL
     watch_dir: str = ""
     watch_interval_seconds: float = Field(default=5.0, ge=1.0, le=300.0)
-    allow_cidr_discovery: bool = True
+    allow_cidr_discovery: bool = False
     allow_cidrs: list[str] = Field(default_factory=list)
     allow_domain_suffixes: list[str] = Field(default_factory=list)
     tool_paths: dict[str, str] = Field(default_factory=dict)
@@ -297,7 +297,7 @@ def load_agent_config(path: Path | None) -> AgentConfig:
     return cfg
 
 
-def load_targets_yaml(path: Path, *, allow_cidr_discovery: bool = True) -> ScanRequest:
+def load_targets_yaml(path: Path, *, allow_cidr_discovery: bool = False) -> ScanRequest:
     """Parse and validate a spec-compliant targets.yaml file into a ScanRequest."""
     if not path.exists():
         raise FileNotFoundError(f"Targets file not found: {path}")

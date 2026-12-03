@@ -1,0 +1,612 @@
+[
+  {
+    "observation_id": "OBS-5c47b0b163147599",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "cipher",
+    "claim_type": "advertised",
+    "algorithm": "TLS_AES_256_GCM_SHA384",
+    "parameters": {
+      "tls_version": "TLSv1.3",
+      "bits": "256"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "cipher:TLS_AES_256_GCM_SHA384",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-a3c2d755af5c66aa",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "cipher",
+    "claim_type": "advertised",
+    "algorithm": "TLS_CHACHA20_POLY1305_SHA256",
+    "parameters": {
+      "tls_version": "TLSv1.3",
+      "bits": "256"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "cipher:TLS_CHACHA20_POLY1305_SHA256",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-1abd45f2d3a9b00f",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "cipher",
+    "claim_type": "advertised",
+    "algorithm": "TLS_AES_128_GCM_SHA256",
+    "parameters": {
+      "tls_version": "TLSv1.3",
+      "bits": "128"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "cipher:TLS_AES_128_GCM_SHA256",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-a24e83a4136fba56",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "cipher",
+    "claim_type": "advertised",
+    "algorithm": "ECDHE-RSA-AES256-GCM-SHA384",
+    "parameters": {
+      "tls_version": "TLSv1.2",
+      "bits": "256"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "cipher:ECDHE-RSA-AES256-GCM-SHA384",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-dfd7aa43118c1696",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "cipher",
+    "claim_type": "advertised",
+    "algorithm": "ECDHE-RSA-AES128-GCM-SHA256",
+    "parameters": {
+      "tls_version": "TLSv1.2",
+      "bits": "128"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "cipher:ECDHE-RSA-AES128-GCM-SHA256",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-9bdf9ada4023d9fa",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "cipher",
+    "claim_type": "advertised",
+    "algorithm": "ECDHE-RSA-CHACHA20-POLY1305",
+    "parameters": {
+      "tls_version": "TLSv1.2",
+      "bits": "256"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "cipher:ECDHE-RSA-CHACHA20-POLY1305",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-0a32ba1ecfd831c7",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "cipher",
+    "claim_type": "advertised",
+    "algorithm": "ECDHE-RSA-AES256-SHA384",
+    "parameters": {
+      "tls_version": "TLSv1.2",
+      "bits": "256"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "cipher:ECDHE-RSA-AES256-SHA384",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-a38ba3c462f84703",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "cipher",
+    "claim_type": "advertised",
+    "algorithm": "ECDHE-RSA-AES128-SHA256",
+    "parameters": {
+      "tls_version": "TLSv1.2",
+      "bits": "128"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "cipher:ECDHE-RSA-AES128-SHA256",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-7925f8a0c85a6dff",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "key_exchange",
+    "claim_type": "advertised",
+    "algorithm": "secp256r1 (NIST P-256)",
+    "parameters": {
+      "bits": "128"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "group:secp256r1 (NIST P-256)",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-1e116893cc8e285c",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "key_exchange",
+    "claim_type": "advertised",
+    "algorithm": "secp384r1 (NIST P-384)",
+    "parameters": {
+      "bits": "192"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "group:secp384r1 (NIST P-384)",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-b38e3b008eb39291",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "key_exchange",
+    "claim_type": "advertised",
+    "algorithm": "secp521r1 (NIST P-521)",
+    "parameters": {
+      "bits": "260"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "group:secp521r1 (NIST P-521)",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-8f6fabb4892195a9",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "key_exchange",
+    "claim_type": "advertised",
+    "algorithm": "x25519",
+    "parameters": {
+      "bits": "128"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "group:x25519",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-8ece41f9ecdfd99d",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "key_exchange",
+    "claim_type": "advertised",
+    "algorithm": "x448",
+    "parameters": {
+      "bits": "224"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "group:x448",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-341032a61e67e2d2",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "key_exchange",
+    "claim_type": "advertised",
+    "algorithm": "ffdhe2048",
+    "parameters": {
+      "bits": "112"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "group:ffdhe2048",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-9ce7a7b92e2e0682",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "key_exchange",
+    "claim_type": "advertised",
+    "algorithm": "ffdhe3072",
+    "parameters": {
+      "bits": "128"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "group:ffdhe3072",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-7925f8a0c85a6dff",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "key_exchange",
+    "claim_type": "advertised",
+    "algorithm": "secp256r1 (NIST P-256)",
+    "parameters": {
+      "bits": "128"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "group:secp256r1 (NIST P-256)",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-1e116893cc8e285c",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "key_exchange",
+    "claim_type": "advertised",
+    "algorithm": "secp384r1 (NIST P-384)",
+    "parameters": {
+      "bits": "192"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "group:secp384r1 (NIST P-384)",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-b38e3b008eb39291",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "key_exchange",
+    "claim_type": "advertised",
+    "algorithm": "secp521r1 (NIST P-521)",
+    "parameters": {
+      "bits": "260"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "group:secp521r1 (NIST P-521)",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-8f6fabb4892195a9",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "key_exchange",
+    "claim_type": "advertised",
+    "algorithm": "x25519",
+    "parameters": {
+      "bits": "128"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "group:x25519",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-8ece41f9ecdfd99d",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "key_exchange",
+    "claim_type": "advertised",
+    "algorithm": "x448",
+    "parameters": {
+      "bits": "224"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "group:x448",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-65b8eecf0144621f",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "certificate_public_key",
+    "claim_type": "present_in_certificate",
+    "algorithm": "RSA",
+    "parameters": {
+      "bits": 2048,
+      "subject": "/CN=fixture.internal"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "certificate.public_key",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-316faae4b010bc57",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "certificate_signature",
+    "claim_type": "present_in_certificate",
+    "algorithm": "Signature Algorithm: sha256WithRSAEncryption",
+    "parameters": {
+      "issuer": "/CN=fixture.internal"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "certificate.signature",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-65b8eecf0144621f",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "certificate_public_key",
+    "claim_type": "present_in_certificate",
+    "algorithm": "RSA",
+    "parameters": {
+      "bits": 2048,
+      "subject": "fixture.internal"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "certificate.public_key",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-d4d17d78072d0eb3",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "certificate_signature",
+    "claim_type": "present_in_certificate",
+    "algorithm": "sha256WithRSAEncryption",
+    "parameters": {
+      "issuer": "fixture.internal"
+    },
+    "evidence": {
+      "tool": "sslscan",
+      "version": "2.1.5",
+      "file": "raw/asset-001-sslscan.xml",
+      "locator": "certificate.signature",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  },
+  {
+    "observation_id": "OBS-b45b0c7d742101a5",
+    "source_asset_id": "SA-TLS-01",
+    "endpoint": {
+      "address": "127.0.0.1",
+      "port": 51939,
+      "protocol": "tls",
+      "sni": "fixture.internal"
+    },
+    "function": "cipher",
+    "claim_type": "negotiated",
+    "algorithm": "TLS_AES_256_GCM_SHA384",
+    "parameters": {
+      "protocol": "TLSv1.3"
+    },
+    "evidence": {
+      "tool": "openssl",
+      "version": "OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)",
+      "file": "raw/asset-001-openssl.txt",
+      "locator": "openssl.ciphersuite",
+      "source_timestamp": "2026-12-03T15:09:28.007053+00:00"
+    },
+    "limitations": "Network protocol-level observation only; does not establish backend or at-rest cryptography."
+  }
+]

@@ -1,0 +1,13 @@
+{
+  "total_input_assets": 2,
+  "live_assets": 1,
+  "not_live": 1,
+  "out_of_scope": 0,
+  "excluded": 0,
+  "scanned_assets": 1,
+  "failed_assets": 0,
+  "attempted_checks": 3,
+  "completed_checks": 2,
+  "timed_out_checks": 0,
+  "unsupported_checks": 1
+}

@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document title="SSLScan Results" version="2.1.5" web="http://github.com/rbsec/sslscan">
+ <ssltest host="127.0.0.1" sniname="127.0.0.1" port="51939">
+  <protocol type="ssl" version="2" enabled="0" />
+  <protocol type="ssl" version="3" enabled="0" />
+  <protocol type="tls" version="1.0" enabled="0" />
+  <protocol type="tls" version="1.1" enabled="0" />
+  <protocol type="tls" version="1.2" enabled="1" />
+  <protocol type="tls" version="1.3" enabled="1" />
+  <fallback supported="1" />
+  <renegotiation supported="0" secure="0" />
+  <compression supported="0" />
+  <heartbleed sslversion="TLSv1.3" vulnerable="0" />
+  <heartbleed sslversion="TLSv1.2" vulnerable="0" />
+  <cipher status="preferred" sslversion="TLSv1.3" bits="256" cipher="TLS_AES_256_GCM_SHA384" id="0x1302" strength="strong" />
+  <cipher status="accepted" sslversion="TLSv1.3" bits="256" cipher="TLS_CHACHA20_POLY1305_SHA256" id="0x1303" strength="strong" />
+  <cipher status="accepted" sslversion="TLSv1.3" bits="128" cipher="TLS_AES_128_GCM_SHA256" id="0x1301" strength="strong" />
+  <cipher status="preferred" sslversion="TLSv1.2" bits="256" cipher="ECDHE-RSA-AES256-GCM-SHA384" id="0xC030" strength="strong" curve="25519" ecdhebits="253" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="128" cipher="ECDHE-RSA-AES128-GCM-SHA256" id="0xC02F" strength="strong" curve="25519" ecdhebits="253" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="256" cipher="ECDHE-RSA-CHACHA20-POLY1305" id="0xCCA8" strength="strong" curve="25519" ecdhebits="253" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="256" cipher="ECDHE-RSA-AES256-SHA384" id="0xC028" strength="acceptable" curve="25519" ecdhebits="253" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="128" cipher="ECDHE-RSA-AES128-SHA256" id="0xC027" strength="acceptable" curve="25519" ecdhebits="253" />
+  <group sslversion="TLSv1.3" bits="128" name="secp256r1 (NIST P-256)" id="0x0017" />
+  <group sslversion="TLSv1.3" bits="192" name="secp384r1 (NIST P-384)" id="0x0018" />
+  <group sslversion="TLSv1.3" bits="260" name="secp521r1 (NIST P-521)" id="0x0019" />
+  <group sslversion="TLSv1.3" bits="128" name="x25519" id="0x001d" />
+  <group sslversion="TLSv1.3" bits="224" name="x448" id="0x001e" />
+  <group sslversion="TLSv1.3" bits="112" name="ffdhe2048" id="0x0100" />
+  <group sslversion="TLSv1.3" bits="128" name="ffdhe3072" id="0x0101" />
+  <group sslversion="TLSv1.2" bits="128" name="secp256r1 (NIST P-256)" id="0x0017" />
+  <group sslversion="TLSv1.2" bits="192" name="secp384r1 (NIST P-384)" id="0x0018" />
+  <group sslversion="TLSv1.2" bits="260" name="secp521r1 (NIST P-521)" id="0x0019" />
+  <group sslversion="TLSv1.2" bits="128" name="x25519" id="0x001d" />
+  <group sslversion="TLSv1.2" bits="224" name="x448" id="0x001e" />
+  <connection-signature-algorithm sslversion="TLSv1.3" name="rsa_pss_rsae_sha256" id="0x0804" />
+  <connection-signature-algorithm sslversion="TLSv1.3" name="rsa_pss_rsae_sha384" id="0x0805" />
+  <connection-signature-algorithm sslversion="TLSv1.3" name="rsa_pss_rsae_sha512" id="0x0806" />
+ <certificates>
+  <certificate type="full">
+   <certificate-blob>
+-----BEGIN CERTIFICATE-----
+MIIDFzCCAf+gAwIBAgIURXC3o+YiEOyihOTlzce+805+L0owDQYJKoZIhvcNAQEL
+BQAwGzEZMBcGA1UEAwwQZml4dHVyZS5pbnRlcm5hbDAeFw0yNjEyMDMxNTA5MjZa
+Fw0yNjEyMDQxNTA5MjZaMBsxGTAXBgNVBAMMEGZpeHR1cmUuaW50ZXJuYWwwggEi
+MA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCszwCWIfP/NmgttteDtRzJThLh
+cBAS/jo9OZJtfR8Uw19knOFzi8BeQNBx6JTeyGlDTWbTppNX/vxLncS99XK5xCOW
+iygUaXAreZ3fyNOLMr0ME55cdmVpaPEJwc4HxrXWY39/wzi9zY3gGsUZsKk8j0yL
+Eag1Zgb/VWAaqxbwa4V0szbh629kSeXWZ+7ZjUyYjKIzzPmuYn4SK1sJ9Wsfl6+1
+h1/gC6ItweXI/H2xs8g1UHGfPCcF7+xmy4K8rn/n78IhoTlbCmh60gMlRuO2u954
+rwkA9RL0fCkDudGwwte9C4PajuVJQW+VCvJ3ye13vnGTFPlPSFrsD348H9wRAgMB
+AAGjUzBRMB0GA1UdDgQWBBTitZs89uurDYdNuQIT0CkU6ODDrTAfBgNVHSMEGDAW
+gBTitZs89uurDYdNuQIT0CkU6ODDrTAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3
+DQEBCwUAA4IBAQBLh1/3BDC3hmEEmb/auUpjDVwsw5QwzGWcJh6kwVzzC0XwqPur
+d7qPPR/2egKlek2nUclV8aZppjtKkoV0QX36nAOq8qtdAOh9DRIdXOJglDrbvFps
+yHQ41ggFZwZ4EI0Qne4Skvk3FrlaQuqi9PyuGi4z1pREK3l/UpWP67uJ9jMGTHKo
+vK8zvHS2sjElcc51wqPgs7LjWn8FvKXOow6QQ3SjWb+wgVaRakX32HK+N3TPynTM
+FqAta9CHbt8BH41PpgMBgTwYDMS9PTljO1TrdxCZ0NtqawFh+v0LwWt8hBnYFUZ1
+jUoAgOfmotdg7XJlqY8fliW2njezTJ0Tom2B
+-----END CERTIFICATE-----
+   </certificate-blob>
+   <version>2</version>
+   <serial>45:70:b7:a3:e6:22:10:ec:a2:84:e4:e5:cd:c7:be:f3:4e:7e:2f:4a</serial>
+   <signature-algorithm>    Signature Algorithm: sha256WithRSAEncryption
+</signature-algorithm>
+   <issuer><![CDATA[/CN=fixture.internal]]></issuer>
+   <not-valid-before>Dec  3 15:09:26 2026 GMT</not-valid-before>
+   <not-valid-after>Dec  4 15:09:26 2026 GMT</not-valid-after>
+   <subject><![CDATA[/CN=fixture.internal]]></subject>
+   <pk-algorithm>NULL</pk-algorithm>
+   <pk error="false" type="RSA" bits="2048">
+    RSA Public-Key: (2048 bit)
+    Modulus:
+        00:ac:cf:00:96:21:f3:ff:36:68:2d:b6:d7:83:b5:
+        1c:c9:4e:12:e1:70:10:12:fe:3a:3d:39:92:6d:7d:
+        1f:14:c3:5f:64:9c:e1:73:8b:c0:5e:40:d0:71:e8:
+        94:de:c8:69:43:4d:66:d3:a6:93:57:fe:fc:4b:9d:
+        c4:bd:f5:72:b9:c4:23:96:8b:28:14:69:70:2b:79:
+        9d:df:c8:d3:8b:32:bd:0c:13:9e:5c:76:65:69:68:
+        f1:09:c1:ce:07:c6:b5:d6:63:7f:7f:c3:38:bd:cd:
+        8d:e0:1a:c5:19:b0:a9:3c:8f:4c:8b:11:a8:35:66:
+        06:ff:55:60:1a:ab:16:f0:6b:85:74:b3:36:e1:eb:
+        6f:64:49:e5:d6:67:ee:d9:8d:4c:98:8c:a2:33:cc:
+        f9:ae:62:7e:12:2b:5b:09:f5:6b:1f:97:af:b5:87:
+        5f:e0:0b:a2:2d:c1:e5:c8:fc:7d:b1:b3:c8:35:50:
+        71:9f:3c:27:05:ef:ec:66:cb:82:bc:ae:7f:e7:ef:
+        c2:21:a1:39:5b:0a:68:7a:d2:03:25:46:e3:b6:bb:
+        de:78:af:09:00:f5:12:f4:7c:29:03:b9:d1:b0:c2:
+        d7:bd:0b:83:da:8e:e5:49:41:6f:95:0a:f2:77:c9:
+        ed:77:be:71:93:14:f9:4f:48:5a:ec:0f:7e:3c:1f:
+        dc:11
+    Exponent: 65537 (0x10001)
+   </pk>
+   <X509v3-Extensions>
+    <extension name="X509v3 Subject Key Identifier"><![CDATA[E2:B5:9B:3C:F6:EB:AB:0D:87:4D:B9:02:13:D0:29:14:E8:E0:C3:AD]]></extension>
+    <extension name="X509v3 Authority Key Identifier"><![CDATA[E2:B5:9B:3C:F6:EB:AB:0D:87:4D:B9:02:13:D0:29:14:E8:E0:C3:AD]]></extension>
+    <extension name="X509v3 Basic Constraints" level="critical"><![CDATA[CA:TRUE]]></extension>
+   </X509v3-Extensions>
+  </certificate>
+  <certificate type="short">
+   <signature-algorithm>sha256WithRSAEncryption</signature-algorithm>
+   <pk error="false" type="RSA" bits="2048" />
+   <subject><![CDATA[fixture.internal]]></subject>
+   <issuer><![CDATA[fixture.internal]]></issuer>
+   <self-signed>true</self-signed>
+   <not-valid-before>Dec  3 15:09:26 2026 GMT</not-valid-before>
+   <not-yet-valid>false</not-yet-valid>
+   <not-valid-after>Dec  4 15:09:26 2026 GMT</not-valid-after>
+   <expired>false</expired>
+  </certificate>
+ </certificates>
+ </ssltest>
+</document>

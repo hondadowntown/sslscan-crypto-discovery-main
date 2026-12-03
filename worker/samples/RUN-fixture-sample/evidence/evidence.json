@@ -1,0 +1,373 @@
+{
+  "schema_version": "2.0",
+  "agent_version": "2.0.0",
+  "job_id": "RUN-fixture-sample",
+  "authorisation_ref": "SOW-FIXTURE-001",
+  "client_id": "fixture-client",
+  "engagement_id": "ENG-FIXTURE-001",
+  "location": {
+    "location_id": "lab-dc1",
+    "site": "LAB",
+    "zone": "test",
+    "environment": "staging"
+  },
+  "started_at": "2026-12-03T15:09:26.972814+00:00",
+  "completed_at": "2026-12-03T15:09:28.010539+00:00",
+  "tools": {
+    "nmap": {
+      "name": "nmap",
+      "available": false,
+      "status": "unsupported",
+      "path": null,
+      "version": null
+    },
+    "testssl.sh": {
+      "name": "testssl.sh",
+      "available": true,
+      "status": "available",
+      "path": "/usr/local/bin/testssl.sh",
+      "version": "#####################################################################"
+    },
+    "ssh-audit": {
+      "name": "ssh-audit",
+      "available": true,
+      "status": "available",
+      "path": "/usr/local/bin/ssh-audit",
+      "version": "# ssh-audit v3.3.0, https://github.com/jtesta/ssh-audit"
+    },
+    "pqcscan": {
+      "name": "pqcscan",
+      "available": true,
+      "status": "available",
+      "path": "/usr/local/bin/pqcscan",
+      "version": "pqcscan 0.8.0"
+    },
+    "cbomkit-theia": {
+      "name": "cbomkit-theia",
+      "available": false,
+      "status": "unsupported",
+      "path": null,
+      "version": null
+    },
+    "openssl": {
+      "name": "openssl",
+      "available": true,
+      "status": "available",
+      "path": "/usr/bin/openssl",
+      "version": "OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)"
+    },
+    "sslscan": {
+      "name": "sslscan",
+      "available": true,
+      "status": "available",
+      "path": "/usr/bin/sslscan",
+      "version": "2.1.5"
+    }
+  },
+  "coverage": {
+    "total_input_assets": 2,
+    "live_assets": 1,
+    "not_live": 1,
+    "out_of_scope": 0,
+    "excluded": 0,
+    "scanned_assets": 1,
+    "failed_assets": 0,
+    "attempted_checks": 3,
+    "completed_checks": 2,
+    "timed_out_checks": 0,
+    "unsupported_checks": 1
+  },
+  "assets": [
+    {
+      "input_target": "127.0.0.1",
+      "source_asset_id": "SA-TLS-01",
+      "sni": "fixture.internal",
+      "port": 51939,
+      "live": true,
+      "liveness": [
+        {
+          "port": 51939,
+          "status": "live",
+          "latency_ms": 18.06,
+          "probed_at": "2026-12-03T15:09:26.991755+00:00"
+        }
+      ],
+      "resolved_name": "localhost",
+      "asset_type": "tls_endpoint",
+      "asset_type_confidence": 0.85,
+      "asset_type_evidence": "port_protocol_map:51939->tls_endpoint",
+      "open_ports": [
+        51939
+      ],
+      "checks": [
+        {
+          "check": "sslscan_tls_enum",
+          "tool": "sslscan",
+          "status": "ok",
+          "exit_code": 0,
+          "duration_seconds": 0.303,
+          "truncated": false,
+          "error": null,
+          "parsed": {
+            "protocols": [
+              {
+                "type": "ssl",
+                "version": "2",
+                "enabled": false
+              },
+              {
+                "type": "ssl",
+                "version": "3",
+                "enabled": false
+              },
+              {
+                "type": "tls",
+                "version": "1.0",
+                "enabled": false
+              },
+              {
+                "type": "tls",
+                "version": "1.1",
+                "enabled": false
+              },
+              {
+                "type": "tls",
+                "version": "1.2",
+                "enabled": true
+              },
+              {
+                "type": "tls",
+                "version": "1.3",
+                "enabled": true
+              }
+            ],
+            "ciphers": [
+              {
+                "status": "preferred",
+                "sslversion": "TLSv1.3",
+                "cipher": "TLS_AES_256_GCM_SHA384",
+                "bits": "256",
+                "strength": "strong",
+                "curve": null,
+                "dhebits": null
+              },
+              {
+                "status": "accepted",
+                "sslversion": "TLSv1.3",
+                "cipher": "TLS_CHACHA20_POLY1305_SHA256",
+                "bits": "256",
+                "strength": "strong",
+                "curve": null,
+                "dhebits": null
+              },
+              {
+                "status": "accepted",
+                "sslversion": "TLSv1.3",
+                "cipher": "TLS_AES_128_GCM_SHA256",
+                "bits": "128",
+                "strength": "strong",
+                "curve": null,
+                "dhebits": null
+              },
+              {
+                "status": "preferred",
+                "sslversion": "TLSv1.2",
+                "cipher": "ECDHE-RSA-AES256-GCM-SHA384",
+                "bits": "256",
+                "strength": "strong",
+                "curve": "25519",
+                "dhebits": null
+              },
+              {
+                "status": "accepted",
+                "sslversion": "TLSv1.2",
+                "cipher": "ECDHE-RSA-AES128-GCM-SHA256",
+                "bits": "128",
+                "strength": "strong",
+                "curve": "25519",
+                "dhebits": null
+              },
+              {
+                "status": "accepted",
+                "sslversion": "TLSv1.2",
+                "cipher": "ECDHE-RSA-CHACHA20-POLY1305",
+                "bits": "256",
+                "strength": "strong",
+                "curve": "25519",
+                "dhebits": null
+              },
+              {
+                "status": "accepted",
+                "sslversion": "TLSv1.2",
+                "cipher": "ECDHE-RSA-AES256-SHA384",
+                "bits": "256",
+                "strength": "acceptable",
+                "curve": "25519",
+                "dhebits": null
+              },
+              {
+                "status": "accepted",
+                "sslversion": "TLSv1.2",
+                "cipher": "ECDHE-RSA-AES128-SHA256",
+                "bits": "128",
+                "strength": "acceptable",
+                "curve": "25519",
+                "dhebits": null
+              }
+            ],
+            "groups": [
+              {
+                "sslversion": "TLSv1.3",
+                "bits": "128",
+                "name": "secp256r1 (NIST P-256)"
+              },
+              {
+                "sslversion": "TLSv1.3",
+                "bits": "192",
+                "name": "secp384r1 (NIST P-384)"
+              },
+              {
+                "sslversion": "TLSv1.3",
+                "bits": "260",
+                "name": "secp521r1 (NIST P-521)"
+              },
+              {
+                "sslversion": "TLSv1.3",
+                "bits": "128",
+                "name": "x25519"
+              },
+              {
+                "sslversion": "TLSv1.3",
+                "bits": "224",
+                "name": "x448"
+              },
+              {
+                "sslversion": "TLSv1.3",
+                "bits": "112",
+                "name": "ffdhe2048"
+              },
+              {
+                "sslversion": "TLSv1.3",
+                "bits": "128",
+                "name": "ffdhe3072"
+              },
+              {
+                "sslversion": "TLSv1.2",
+                "bits": "128",
+                "name": "secp256r1 (NIST P-256)"
+              },
+              {
+                "sslversion": "TLSv1.2",
+                "bits": "192",
+                "name": "secp384r1 (NIST P-384)"
+              },
+              {
+                "sslversion": "TLSv1.2",
+                "bits": "260",
+                "name": "secp521r1 (NIST P-521)"
+              },
+              {
+                "sslversion": "TLSv1.2",
+                "bits": "128",
+                "name": "x25519"
+              },
+              {
+                "sslversion": "TLSv1.2",
+                "bits": "224",
+                "name": "x448"
+              }
+            ],
+            "signature_algorithms": [
+              {
+                "sslversion": null,
+                "name": null
+              },
+              {
+                "sslversion": null,
+                "name": null
+              }
+            ],
+            "certificates": [
+              {
+                "subject": "/CN=fixture.internal",
+                "issuer": "/CN=fixture.internal",
+                "serial": "45:70:b7:a3:e6:22:10:ec:a2:84:e4:e5:cd:c7:be:f3:4e:7e:2f:4a",
+                "signature_algorithm": "Signature Algorithm: sha256WithRSAEncryption",
+                "pk_algorithm": "RSA",
+                "pk_bits": 2048,
+                "not_valid_before": "Dec  3 15:09:26 2026 GMT",
+                "not_valid_after": "Dec  4 15:09:26 2026 GMT",
+                "self_signed": false
+              },
+              {
+                "subject": "fixture.internal",
+                "issuer": "fixture.internal",
+                "serial": "",
+                "signature_algorithm": "sha256WithRSAEncryption",
+                "pk_algorithm": "RSA",
+                "pk_bits": 2048,
+                "not_valid_before": "Dec  3 15:09:26 2026 GMT",
+                "not_valid_after": "Dec  4 15:09:26 2026 GMT",
+                "self_signed": true
+              }
+            ]
+          },
+          "raw_evidence_file": "raw/asset-001-sslscan.xml"
+        },
+        {
+          "check": "openssl_tls_handshake",
+          "tool": "openssl",
+          "status": "ok",
+          "exit_code": 0,
+          "duration_seconds": 0.054,
+          "truncated": false,
+          "error": null,
+          "parsed": {
+            "negotiated_protocol": "TLSv1.3",
+            "negotiated_cipher": "TLS_AES_256_GCM_SHA384",
+            "peer_signature_type": null,
+            "server_temp_key": null,
+            "certificate_count": 0
+          },
+          "raw_evidence_file": "raw/asset-001-openssl.txt"
+        },
+        {
+          "check": "nmap_service_and_crypto",
+          "tool": "nmap",
+          "status": "unsupported",
+          "exit_code": null,
+          "duration_seconds": 0.0,
+          "truncated": false,
+          "error": "External tool 'nmap' is not installed on this host.",
+          "parsed": {},
+          "raw_evidence_file": null
+        }
+      ],
+      "status": "scanned",
+      "error": null
+    },
+    {
+      "input_target": "127.0.0.1",
+      "source_asset_id": "SA-CLOSED-01",
+      "sni": "",
+      "port": 43665,
+      "live": false,
+      "liveness": [
+        {
+          "port": 43665,
+          "status": "closed",
+          "latency_ms": 1.08,
+          "probed_at": "2026-12-03T15:09:27.942772+00:00"
+        }
+      ],
+      "resolved_name": "127.0.0.1",
+      "asset_type": "unknown_service",
+      "asset_type_confidence": 0.0,
+      "asset_type_evidence": "",
+      "open_ports": [],
+      "checks": [],
+      "status": "not_live",
+      "error": null
+    }
+  ]
+}

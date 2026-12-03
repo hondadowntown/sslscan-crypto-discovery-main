@@ -270,7 +270,7 @@ exclusions:
     cidr_file = tmp_path / "cidr.yaml"
     cidr_file.write_text("schema_version: 1\nauthorisation_ref: SOW-1\ntargets:\n  - {cidr: 10.20.2.0/28}\n", encoding="utf-8")
     with pytest.raises(ValueError, match="allow_cidr_discovery"):
-        load_targets_yaml(cidr_file, allow_cidr_discovery=False)
+        load_targets_yaml(cidr_file)
 
     res_cancel = runner.invoke(cli_app, ["job", "cancel", job_id, "--db-path", str(db_path)])
     assert res_cancel.exit_code == 0
@@ -446,7 +446,7 @@ def test_example_configs_and_startup_validation_reports_all_errors(monkeypatch: 
     assert cfg.limits.global_concurrency == 8
     assert cfg.file_sink.retention_days == 30
 
-    req = load_targets_yaml(root / "config" / "targets.yaml.example")
+    req = load_targets_yaml(root / "config" / "targets.yaml.example", allow_cidr_discovery=True)
     assert req.authorisation_ref == "SOW-1234"
     assert req.location is not None and req.location.location_id == "onprem-dc1"
 

@@ -17,7 +17,7 @@ watch_interval_seconds: 5.0
 # ------------------------------------------------------------------------------
 # Scope Allow-List & Discovery Controls (mandatory safety guard)
 # ------------------------------------------------------------------------------
-allow_cidr_discovery: true
+allow_cidr_discovery: false      # Disabled by default; set true only for approved CIDR discovery
 allow_cidrs:
   - 10.0.0.0/8
   - 172.16.0.0/12
