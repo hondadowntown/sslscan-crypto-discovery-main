@@ -198,6 +198,9 @@ function normalizeAssetMetadata(body = {}) {
     ip_address: ipOrHost,
     hostname: String(body.hostname || ipOrHost).trim(),
     discovery_method: String(body.discovery_method || (isSubnet ? 'subnet' : 'individual')).trim(),
+    application_criticality: String(body.application_criticality || 'Unknown').trim(),
+    data_classification: String(body.data_classification || 'Unknown').trim(),
+    confidentiality_period: String(body.confidentiality_period || 'Unknown').trim(),
   };
 }
 
@@ -530,6 +533,48 @@ router.post('/scopes/start', requireAdminAuth, async (req, res) => {
     res.status(500).json({ error: err.message });
   } finally {
     conn.release();
+  }
+});
+
+router.put('/scopes/:id/priorities', requireAdminAuth, async (req, res) => {
+  const {
+    application_criticality: appCrit = 'Unknown',
+    data_classification: dataClass = 'Unknown',
+    confidentiality_period: confPeriod = 'Unknown',
+    authorized = false,
+  } = req.body || {};
+
+  if (!authorized) {
+    return res.status(400).json({ error: 'Please confirm that all specified assets and networks are authorized for scanning.' });
+  }
+
+  try {
+    const [rows] = await pool.execute('SELECT id, application_name, items_json FROM scan_scopes WHERE id = ?', [req.params.id]);
+    if (!rows.length) {
+      return res.status(404).json({ error: 'Saved scope not found.' });
+    }
+    const row = rows[0];
+    const items = typeof row.items_json === 'string' ? JSON.parse(row.items_json) : (row.items_json || []);
+    const updatedItems = items.map((item) => ({
+      ...item,
+      application_criticality: String(appCrit).trim(),
+      data_classification: String(dataClass).trim(),
+      confidentiality_period: String(confPeriod).trim(),
+    }));
+
+    await pool.execute(
+      `UPDATE scan_scopes SET items_json = ?, status = 'Ready' WHERE id = ?`,
+      [JSON.stringify(updatedItems), req.params.id]
+    );
+    await recordAudit(
+      req.actor || 'admin',
+      'scope_priorities_saved',
+      req.params.id,
+      `Saved business priorities (${appCrit} / ${dataClass} / ${confPeriod}) for "${row.application_name}"`
+    );
+    res.json({ ok: true, id: req.params.id, status: 'Ready' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 

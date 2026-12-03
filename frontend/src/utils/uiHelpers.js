@@ -17,6 +17,16 @@ export const DISCOVERY_METHODS = [
   { id: 'both', label: 'Both — Individual Assets and Subnets', hint: 'Combine known targets with automatic discovery.' },
 ];
 export const ENVIRONMENTS = ['Production', 'Disaster Recovery', 'UAT', 'Development', 'Testing', 'Shared'];
+export const CRITICALITY_OPTIONS = ['Unknown', 'Critical', 'High', 'Medium', 'Low'];
+export const DATA_CLASSIFICATION_OPTIONS = ['Unknown', 'Public', 'Internal', 'Confidential', 'Highly Confidential'];
+export const CONFIDENTIALITY_PERIOD_OPTIONS = [
+  'Unknown',
+  'Less than 1 year',
+  '1–5 years',
+  '5–10 years',
+  '10–20 years',
+  'More than 20 years',
+];
 
 export const EMPTY_INFRA_ASSET = {
   ip_address: '',
@@ -54,6 +64,9 @@ export const INITIAL_SCOPE_FORM = {
   application_name: '',
   environment: 'Production',
   deployment_model: 'Hybrid',
+  application_criticality: 'Unknown',
+  data_classification: 'Unknown',
+  confidentiality_period: 'Unknown',
   timeout: 10,
   certificate: true,
   groups: true,

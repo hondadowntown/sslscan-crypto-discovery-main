@@ -8,6 +8,7 @@ import {
 } from './utils/uiHelpers.js';
 import OverviewPage from './pages/OverviewPage.jsx';
 import NewScanPage from './pages/NewScanPage.jsx';
+import BusinessPrioritiesPage from './pages/BusinessPrioritiesPage.jsx';
 import StartScansPage from './pages/StartScansPage.jsx';
 import ScanHistoryPage from './pages/ScanHistoryPage.jsx';
 import AssetsPage from './pages/AssetsPage.jsx';
@@ -20,6 +21,7 @@ import Sidebar from './components/Sidebar.jsx';
 
 const NAV_DEFINE = [
   { id: 'new', label: 'Engagement & Scope' },
+  { id: 'priorities', label: 'Business Priorities' },
 ];
 
 const NAV_DISCOVER = [
@@ -158,6 +160,7 @@ export default function App() {
   const [scopeForm, setScopeForm] = useState(INITIAL_SCOPE_FORM);
   const [scopes, setScopes] = useState(() => defaultScopesForModel(INITIAL_SCOPE_FORM.deployment_model));
   const [savedScopes, setSavedScopes] = useState([]);
+  const [activeScopeId, setActiveScopeId] = useState('');
   const [startingScopes, setStartingScopes] = useState(false);
 
   async function loadAll() {
@@ -292,6 +295,9 @@ export default function App() {
               items.push({
                 application_name: scopeForm.application_name,
                 environment: scopeForm.environment,
+                application_criticality: scopeForm.application_criticality,
+                data_classification: scopeForm.data_classification,
+                confidentiality_period: scopeForm.confidentiality_period,
                 hosting_type: scope.hosting_platform,
                 deployment_type: scopeForm.deployment_model,
                 location: scope.location,
@@ -322,6 +328,9 @@ export default function App() {
             items.push({
               application_name: scopeForm.application_name,
               environment: scopeForm.environment,
+              application_criticality: scopeForm.application_criticality,
+              data_classification: scopeForm.data_classification,
+              confidentiality_period: scopeForm.confidentiality_period,
               hosting_type: scope.hosting_platform,
               deployment_type: scopeForm.deployment_model,
               location: scope.location,
@@ -352,12 +361,31 @@ export default function App() {
       });
       setMessage({
         type: 'ok',
-        text: `Scope saved for "${scopeForm.application_name}" (${res.target_count} target(s)). Select it in Start Scans to run.`,
+        text: `Scope saved for "${scopeForm.application_name}" (${res.target_count} target(s)). Complete Business Priorities next.`,
       });
+      setActiveScopeId(res.id);
       setScopeForm({ ...INITIAL_SCOPE_FORM });
       setScopes(defaultScopesForModel(INITIAL_SCOPE_FORM.deployment_model));
       await loadAll();
-      navigate('start');
+      navigate('priorities', 'define-priorities');
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    }
+  }
+
+  async function handleSavePriorities(scopeId, data) {
+    setMessage(null);
+    try {
+      await apiFetch(`/api/scopes/${scopeId}/priorities`, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      });
+      setMessage({
+        type: 'ok',
+        text: 'Business priorities & authorization saved. Ready to run scan.',
+      });
+      await loadAll();
+      navigate('start', 'disc-run');
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
     }
@@ -664,6 +692,16 @@ export default function App() {
           />
         )}
 
+        {tab === 'priorities' && (
+          <BusinessPrioritiesPage
+            savedScopes={savedScopes}
+            activeScopeId={activeScopeId}
+            setActiveScopeId={setActiveScopeId}
+            onSavePriorities={handleSavePriorities}
+            navigate={navigate}
+          />
+        )}
+
         {tab === 'start' && (
           <StartScansPage
             savedScopes={savedScopes}
@@ -838,6 +876,9 @@ export default function App() {
                     {[
                       ['Application Name', meta.application_name],
                       ['Environment', meta.environment],
+                      ['Application Criticality', meta.application_criticality],
+                      ['Data Classification', meta.data_classification],
+                      ['Confidentiality Period', meta.confidentiality_period],
                       ['Deployment Model', meta.deployment_type],
                       ['Hosting Platform', meta.hosting_type],
                       ['Location', meta.location],

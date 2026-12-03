@@ -66,7 +66,7 @@ const SIDEBAR_GROUPS = [
     icon: 'target',
     items: [
       { key: 'define-scope', tab: 'new', label: 'Engagement & Scope', icon: 'layers' },
-      { key: 'define-priorities', tab: 'overview', label: 'Business Priorities', icon: 'flag' },
+      { key: 'define-priorities', tab: 'priorities', label: 'Business Priorities', icon: 'flag' },
       { key: 'define-arch', tab: 'setup', label: 'Architecture & DIWs', icon: 'network' },
     ],
   },
