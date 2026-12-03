@@ -297,8 +297,33 @@ def build_crypto_summary(parsed: dict) -> dict:
 
 
 def _impact_from_context(context: dict | None) -> int:
-    crit = str((context or {}).get("criticality") or "Medium").strip().lower()
-    return {"critical": 5, "high": 4, "medium": 3, "low": 2}.get(crit, 3)
+    ctx = context or {}
+    crit = str(ctx.get("application_criticality") or ctx.get("criticality") or "Unknown").strip().lower()
+    base = {"critical": 5, "high": 4, "medium": 3, "low": 2}.get(crit, 3)
+
+    classification = str(ctx.get("data_classification") or "Unknown").strip().lower()
+    if "highly confidential" in classification:
+        base = max(base, 5)
+    elif "confidential" in classification:
+        base = max(base, 4)
+    elif "public" in classification and crit == "unknown":
+        base = 2
+
+    return base
+
+
+def _hndl_likelihood_from_context(context: dict | None) -> int:
+    ctx = context or {}
+    period = str(ctx.get("confidentiality_period") or "Unknown").strip().lower()
+    if "more than 20" in period or "10–20" in period or "10-20" in period:
+        return 5
+    if "5–10" in period or "5-10" in period:
+        return 4
+    if "1–5" in period or "1-5" in period:
+        return 3
+    if "less than 1" in period:
+        return 2
+    return 4
 
 
 def _severity_from_score(impact: int, likelihood: int) -> str:
@@ -405,7 +430,11 @@ def evaluate_risks(parsed: dict, context: dict | None, context_revision: int) ->
             })
 
     if not parsed.get("hybrid_groups"):
-        likelihood = 4
+        likelihood = _hndl_likelihood_from_context(context)
+        ctx = context or {}
+        period = ctx.get("confidentiality_period") or "Unknown"
+        classification = ctx.get("data_classification") or "Unknown"
+        crit = ctx.get("application_criticality") or ctx.get("criticality") or "Unknown"
         risks.append({
             "rule_id": "PQC-NO-HYBRID-KEX",
             "component": "Key Exchange",
@@ -413,12 +442,20 @@ def evaluate_risks(parsed: dict, context: dict | None, context_revision: int) ->
             "channel": "Quantum",
             "impact": impact,
             "likelihood": likelihood,
-            "title": "No post-quantum or hybrid key-exchange group (e.g. ML-KEM) detected (HNDL exposure).",
+            "title": (
+                f"No post-quantum or hybrid key-exchange group (e.g. ML-KEM) detected "
+                f"(HNDL exposure; Criticality={crit}, Classification={classification}, Period={period})."
+            ),
         })
 
     return {
-        "rule_version": "1.0",
+        "rule_version": "2.0",
         "context_revision": context_revision,
+        "quantum_risk_context": {
+            "application_criticality": (context or {}).get("application_criticality") or "Unknown",
+            "data_classification": (context or {}).get("data_classification") or "Unknown",
+            "confidentiality_period": (context or {}).get("confidentiality_period") or "Unknown",
+        },
         "assessed_at": now_iso(),
         "risks": risks,
     }
@@ -1046,9 +1083,14 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
         parsed["cbom_document"] = cbom_doc
         parsed["run_id"] = bundle.run_id
 
+        merged_context = {
+            **(job.get("context") or {}),
+            **(request.get("asset_metadata") or {}),
+            **(request.get("quantum_risk_context") or {}),
+        }
         assessment = evaluate_risks(
             parsed,
-            job.get("context"),
+            merged_context,
             int(job.get("context_revision") or 0),
         )
         discovery_status = "Completed with Warnings" if parsed.get("findings") else "Completed"

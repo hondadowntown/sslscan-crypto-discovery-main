@@ -9,6 +9,7 @@ import {
 import OverviewPage from './pages/OverviewPage.jsx';
 import NewScanPage from './pages/NewScanPage.jsx';
 import BusinessPrioritiesPage from './pages/BusinessPrioritiesPage.jsx';
+import ArchitectureDiwsPage from './pages/ArchitectureDiwsPage.jsx';
 import StartScansPage from './pages/StartScansPage.jsx';
 import ScanHistoryPage from './pages/ScanHistoryPage.jsx';
 import AssetsPage from './pages/AssetsPage.jsx';
@@ -22,6 +23,7 @@ import Sidebar from './components/Sidebar.jsx';
 const NAV_DEFINE = [
   { id: 'new', label: 'Engagement & Scope' },
   { id: 'priorities', label: 'Business Priorities' },
+  { id: 'architecture', label: 'Architecture & DIWs' },
 ];
 
 const NAV_DISCOVER = [
@@ -698,6 +700,18 @@ export default function App() {
             activeScopeId={activeScopeId}
             setActiveScopeId={setActiveScopeId}
             onSavePriorities={handleSavePriorities}
+            navigate={navigate}
+          />
+        )}
+
+        {tab === 'architecture' && (
+          <ArchitectureDiwsPage
+            savedScopes={savedScopes}
+            assets={assets}
+            workers={workers}
+            activeScopeId={activeScopeId}
+            setActiveScopeId={setActiveScopeId}
+            inspectScan={inspectScan}
             navigate={navigate}
           />
         )}

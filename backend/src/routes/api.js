@@ -224,6 +224,11 @@ async function queueAssetScan(body, conn = pool) {
     certificate: body.certificate !== undefined ? Boolean(body.certificate) : true,
     groups: body.groups !== undefined ? Boolean(body.groups) : true,
     signatures: body.signatures !== undefined ? Boolean(body.signatures) : true,
+    quantum_risk_context: {
+      application_criticality: metadata.application_criticality,
+      data_classification: metadata.data_classification,
+      confidentiality_period: metadata.confidentiality_period,
+    },
     asset_metadata: metadata,
   };
 
