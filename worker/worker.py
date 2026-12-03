@@ -23,9 +23,24 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 
+from scanner_spec import (
+    SCHEMA_VERSION,
+    RunBundle,
+    build_cbom_17,
+    build_observations,
+    detect_tools,
+    idempotency_key,
+    list_spooled_requests,
+    plan_checks_for_port,
+    sanitize_payload,
+    spool_request,
+    validate_target_string,
+)
+
 WORKER_DIR = Path(__file__).resolve().parent
 WORKSPACE = WORKER_DIR.parent
 SCAN_DIR = WORKER_DIR / "scans"
+SPOOL_DIR = SCAN_DIR / "spool"
 LOG_FILE = SCAN_DIR / "worker.log"
 IMAGE = os.environ.get("SSLSCAN_IMAGE", "sslscan-local:2.2.3")
 
@@ -77,6 +92,7 @@ def api_request(
     method: str = "GET",
     payload: dict | None = None,
     timeout: int = 30,
+    extra_headers: dict[str, str] | None = None,
 ) -> dict:
     clean_base = base_url.rstrip("/")
     clean_path = path[4:] if clean_base.endswith("/api") and path.startswith("/api/") else path
@@ -86,7 +102,10 @@ def api_request(
         "Authorization": f"Bearer {token}",
         "Accept": "application/json",
         "User-Agent": "Zeno-Scanner-Worker/2.0",
+        "X-Schema-Version": SCHEMA_VERSION,
     }
+    if extra_headers:
+        headers.update(extra_headers)
     if data is not None:
         headers["Content-Type"] = "application/json"
 
@@ -637,10 +656,15 @@ def discover_open_ports(host: str, timeout: float = 1.5) -> list[int]:
     return open_ports
 
 
-def run_auto_port_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]:
+NON_TLS_SKIP_PORTS = {80, 22, 21, 445, 139, 135}
+
+
+def run_auto_port_scan(scan_id: str, request: dict, worker_id: str = "worker") -> tuple[dict, str, int, float]:
     host = request["host"]
     started = time.monotonic()
-    open_ports = discover_open_ports(host)
+    log_worker(worker_id, "PORT_DISCOVERY_START", f"Probing {len(COMMON_SCAN_PORTS)} common ports on {host}")
+    open_ports = discover_open_ports(host, timeout=1.0)
+    log_worker(worker_id, "PORT_DISCOVERY_DONE", f"Found {len(open_ports)} open port(s) on {host}: {open_ports}")
     if not open_ports:
         raise RuntimeError(
             f"No open ports discovered on {host} (probed {len(COMMON_SCAN_PORTS)} common service/TLS ports)."
@@ -658,9 +682,13 @@ def run_auto_port_scan(scan_id: str, request: dict) -> tuple[dict, str, int, flo
     tls_ports = []
 
     for port in open_ports:
-        port_req = {**request, "port": port}
+        if port in NON_TLS_SKIP_PORTS:
+            log_worker(worker_id, "TLS_SCAN_SKIP", f"Skipping TLS scan on non-TLS port {host}:{port}")
+            continue
+        port_req = {**request, "port": port, "timeout": min(int(request.get("timeout") or 5), 5)}
+        log_worker(worker_id, "TLS_SCAN_START", f"Running SSLScan on {host}:{port}")
         try:
-            p_parsed, p_xml, _rc, _dur = run_docker_scan(f"{scan_id}_{port}", port_req)
+            p_parsed, p_xml, _rc, p_dur = run_docker_scan(f"{scan_id}_{port}", port_req)
             if p_parsed.get("protocols") or p_parsed.get("ciphers") or p_parsed.get("certificates"):
                 tls_ports.append(port)
                 merged_protocols.extend(p_parsed.get("protocols") or [])
@@ -671,8 +699,11 @@ def run_auto_port_scan(scan_id: str, request: dict) -> tuple[dict, str, int, flo
                 merged_findings.extend(p_parsed.get("findings") or [])
                 if p_xml:
                     raw_xml_parts.append(p_xml)
-        except Exception:
-            # Non-TLS open port (e.g. HTTP/80, SSH/22, MySQL/3306 without TLS)
+                log_worker(worker_id, "TLS_SCAN_DONE", f"{host}:{port} completed in {p_dur}s (certs={len(p_parsed.get('certificates') or [])}, ciphers={len(p_parsed.get('ciphers') or [])})")
+            else:
+                log_worker(worker_id, "TLS_SCAN_EMPTY", f"{host}:{port} responded without TLS evidence ({p_dur}s)")
+        except Exception as exc:
+            log_worker(worker_id, "TLS_SCAN_SKIP", f"{host}:{port} no TLS service ({str(exc)[:120]})")
             continue
 
     if not tls_ports:
@@ -761,7 +792,7 @@ def resolve_actual_name(host: str, certs: list[dict] | None = None) -> str:
     return host
 
 
-def run_subnet_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]:
+def run_subnet_scan(scan_id: str, request: dict, worker_id: str = "worker") -> tuple[dict, str, int, float]:
     cidr = str(request["host"]).strip()
     started = time.monotonic()
     net = ipaddress.ip_network(cidr, strict=False)
@@ -769,22 +800,30 @@ def run_subnet_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
         raise RuntimeError(f"Subnet {cidr} is too large ({net.num_addresses} addresses); maximum is /24.")
 
     host_ips = [str(ip) for ip in (net.hosts() if net.prefixlen <= 30 else net)]
+    log_worker(worker_id, "SUBNET_DISCOVERY_START", f"Probing {len(host_ips)} IPs across {cidr} on {len(SUBNET_PROBE_PORTS)} ports")
 
-    def probe_host(ip_str: str) -> tuple[str, list[int]]:
-        open_p = []
-        for p in SUBNET_PROBE_PORTS:
-            try:
-                with socket.create_connection((ip_str, p), timeout=0.5):
-                    open_p.append(p)
-            except OSError:
-                continue
-        return ip_str, open_p
+    pairs = [(ip_str, p) for ip_str in host_ips for p in SUBNET_PROBE_PORTS]
 
-    live_map: list[tuple[str, list[int]]] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=64) as ex:
-        for ip_str, open_p in ex.map(probe_host, host_ips):
-            if open_p:
-                live_map.append((ip_str, open_p))
+    def probe_pair(pair: tuple[str, int]) -> tuple[str, int] | None:
+        ip_str, p = pair
+        try:
+            with socket.create_connection((ip_str, p), timeout=0.35):
+                return ip_str, p
+        except OSError:
+            return None
+
+    open_by_ip: dict[str, list[int]] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=128) as ex:
+        for res in ex.map(probe_pair, pairs):
+            if res is not None:
+                ip_str, p = res
+                open_by_ip.setdefault(ip_str, []).append(p)
+
+    live_map: list[tuple[str, list[int]]] = [(ip, sorted(ports)) for ip, ports in sorted(open_by_ip.items())]
+    disc_dur = round(time.monotonic() - started, 2)
+    log_worker(worker_id, "SUBNET_DISCOVERY_DONE", f"Discovered {len(live_map)} live host(s) in {cidr} ({disc_dur}s)")
+    for ip_str, open_p in live_map:
+        log_worker(worker_id, "SUBNET_HOST_FOUND", f"Live host {ip_str} | open_ports={open_p}")
 
     merged_protocols = []
     merged_ciphers = []
@@ -814,8 +853,15 @@ def run_subnet_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
         ]
 
         for p in open_p:
+            if p in NON_TLS_SKIP_PORTS:
+                log_worker(worker_id, "TLS_SCAN_SKIP", f"Skipping TLS scan on non-TLS port {ip_str}:{p}")
+                continue
+            log_worker(worker_id, "TLS_SCAN_START", f"Running SSLScan on {ip_str}:{p}")
             try:
-                p_parsed, p_xml, _rc, _dur = run_docker_scan(f"{scan_id}_{ip_str.replace('.', '_')}_{p}", {**request, "host": ip_str, "port": p})
+                p_parsed, p_xml, _rc, p_dur = run_docker_scan(
+                    f"{scan_id}_{ip_str.replace('.', '_')}_{p}",
+                    {**request, "host": ip_str, "port": p, "timeout": min(int(request.get("timeout") or 5), 5)},
+                )
                 if p_parsed.get("protocols") or p_parsed.get("ciphers") or p_parsed.get("certificates"):
                     host_tls_ports.append(p)
                     host_protocols.extend(p_parsed.get("protocols") or [])
@@ -835,11 +881,16 @@ def run_subnet_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
                     merged_findings.extend(p_parsed.get("findings") or [])
                     if p_xml:
                         raw_xml_parts.append(p_xml)
-            except Exception:
+                    log_worker(worker_id, "TLS_SCAN_DONE", f"{ip_str}:{p} completed in {p_dur}s (certs={len(c_list)}, ciphers={len(p_parsed.get('ciphers') or [])})")
+                else:
+                    log_worker(worker_id, "TLS_SCAN_EMPTY", f"{ip_str}:{p} no TLS evidence ({p_dur}s)")
+            except Exception as exc:
+                log_worker(worker_id, "TLS_SCAN_SKIP", f"{ip_str}:{p} no TLS service ({str(exc)[:120]})")
                 continue
 
         actual_name = resolve_actual_name(ip_str, host_certs)
         detected_type = detect_asset_type(open_p, host_tls_ports, host_certs, actual_name)
+        log_worker(worker_id, "HOST_TYPED", f"{ip_str} -> name='{actual_name}', type='{detected_type}', open={open_p}, tls={host_tls_ports}")
         host_entry = {
             "host": ip_str,
             "actual_name": actual_name,
@@ -883,26 +934,61 @@ def run_subnet_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
     return parsed, "\n".join(raw_xml_parts), 0, duration
 
 
-def process_job(base_url: str, token: str, worker_id: str, job: dict) -> None:
+def replay_spool(base_url: str, token: str, worker_id: str) -> None:
+    for path in list_spooled_requests(SPOOL_DIR):
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            api_request(
+                base_url,
+                doc["endpoint"],
+                token,
+                method="POST",
+                payload=doc["payload"],
+                timeout=60,
+                extra_headers={"Idempotency-Key": doc["idempotency_key"]},
+            )
+            path.unlink(missing_ok=True)
+            log_worker(worker_id, "SPOOL_REPLAYED", f"Replayed spooled delivery {path.name}")
+        except Exception as exc:
+            log_worker(worker_id, "SPOOL_RETRY_DEFERRED", f"Deferred {path.name}: {exc}", level="ERROR")
+            break
+
+
+def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dict | None = None) -> None:
     scan_id = job["id"]
     request = job.get("request") or {"host": job["host"], "port": job["port"]}
     started_at = now_iso()
+    tools = tools or detect_tools()
     scan_mode = str(request.get("scan_mode") or ("subnet" if "/" in str(request.get("host") or "") else "host")).lower()
     req_host = str(request.get("host") or "")
     req_port = int(request.get("port") or 0)
     is_subnet = scan_mode == "subnet" or ("/" in req_host and "://" not in req_host)
     target_label = f"{req_host} (subnet)" if is_subnet else (f"{req_host}:{req_port}" if req_port > 0 else f"{req_host} (auto-discover ports)")
+    bundle = RunBundle(SCAN_DIR, scan_id)
     log_worker(worker_id, "INCOMING_JOB", f"Received {scan_mode} scan {scan_id} -> {target_label}", request)
 
     try:
+        validate_target_string(req_host)
+        bundle.emit_event("scope", "job.accepted", "accepted", {"target": req_host, "port": req_port, "mode": scan_mode})
+        bundle.write_stage("01-accepted.json", "scope_validation", {
+            "target": req_host,
+            "port": req_port,
+            "scan_mode": scan_mode,
+            "status": "accepted",
+        })
+
+        bundle.emit_event("liveness", "liveness.started", "running", {"target": req_host})
         if scan_mode == "cbom-lens":
             parsed, raw_xml, exit_code, duration = run_cbom_lens_scan(scan_id, request)
         elif is_subnet:
-            parsed, raw_xml, exit_code, duration = run_subnet_scan(scan_id, request)
+            parsed, raw_xml, exit_code, duration = run_subnet_scan(scan_id, request, worker_id=worker_id)
         elif req_port == 0:
-            parsed, raw_xml, exit_code, duration = run_auto_port_scan(scan_id, request)
+            parsed, raw_xml, exit_code, duration = run_auto_port_scan(scan_id, request, worker_id=worker_id)
         else:
+            log_worker(worker_id, "TLS_SCAN_START", f"Running SSLScan on {req_host}:{req_port}")
             parsed, raw_xml, exit_code, duration = run_docker_scan(scan_id, request)
+            log_worker(worker_id, "TLS_SCAN_DONE", f"{req_host}:{req_port} completed in {duration}s")
+
         if not parsed.get("actual_asset_name"):
             parsed["actual_asset_name"] = resolve_actual_name(req_host, parsed.get("certificates"))
         if not parsed.get("detected_asset_type"):
@@ -916,56 +1002,126 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict) -> None:
                     parsed.get("actual_asset_name") or req_host,
                 )
             )
+
+        open_ports = parsed.get("discovered_open_ports") or ([req_port] if req_port > 0 else [])
+        live_assets = parsed.get("discovered_hosts") or [{
+            "host": req_host,
+            "actual_name": parsed.get("actual_asset_name"),
+            "asset_type": parsed.get("detected_asset_type"),
+            "open_ports": open_ports,
+            "tls_ports": parsed.get("tls_ports") or ([req_port] if req_port > 0 else []),
+        }]
+        bundle.write_stage("02-liveness.json", "liveness", {"target": req_host, "open_ports": open_ports, "live_count": len(live_assets)})
+        bundle.write_stage("03-live-assets.json", "live_assets", {"live_assets": live_assets})
+        bundle.write_stage("04-asset-types.json", "asset_typing", {
+            "assets": [{"host": a.get("host"), "actual_name": a.get("actual_name"), "asset_type": a.get("asset_type"), "confidence": "high"} for a in live_assets]
+        })
+
+        planned_checks = []
+        for p in open_ports[:10]:
+            planned_checks.extend([{"port": p, **c} for c in plan_checks_for_port(int(p), tools)])
+        bundle.write_stage("05-scan-plan.json", "scan_plan", {"planned_checks": planned_checks})
+        bundle.write_stage("06-scan-progress.json", "scan_progress", {"status": "completed", "duration_seconds": duration})
+
+        observations = build_observations(scan_id, parsed, tools)
+        bundle.write_stage("07-observations.json", "observations", {"count": len(observations)})
+        cbom_doc = parsed.get("cbom_document") or build_cbom_17(scan_id, parsed)
+        bundle.write_stage("08-cbom-status.json", "cbom", {
+            "spec_version": cbom_doc.get("specVersion", "1.7"),
+            "components_count": len(cbom_doc.get("components") or []),
+            "status": "validated",
+        })
+
+        unsupported_checks = [c for c in planned_checks if c.get("status") == "unsupported"]
+        coverage = {
+            "status": "discovered" if (parsed.get("ciphers") or parsed.get("certificates")) else "partially_discovered",
+            "live_assets_count": len(live_assets),
+            "observations_count": len(observations),
+            "attempted_checks": len(planned_checks),
+            "unsupported_checks": len(unsupported_checks),
+            "unsupported_tools": sorted({c["tool"] for c in unsupported_checks}),
+        }
+        parsed["observations"] = observations
+        parsed["coverage"] = coverage
+        parsed["cbom_document"] = cbom_doc
+        parsed["run_id"] = bundle.run_id
+
         assessment = evaluate_risks(
             parsed,
             job.get("context"),
             int(job.get("context_revision") or 0),
         )
         discovery_status = "Completed with Warnings" if parsed.get("findings") else "Completed"
-        api_request(
-            base_url,
-            "/api/worker/results",
-            token,
-            method="POST",
-            payload={
-                "scan_id": scan_id,
-                "worker_id": worker_id,
-                "status": discovery_status,
-                "discovery_status": discovery_status,
-                "exit_code": exit_code,
-                "duration_seconds": duration,
-                "started_at": started_at,
-                "completed_at": now_iso(),
-                "message": f"Scan completed ({len(assessment['risks'])} risk finding(s) evaluated).",
-                "request": request,
-                "result": parsed,
-                "raw_xml": raw_xml,
-                "assessment": assessment,
-            },
-            timeout=60,
-        )
-        log_worker(worker_id, "OUTGOING_RESULT", f"Uploaded results for scan {scan_id} ({duration}s)", {
+        result_payload = {
+            "schema_version": SCHEMA_VERSION,
             "scan_id": scan_id,
+            "run_id": bundle.run_id,
+            "worker_id": worker_id,
             "status": discovery_status,
-            "actual_asset_name": parsed.get("actual_asset_name"),
-            "detected_asset_type": parsed.get("detected_asset_type"),
-            "open_ports": parsed.get("discovered_open_ports", []),
-            "live_hosts_count": parsed.get("live_hosts_count", 0),
-        })
+            "discovery_status": discovery_status,
+            "exit_code": exit_code,
+            "duration_seconds": duration,
+            "started_at": started_at,
+            "completed_at": now_iso(),
+            "message": f"Scan completed ({len(assessment['risks'])} risk finding(s), {len(observations)} observation(s)).",
+            "request": request,
+            "result": parsed,
+            "raw_xml": raw_xml,
+            "assessment": assessment,
+        }
+        sanitized_payload, hit_key = sanitize_payload(result_payload)
+        if hit_key:
+            log_worker(worker_id, "REDACTION_ALERT", f"Private key header detected and redacted in scan {scan_id}", level="ERROR")
+
+        idem = idempotency_key(scan_id, "/api/worker/results", sanitized_payload)
+        try:
+            api_request(
+                base_url,
+                "/api/worker/results",
+                token,
+                method="POST",
+                payload=sanitized_payload,
+                timeout=60,
+                extra_headers={"Idempotency-Key": idem},
+            )
+            bundle.write_stage("09-delivery.json", "delivery", {"status": "succeeded", "idempotency_key": idem})
+            bundle.emit_event("delivery", "delivery.succeeded", "succeeded", {"idempotency_key": idem})
+            log_worker(worker_id, "OUTGOING_RESULT", f"Uploaded results for scan {scan_id} ({duration}s)", {
+                "scan_id": scan_id,
+                "run_id": bundle.run_id,
+                "status": discovery_status,
+                "actual_asset_name": parsed.get("actual_asset_name"),
+                "detected_asset_type": parsed.get("detected_asset_type"),
+                "open_ports": parsed.get("discovered_open_ports", []),
+                "live_hosts_count": parsed.get("live_hosts_count", 0),
+                "observations_count": len(observations),
+            })
+        except Exception as upload_err:
+            spool_path = spool_request(SPOOL_DIR, "/api/worker/results", sanitized_payload, idem)
+            bundle.write_stage("09-delivery.json", "delivery", {"status": "spooled", "spool_file": spool_path.name, "error": str(upload_err)})
+            bundle.emit_event("delivery", "delivery.failed", "spooled", {"error": str(upload_err)})
+            log_worker(worker_id, "OUTGOING_SPOOLED", f"Spooled results for scan {scan_id} to {spool_path.name}: {upload_err}", level="ERROR")
+
+        bundle.finalize("succeeded", tools, coverage, observations, cbom_doc)
     except Exception as exc:
+        bundle.emit_event("job", "job.failed", "failed", {"error": str(exc)})
+        bundle.finalize("failed", tools, {"status": "failed", "error": str(exc)}, [], None)
         log_worker(worker_id, "SCAN_FAILED", f"Scan {scan_id} failed: {exc}", {"scan_id": scan_id}, level="ERROR")
         try:
+            fail_payload = {
+                "schema_version": SCHEMA_VERSION,
+                "scan_id": scan_id,
+                "worker_id": worker_id,
+                "message": str(exc),
+                "exit_code": 1,
+            }
             api_request(
                 base_url,
                 "/api/worker/fail",
                 token,
                 method="POST",
-                payload={
-                    "scan_id": scan_id,
-                    "worker_id": worker_id,
-                    "message": str(exc),
-                    "exit_code": 1,
-                },
+                payload=fail_payload,
+                extra_headers={"Idempotency-Key": idempotency_key(scan_id, "/api/worker/fail", fail_payload)},
             )
             log_worker(worker_id, "OUTGOING_FAIL", f"Reported failure for scan {scan_id} to backend", {"scan_id": scan_id})
         except Exception as report_err:
@@ -996,28 +1152,62 @@ def main() -> int:
         help="Seconds between job polls when Docker is idle (default: 120s / 2 minutes)",
     )
     parser.add_argument("--once", action="store_true", help="Poll once and exit")
-    parser.add_argument("--scan", help="Run a one-off scan (host:port) and push directly to Node.js API")
+    parser.add_argument("--scan", help="Run a one-off scan (host or host:port) and push directly to Node.js API")
+    parser.add_argument("--doctor", action="store_true", help="Check installed scanner tools, versions, and config")
+    parser.add_argument("--dry-run", metavar="TARGET", help="Validate target and print planned checks without sending packets")
     args = parser.parse_args()
+
+    tools = detect_tools()
+    if args.doctor:
+        print(json.dumps({
+            "schema_version": SCHEMA_VERSION,
+            "worker_id": args.worker_id,
+            "hostname": socket.gethostname(),
+            "api_url": args.api_url,
+            "token_configured": bool(args.token),
+            "tools": tools,
+            "spool_pending": len(list_spooled_requests(SPOOL_DIR)),
+        }, indent=2))
+        return 0
+
+    if args.dry_run:
+        target = validate_target_string(args.dry_run)
+        is_sub = "/" in target and "://" not in target
+        plan = {
+            "schema_version": SCHEMA_VERSION,
+            "dry_run": True,
+            "target": target,
+            "mode": "subnet" if is_sub else "host",
+            "planned_checks_port_443": plan_checks_for_port(443, tools),
+            "planned_checks_port_22": plan_checks_for_port(22, tools),
+            "tools": {k: v["status"] for k, v in tools.items()},
+        }
+        print(json.dumps(plan, indent=2))
+        return 0
+
     if not args.token:
         print("ERROR: WORKER_TOKEN is missing. Set WORKER_TOKEN in worker/.env or pass --token.", file=sys.stderr)
         return 1
 
     if args.scan:
-        if ":" in args.scan:
+        if ":" in args.scan and "/" not in args.scan:
             host, port_str = args.scan.rsplit(":", 1)
             port = int(port_str)
         else:
-            host, port = args.scan, 443
+            host, port = args.scan, 0
         job_id = os.urandom(6).hex()
         process_job(
             args.api_url,
             args.token,
             args.worker_id,
             {"id": job_id, "host": host, "port": port, "request": {"host": host, "port": port, "timeout": 10}},
+            tools=tools,
         )
         return 0
 
-    log_worker(args.worker_id, "STARTUP", f"Starting worker -> {args.api_url} (idle poll every {int(args.poll_interval)}s)")
+    log_worker(args.worker_id, "STARTUP", f"Starting worker -> {args.api_url} (idle poll every {int(args.poll_interval)}s)", {
+        "tools": {k: v["status"] for k, v in tools.items()},
+    })
     last_heartbeat = 0.0
 
     while True:
@@ -1035,6 +1225,11 @@ def main() -> int:
                         "hostname": socket.gethostname(),
                         "docker_available": docker_ok,
                         "scanner_version": version,
+                        "metadata": {
+                            "schema_version": SCHEMA_VERSION,
+                            "tools": tools,
+                            "spool_pending": len(list_spooled_requests(SPOOL_DIR)),
+                        },
                     },
                 )
                 log_worker(args.worker_id, "OUTGOING_HEARTBEAT", f"Heartbeat sent ({version})", {"docker_available": docker_ok})
@@ -1042,11 +1237,13 @@ def main() -> int:
                 log_worker(args.worker_id, "HEARTBEAT_ERROR", f"Heartbeat error: {exc}", level="ERROR")
             last_heartbeat = now
 
+        replay_spool(args.api_url, args.token, args.worker_id)
+
         try:
             resp = api_request(args.api_url, f"/api/worker/jobs?worker_id={args.worker_id}", args.token)
             job = resp.get("job")
             if job:
-                process_job(args.api_url, args.token, args.worker_id, job)
+                process_job(args.api_url, args.token, args.worker_id, job, tools=tools)
                 if args.once:
                     return 0
                 continue
