@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cryptoinv-agent"
+version = "2.0.0"
+description = "Enterprise Cryptographic Discovery & CBOM Collector Agent"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi==0.115.6",
+    "uvicorn==0.34.0",
+    "pydantic==2.10.4",
+    "typer==0.15.1",
+    "jsonschema==4.23.0",
+    "PyYAML==6.0.2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==8.3.4",
+    "httpx==0.28.1",
+    "mypy==1.14.1",
+    "types-jsonschema==4.23.0.20241208",
+    "types-PyYAML==6.0.12.20241230",
+]
+
+[project.scripts]
+cryptoinv = "cryptoinv_agent.cli:app"
+cryptoinv-agent = "cryptoinv_agent.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["cryptoinv_agent"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_ignores = true
+disallow_untyped_defs = true
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
