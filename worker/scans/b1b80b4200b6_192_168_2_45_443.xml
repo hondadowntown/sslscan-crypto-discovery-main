@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document title="SSLScan Results" version="2.1.5" web="http://github.com/rbsec/sslscan">
+ <ssltest host="192.168.2.45" sniname="192.168.2.45" port="443">
+  <protocol type="ssl" version="2" enabled="0" />
+  <protocol type="ssl" version="3" enabled="0" />
+  <protocol type="tls" version="1.0" enabled="1" />
+  <protocol type="tls" version="1.1" enabled="1" />
+  <protocol type="tls" version="1.2" enabled="1" />
+  <protocol type="tls" version="1.3" enabled="0" />
+  <fallback supported="1" />
+  <renegotiation supported="1" secure="1" />
+  <compression supported="0" />
+  <heartbleed sslversion="TLSv1.2" vulnerable="0" />
+  <heartbleed sslversion="TLSv1.1" vulnerable="0" />
+  <heartbleed sslversion="TLSv1.0" vulnerable="0" />
+  <cipher status="preferred" sslversion="TLSv1.2" bits="256" cipher="ECDHE-RSA-AES256-GCM-SHA384" id="0xC030" strength="strong" curve="P-256" ecdhebits="256" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="128" cipher="ECDHE-RSA-AES128-GCM-SHA256" id="0xC02F" strength="strong" curve="P-256" ecdhebits="256" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="256" cipher="DHE-RSA-AES256-GCM-SHA384" id="0x009F" strength="strong" dhebits="1024" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="128" cipher="DHE-RSA-AES128-GCM-SHA256" id="0x009E" strength="strong" dhebits="1024" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="128" cipher="DHE-RSA-AES128-SHA256" id="0x0067" strength="acceptable" dhebits="1024" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="128" cipher="DHE-RSA-AES128-SHA" id="0x0033" strength="acceptable" dhebits="1024" />
+  <cipher status="preferred" sslversion="TLSv1.1" bits="128" cipher="DHE-RSA-AES128-SHA" id="0x0033" strength="acceptable" dhebits="1024" />
+  <cipher status="preferred" sslversion="TLSv1.0" bits="128" cipher="DHE-RSA-AES128-SHA" id="0x0033" strength="acceptable" dhebits="1024" />
+  <group sslversion="TLSv1.2" bits="141" name="sect283k1" id="0x0009" />
+  <group sslversion="TLSv1.2" bits="141" name="sect283r1" id="0x000a" />
+  <group sslversion="TLSv1.2" bits="204" name="sect409k1" id="0x000b" />
+  <group sslversion="TLSv1.2" bits="204" name="sect409r1" id="0x000c" />
+  <group sslversion="TLSv1.2" bits="285" name="sect571k1" id="0x000d" />
+  <group sslversion="TLSv1.2" bits="285" name="sect571r1" id="0x000e" />
+  <group sslversion="TLSv1.2" bits="128" name="secp256k1" id="0x0016" />
+  <group sslversion="TLSv1.2" bits="128" name="secp256r1 (NIST P-256)" id="0x0017" />
+  <group sslversion="TLSv1.2" bits="192" name="secp384r1 (NIST P-384)" id="0x0018" />
+  <group sslversion="TLSv1.2" bits="260" name="secp521r1 (NIST P-521)" id="0x0019" />
+  <group sslversion="TLSv1.2" bits="128" name="brainpoolP256r1" id="0x001a" />
+  <group sslversion="TLSv1.2" bits="192" name="brainpoolP384r1" id="0x001b" />
+  <group sslversion="TLSv1.2" bits="256" name="brainpoolP512r1" id="0x001c" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="rsa_pkcs1_sha1" id="0x0201" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="dsa_sha1" id="0x0202" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="ecdsa_sha1" id="0x0203" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="rsa_pkcs1_sha224" id="0x0301" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="dsa_sha224" id="0x0302" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="ecdsa_sha224" id="0x0303" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="rsa_pkcs1_sha256" id="0x0401" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="dsa_sha256" id="0x0402" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="ecdsa_secp256r1_sha256" id="0x0403" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="rsa_pkcs1_sha384" id="0x0501" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="dsa_sha384" id="0x0502" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="ecdsa_secp384r1_sha384" id="0x0503" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="rsa_pkcs1_sha512" id="0x0601" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="dsa_sha512" id="0x0602" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="ecdsa_secp521r1_sha512" id="0x0603" />
+ <certificates>
+  <certificate type="full">
+   <certificate-blob>
+-----BEGIN CERTIFICATE-----
+MIIEETCCAvmgAwIBAgIJALCiEXpn6K2WMA0GCSqGSIb3DQEBCwUAMGUxCzAJBgNV
+BAYTAlVTMRMwEQYDVQQIDApDYWxpZm9ybmlhMREwDwYDVQQHDAhTYW4gSm9zZTEQ
+MA4GA1UECgwHTmV0Z2VhcjEcMBoGA1UEAwwTd3d3LnJvdXRlcmxvZ2luLm5ldDAe
+Fw0yNDAzMTkxNDE2MTNaFw00NDAzMTQxNDE2MTNaMGUxCzAJBgNVBAYTAlVTMRMw
+EQYDVQQIDApDYWxpZm9ybmlhMREwDwYDVQQHDAhTYW4gSm9zZTEQMA4GA1UECgwH
+TmV0Z2VhcjEcMBoGA1UEAwwTd3d3LnJvdXRlcmxvZ2luLm5ldDCCASIwDQYJKoZI
+hvcNAQEBBQADggEPADCCAQoCggEBALb011DVyS/6ty9QSt1fmuUbOmmMW1HbWKjR
+37dlC9g8p1J1joEifCVySk+VxGbKzWZSB+igJRo2Suc8XWf4iqabwgxCalZkD0kG
+CKhCDRG6ckRwUF8qfShYddWs34UXQbVDEVyU1vVoOznkgmqrZZmceU5C01j4RB5M
+AMQCORXdjqkS5sWgyx799sCPxjDvV+dWW17IhqKHNyHZ6C1e1YOKknqTNxmSGAS3
+5H0vxDNcz7J6pt7rSYpDqcM9hgbufQEhr4/RykIxFgLyhCtyCXyaBIzIberwNhgU
+jfqFKJK4TnPpW/FcIzTxjcf3VVTXqIN55rdAyMxrRWoITk7Js40CAwEAAaOBwzCB
+wDALBgNVHQ8EBAMCBLAwEwYDVR0lBAwwCgYIKwYBBQUHAwEwgZsGA1UdEQSBkzCB
+kIITd3d3LnJvdXRlcmxvZ2luLm5ldIIPcm91dGVybG9naW4ubmV0ghF3d3cub3Ji
+aWxvZ2luLmNvbYINb3JiaWxvZ2luLm5ldIIPcm91dGVybG9naW4uY29tgg1vcmJp
+bG9naW4uY29tghN3d3cucm91dGVybG9naW4uY29tghF3d3cub3JiaWxvZ2luLm5l
+dDANBgkqhkiG9w0BAQsFAAOCAQEAre01NuMs8NdroqUy4fiD6ykC1EppOuiDReHo
+7VYho2KOQ4nFhdAQniTwOeG5fBHqGRTd/Wm1luJBireKwUePRj981qcoa2ojy0D1
+wdPqYtXXQ3s4UnYzpKe7iCrXpSDxGRs98dUuNr2YfMneTTzSddCmpnmg4o+dl33Q
+l0ocwrrhVGgDJv8/kxNi/UnMYBmhv2fOrzldaz1+egeg8HH5yqwHMZXGiXOABmpm
+k3LxAUUaYOJUlbCb4CM6X9uaF7f108PYrBz6aPHA4auy1CxtBq+4wcb4TyJLZixh
+mnxlhYX8Qf4ZWQ5btyGHvdbCii1+87jlPB1dScU6Ut8ZdV8a8A==
+-----END CERTIFICATE-----
+   </certificate-blob>
+   <version>2</version>
+   <serial>b0:a2:11:7a:67:e8:ad:96</serial>
+   <signature-algorithm>    Signature Algorithm: sha256WithRSAEncryption
+</signature-algorithm>
+   <issuer><![CDATA[/C=US/ST=California/L=San Jose/O=Netgear/CN=www.routerlogin.net]]></issuer>
+   <not-valid-before>Mar 19 14:16:13 2024 GMT</not-valid-before>
+   <not-valid-after>Mar 14 14:16:13 2044 GMT</not-valid-after>
+   <subject><![CDATA[/C=US/ST=California/L=San Jose/O=Netgear/CN=www.routerlogin.net]]></subject>
+   <pk-algorithm>NULL</pk-algorithm>
+   <pk error="false" type="RSA" bits="2048">
+    RSA Public-Key: (2048 bit)
+    Modulus:
+        00:b6:f4:d7:50:d5:c9:2f:fa:b7:2f:50:4a:dd:5f:
+        9a:e5:1b:3a:69:8c:5b:51:db:58:a8:d1:df:b7:65:
+        0b:d8:3c:a7:52:75:8e:81:22:7c:25:72:4a:4f:95:
+        c4:66:ca:cd:66:52:07:e8:a0:25:1a:36:4a:e7:3c:
+        5d:67:f8:8a:a6:9b:c2:0c:42:6a:56:64:0f:49:06:
+        08:a8:42:0d:11:ba:72:44:70:50:5f:2a:7d:28:58:
+        75:d5:ac:df:85:17:41:b5:43:11:5c:94:d6:f5:68:
+        3b:39:e4:82:6a:ab:65:99:9c:79:4e:42:d3:58:f8:
+        44:1e:4c:00:c4:02:39:15:dd:8e:a9:12:e6:c5:a0:
+        cb:1e:fd:f6:c0:8f:c6:30:ef:57:e7:56:5b:5e:c8:
+        86:a2:87:37:21:d9:e8:2d:5e:d5:83:8a:92:7a:93:
+        37:19:92:18:04:b7:e4:7d:2f:c4:33:5c:cf:b2:7a:
+        a6:de:eb:49:8a:43:a9:c3:3d:86:06:ee:7d:01:21:
+        af:8f:d1:ca:42:31:16:02:f2:84:2b:72:09:7c:9a:
+        04:8c:c8:6d:ea:f0:36:18:14:8d:fa:85:28:92:b8:
+        4e:73:e9:5b:f1:5c:23:34:f1:8d:c7:f7:55:54:d7:
+        a8:83:79:e6:b7:40:c8:cc:6b:45:6a:08:4e:4e:c9:
+        b3:8d
+    Exponent: 65537 (0x10001)
+   </pk>
+   <X509v3-Extensions>
+    <extension name="X509v3 Key Usage"><![CDATA[Digital Signature, Key Encipherment, Data Encipherment]]></extension>
+    <extension name="X509v3 Extended Key Usage"><![CDATA[TLS Web Server Authentication]]></extension>
+    <extension name="X509v3 Subject Alternative Name"><![CDATA[DNS:www.routerlogin.net, DNS:routerlogin.net, DNS:www.orbilogin.com, DNS:orbilogin.net, DNS:routerlogin.com, DNS:orbilogin.com, DNS:www.routerlogin.com, DNS:www.orbilogin.net]]></extension>
+   </X509v3-Extensions>
+  </certificate>
+  <certificate type="short">
+   <signature-algorithm>sha256WithRSAEncryption</signature-algorithm>
+   <pk error="false" type="RSA" bits="2048" />
+   <subject><![CDATA[www.routerlogin.net]]></subject>
+   <altnames><![CDATA[DNS:www.routerlogin.net, DNS:routerlogin.net, DNS:www.orbilogin.com, DNS:orbilogin.net, DNS:routerlogin.com, DNS:orbilogin.com, DNS:www.routerlogin.com, DNS:www.orbilogin.net]]></altnames>
+   <issuer><![CDATA[www.routerlogin.net]]></issuer>
+   <self-signed>true</self-signed>
+   <not-valid-before>Mar 19 14:16:13 2024 GMT</not-valid-before>
+   <not-yet-valid>false</not-yet-valid>
+   <not-valid-after>Mar 14 14:16:13 2044 GMT</not-valid-after>
+   <expired>false</expired>
+  </certificate>
+ </certificates>
+ </ssltest>
+</document>

@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document title="SSLScan Results" version="2.1.5" web="http://github.com/rbsec/sslscan">
+ <ssltest host="192.168.2.3" sniname="192.168.2.3" port="8443">
+  <protocol type="ssl" version="2" enabled="0" />
+  <protocol type="ssl" version="3" enabled="0" />
+  <protocol type="tls" version="1.0" enabled="0" />
+  <protocol type="tls" version="1.1" enabled="0" />
+  <protocol type="tls" version="1.2" enabled="1" />
+  <protocol type="tls" version="1.3" enabled="0" />
+  <fallback supported="1" />
+  <renegotiation supported="0" secure="0" />
+  <compression supported="0" />
+  <heartbleed sslversion="TLSv1.2" vulnerable="0" />
+  <cipher status="preferred" sslversion="TLSv1.2" bits="256" cipher="ECDHE-RSA-CHACHA20-POLY1305" id="0xCCA8" strength="strong" curve="25519" ecdhebits="253" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="128" cipher="ECDHE-RSA-AES128-GCM-SHA256" id="0xC02F" strength="strong" curve="25519" ecdhebits="253" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="256" cipher="ECDHE-RSA-AES256-SHA" id="0xC014" strength="acceptable" curve="25519" ecdhebits="253" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="128" cipher="ECDHE-RSA-AES128-SHA" id="0xC013" strength="acceptable" curve="25519" ecdhebits="253" />
+  <group sslversion="TLSv1.2" bits="128" name="secp256r1 (NIST P-256)" id="0x0017" />
+  <group sslversion="TLSv1.2" bits="192" name="secp384r1 (NIST P-384)" id="0x0018" />
+  <group sslversion="TLSv1.2" bits="128" name="x25519" id="0x001d" />
+ <certificates>
+  <certificate type="full">
+   <certificate-blob>
+-----BEGIN CERTIFICATE-----
+MIID+zCCAuOgAwIBAgIILJxTczOi1L8wDQYJKoZIhvcNAQELBQAwgYsxCzAJBgNV
+BAYTAlVTMRMwEQYDVQQIDApXYXNoaW5ndG9uMREwDwYDVQQHDAhLaXJrbGFuZDET
+MBEGA1UECgwKR29vZ2xlIEluYzERMA8GA1UECwwIV2lkZXZpbmUxLDAqBgNVBAMM
+I1RDTCBUViBHMDggTWVkaWF0ZWsgTVQ5Njg5IENhc3QgSUNBMB4XDTI1MDcyOTEz
+MjI0NFoXDTQ1MDcyOTEzMjI0NFowezELMAkGA1UEBhMCVVMxEzARBgNVBAgMCldh
+c2hpbmd0b24xETAPBgNVBAcMCEtpcmtsYW5kMRMwEQYDVQQKDApHb29nbGUgSW5j
+MREwDwYDVQQLDAhXaWRldmluZTEcMBoGA1UEAwwTMzIxNDUzNTk4ODI4ODM0NTI3
+OTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBANoTP4D5yH5iazcci+D0
+r86Qt2htfpQiO60qAxxpvIv60Qernn05MXD33CzOvuTE+HuOt4zt5HezlGYFzSr1
+Xc5RPZ9BAAb0dZMAKP4nCaM8g4PafUPWXb9Msopc6nCBXfd0iRQFTU2DJOj200uN
+Vf1PgPv/pe+KPTlgs75jyuiEQk0Nni2JGw6l9CCBuP/gdSZGwAB59FYJ2igTH9GT
+KUJZT6DmZxT7rM+08aflQmQGGARTwoYPufhVW//ly0J1Y5XcVKCPZsMUUpW131D8
+QZedYECSiP9uIC7R5HPWJ8NlK45ymglLA6RZDYRIucNfGTk7PN1y40VKcj5O6dkp
+7gcCAwEAAaNyMHAwDAYDVR0TAQH/BAIwADALBgNVHQ8EBAMCB4AwEwYDVR0lBAww
+CgYIKwYBBQUHAwIwHQYDVR0OBBYEFNBs/J8UM7JyW2qRr72BkzylAghtMB8GA1Ud
+IwQYMBaAFKnGa1bJE6OHjbctjsyIz5WgGHc2MA0GCSqGSIb3DQEBCwUAA4IBAQCE
++xfXnj2HoB0tINIi9IsfUe6XezEVxbDy9oa4REkS9j/SENUwRHMv6cTYVE9uaTOx
+wmUxTSWTDPxrMs07z4siMUWO/IrFkwiBR+ckApb68rLDj0ZTdAstCpM8cE1wM4eB
+MPjiq4zgIN8+Wmgx3IKL0tV9OrvE4eMHHfkgV1eo1l4xKNEzinAloIybbuqnTVcf
+fKLqufpmpPhSbtOsjd/cLnFRPKUiio/dN04odlZ9aTsjahC63EiQpFbavZi0nEJI
+4iF86aNHd2QYi7FthgQkeX0vcCDMeMW77Q32/u57AyZF5VpFGR2nTToltdFMDUA1
+5qQXvHDp6xFdemzA5uq1
+-----END CERTIFICATE-----
+   </certificate-blob>
+   <version>2</version>
+   <serial>2c:9c:53:73:33:a2:d4:bf</serial>
+   <signature-algorithm>    Signature Algorithm: sha256WithRSAEncryption
+</signature-algorithm>
+   <issuer><![CDATA[/C=US/ST=Washington/L=Kirkland/O=Google Inc/OU=Widevine/CN=TCL TV G08 Mediatek MT9689 Cast ICA]]></issuer>
+   <not-valid-before>Jul 29 13:22:44 2025 GMT</not-valid-before>
+   <not-valid-after>Jul 29 13:22:44 2045 GMT</not-valid-after>
+   <subject><![CDATA[/C=US/ST=Washington/L=Kirkland/O=Google Inc/OU=Widevine/CN=3214535988288345279]]></subject>
+   <pk-algorithm>NULL</pk-algorithm>
+   <pk error="false" type="RSA" bits="2048">
+    RSA Public-Key: (2048 bit)
+    Modulus:
+        00:da:13:3f:80:f9:c8:7e:62:6b:37:1c:8b:e0:f4:
+        af:ce:90:b7:68:6d:7e:94:22:3b:ad:2a:03:1c:69:
+        bc:8b:fa:d1:07:ab:9e:7d:39:31:70:f7:dc:2c:ce:
+        be:e4:c4:f8:7b:8e:b7:8c:ed:e4:77:b3:94:66:05:
+        cd:2a:f5:5d:ce:51:3d:9f:41:00:06:f4:75:93:00:
+        28:fe:27:09:a3:3c:83:83:da:7d:43:d6:5d:bf:4c:
+        b2:8a:5c:ea:70:81:5d:f7:74:89:14:05:4d:4d:83:
+        24:e8:f6:d3:4b:8d:55:fd:4f:80:fb:ff:a5:ef:8a:
+        3d:39:60:b3:be:63:ca:e8:84:42:4d:0d:9e:2d:89:
+        1b:0e:a5:f4:20:81:b8:ff:e0:75:26:46:c0:00:79:
+        f4:56:09:da:28:13:1f:d1:93:29:42:59:4f:a0:e6:
+        67:14:fb:ac:cf:b4:f1:a7:e5:42:64:06:18:04:53:
+        c2:86:0f:b9:f8:55:5b:ff:e5:cb:42:75:63:95:dc:
+        54:a0:8f:66:c3:14:52:95:b5:df:50:fc:41:97:9d:
+        60:40:92:88:ff:6e:20:2e:d1:e4:73:d6:27:c3:65:
+        2b:8e:72:9a:09:4b:03:a4:59:0d:84:48:b9:c3:5f:
+        19:39:3b:3c:dd:72:e3:45:4a:72:3e:4e:e9:d9:29:
+        ee:07
+    Exponent: 65537 (0x10001)
+   </pk>
+   <X509v3-Extensions>
+    <extension name="X509v3 Basic Constraints" level="critical"><![CDATA[CA:FALSE]]></extension>
+    <extension name="X509v3 Key Usage"><![CDATA[Digital Signature]]></extension>
+    <extension name="X509v3 Extended Key Usage"><![CDATA[TLS Web Client Authentication]]></extension>
+    <extension name="X509v3 Subject Key Identifier"><![CDATA[D0:6C:FC:9F:14:33:B2:72:5B:6A:91:AF:BD:81:93:3C:A5:02:08:6D]]></extension>
+    <extension name="X509v3 Authority Key Identifier"><![CDATA[A9:C6:6B:56:C9:13:A3:87:8D:B7:2D:8E:CC:88:CF:95:A0:18:77:36]]></extension>
+   </X509v3-Extensions>
+  </certificate>
+  <certificate type="short">
+   <signature-algorithm>sha256WithRSAEncryption</signature-algorithm>
+   <pk error="false" type="RSA" bits="2048" />
+   <subject><![CDATA[3214535988288345279]]></subject>
+   <issuer><![CDATA[TCL TV G08 Mediatek MT9689 Cast ICA]]></issuer>
+   <self-signed>false</self-signed>
+   <not-valid-before>Jul 29 13:22:44 2025 GMT</not-valid-before>
+   <not-yet-valid>false</not-yet-valid>
+   <not-valid-after>Jul 29 13:22:44 2045 GMT</not-valid-after>
+   <expired>false</expired>
+  </certificate>
+ </certificates>
+ </ssltest>
+</document>

@@ -1,0 +1,9 @@
+{
+  "schema_version": "2.0",
+  "job_id": "b1b80b4200b6",
+  "run_id": "RUN-20261203T170217Z-b1b80b4200b6",
+  "stage": "scan_progress",
+  "generated_at": "2026-12-03T17:08:53.274465+00:00",
+  "status": "completed",
+  "duration_seconds": 395.92
+}

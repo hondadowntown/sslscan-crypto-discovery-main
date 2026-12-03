@@ -1,0 +1,10 @@
+{
+  "schema_version": "2.0",
+  "job_id": "b1b80b4200b6",
+  "run_id": "RUN-20261203T170217Z-b1b80b4200b6",
+  "stage": "cbom",
+  "generated_at": "2026-12-03T17:08:53.311370+00:00",
+  "spec_version": "1.7",
+  "components_count": 85,
+  "status": "validated"
+}

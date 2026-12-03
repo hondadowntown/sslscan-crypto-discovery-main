@@ -93,9 +93,14 @@ export const DEFAULT_HEATMAP = [5, 4, 3, 2, 1].map((impact) => ({
 
 export function sevBadge(sev) {
   const s = String(sev || 'unknown').toLowerCase();
-  if (s === 'critical' || s === 'failed') return 'badge critical';
-  if (s === 'high' || s === 'completed with warnings' || s === 'request sent' || s === 'running' || s === 'assessing') return 'badge high';
-  if (s === 'medium' || s === 'request created' || s === 'queued') return 'badge medium';
-  if (s === 'low' || s === 'completed') return 'badge low';
+  if (s === 'request created' || s === 'queued' || s === 'saved') return 'badge status-created';
+  if (s === 'request sent' || s === 'running' || s === 'assessing') return 'badge status-sent';
+  if (s === 'completed' || s === 'ready' || s === 'started') return 'badge status-completed';
+  if (s === 'completed with warnings') return 'badge status-warn';
+  if (s === 'failed') return 'badge status-failed';
+  if (s === 'critical') return 'badge critical';
+  if (s === 'high') return 'badge high';
+  if (s === 'medium') return 'badge medium';
+  if (s === 'low') return 'badge low';
   return 'badge unknown';
 }

@@ -19,6 +19,7 @@ import AuditLogsPage from './pages/AuditLogsPage.jsx';
 import RiskRegisterPage from './pages/RiskRegisterPage.jsx';
 import QuantumReadinessPage from './pages/QuantumReadinessPage.jsx';
 import Sidebar from './components/Sidebar.jsx';
+import ScanInspectDrawer from './components/ScanInspectDrawer.jsx';
 
 const NAV_DEFINE = [
   { id: 'new', label: 'Engagement & Scope' },
@@ -302,6 +303,7 @@ export default function App() {
                 confidentiality_period: scopeForm.confidentiality_period,
                 hosting_type: scope.hosting_platform,
                 deployment_type: scopeForm.deployment_model,
+                discovery_method: scope.discovery_method,
                 location: scope.location,
                 asset_name: asset.asset_name || scopeForm.application_name,
                 ip_address: target,
@@ -335,6 +337,7 @@ export default function App() {
               confidentiality_period: scopeForm.confidentiality_period,
               hosting_type: scope.hosting_platform,
               deployment_type: scopeForm.deployment_model,
+              discovery_method: scope.discovery_method,
               location: scope.location,
               asset_name: `${scopeForm.application_name} (${t})`,
               ip_address: t,
@@ -577,71 +580,95 @@ export default function App() {
       />
 
       <main>
-        <div className="top">
-          <p className="eyebrow">{currentTab.group} / {currentTab.label}</p>
-          <div className="org-badge">
-            <span aria-hidden="true">&#127970;</span>
-            <div>
-              <strong>Zeno Quantum Clarity</strong>
-              <small>Post-Quantum Crypto Discovery</small>
+        <div className="app-topbar">
+          <div className="app-topbar-left">
+            <div className="app-breadcrumb">
+              <span className="app-crumb-group">{currentTab.group}</span>
+              <span className="app-crumb-sep" aria-hidden="true">/</span>
+              <span className="app-crumb-page">{currentTab.label}</span>
             </div>
+            <div className="app-title-row">
+              <h1>{currentTab.label}</h1>
+              {(() => {
+                const onlineWorkers = workers.filter((w) => String(w.status || '').toLowerCase() === 'online').length;
+                return (
+                  <span className={`app-worker-pill ${onlineWorkers > 0 ? 'online' : ''}`}>
+                    <span className="app-worker-dot" />
+                    {onlineWorkers > 0 ? `${onlineWorkers} Scanner Online` : 'No Scanner Online'}
+                  </span>
+                );
+              })()}
+            </div>
+            {tab === 'overview' && (
+              <p className="app-subtitle">
+                Scan activity, cryptographic exposure and priority actions.
+              </p>
+            )}
+            {tab === 'assets' && (
+              <p className="app-subtitle">
+                One inventory. Every source. Evidence you can trace.
+              </p>
+            )}
           </div>
-          <div className="top-actions">
+
+          <div className="app-topbar-right">
+            <div className="app-org-chip">
+              <span className="app-org-mark" aria-hidden="true">ZQ</span>
+              <div>
+                <strong>Zeno Quantum Clarity</strong>
+                <small>Post-Quantum Discovery</small>
+              </div>
+            </div>
+
+            {tab === 'overview' && (
+              <button type="button" className="app-hdr-primary" onClick={() => navigate('new', 'define-scope')}>
+                + New Scan
+              </button>
+            )}
+
             <button
               type="button"
+              className="app-hdr-btn"
               onClick={() => apiDownload('/api/reports/export', 'sslscan-risk-report.json').catch((err) => setMessage({ type: 'error', text: err.message }))}
             >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
               Export Report
             </button>
+
             <button
               type="button"
-              className="user-pill"
+              className="app-avatar-btn"
               onClick={() => setShowAccountDrawer(true)}
               title="Account & Settings"
             >
               {(loginForm.username || 'AD').slice(0, 2).toUpperCase()}
             </button>
-            <button onClick={handleLogout}>Sign out</button>
+
+            <button type="button" className="app-signout-btn" onClick={handleLogout} title="Sign out">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <polyline points="16 17 21 12 16 7" />
+                <line x1="21" y1="12" x2="9" y2="12" />
+              </svg>
+              Sign out
+            </button>
           </div>
         </div>
 
-        <header>
-          <div>
-            <h1>{currentTab.label}</h1>
-            {tab === 'overview' && (
-              <p className="muted">
-                Scan activity, cryptographic exposure and priority actions.
-              </p>
-            )}
-            {tab === 'assets' && (
-              <p className="muted">
-                One inventory. Every source. Evidence you can trace.
-              </p>
-            )}
-          </div>
-          {tab === 'overview' && (
-            <div className="inline">
-              <button className="primary" onClick={() => navigate('new')}>New scan</button>
-              <button
-                type="button"
-                className="button"
-                onClick={() => apiDownload('/api/reports/export', 'sslscan-risk-report.json').catch((err) => setMessage({ type: 'error', text: err.message }))}
-              >
-                Export report
-              </button>
-            </div>
-          )}
-        </header>
-
-        <div className="stage-stepper" role="navigation" aria-label="Zeno stages">
-          {STAGES.map((st) => (
+        <div className="app-stage-bar" role="navigation" aria-label="Zeno lifecycle stages">
+          {STAGES.map((st, idx) => (
             <button
               key={st.id}
               type="button"
-              className={`stage-step ${currentTab.stage === st.id ? 'active' : ''}`}
+              className={`app-stage-btn ${currentTab.stage === st.id ? 'active' : ''}`}
               onClick={() => navigate(st.defaultTab)}
             >
-              {st.label}
+              <span className="app-stage-num">0{idx + 1}</span>
+              <span>{st.label}</span>
             </button>
           ))}
         </div>
@@ -763,285 +790,16 @@ export default function App() {
         )}
       </main>
 
-      {selectedScan && (() => {
-        const meta = selectedScan.request?.asset_metadata || {};
-        const res = selectedScan.result;
-        return (
-          <div className="drawer-backdrop" onClick={() => setSelectedScan(null)}>
-            <div className="drawer drawer-wide" onClick={(e) => e.stopPropagation()}>
-              <div className="dialog-top">
-                <div>
-                  <span className={sevBadge(selectedScan.status)}>{selectedScan.status}</span>
-                  <h2 style={{ marginTop: 6 }}>{meta.asset_name || (selectedScan.port > 0 ? `${selectedScan.host}:${selectedScan.port}` : selectedScan.host)}</h2>
-                  <p className="muted" style={{ marginBottom: 0 }}>
-                    <code>{selectedScan.id}</code> · {selectedScan.port > 0 ? `${selectedScan.host}:${selectedScan.port}` : selectedScan.host}
-                    {selectedScan.worker_id ? ` · Worker: ${selectedScan.worker_id}` : ''}
-                    {selectedScan.duration_seconds != null ? ` · ${selectedScan.duration_seconds}s` : ''}
-                  </p>
-                </div>
-                <div className="inline">
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={rescanningId === selectedScan.id}
-                    onClick={() => handleRescan(selectedScan.id)}
-                  >
-                    {rescanningId === selectedScan.id ? 'Sending…' : 'Re-send Scan'}
-                  </button>
-                  <button type="button" onClick={() => loadScanIntoForm(selectedScan)}>
-                    Edit &amp; Re-send
-                  </button>
-                  <button
-                    type="button"
-                    className="danger-btn"
-                    disabled={deletingId === selectedScan.id}
-                    onClick={() => handleDeleteScan(selectedScan.id)}
-                  >
-                    {deletingId === selectedScan.id ? 'Deleting…' : 'Delete'}
-                  </button>
-                  <button type="button" onClick={() => setSelectedScan(null)}>Close</button>
-                </div>
-              </div>
-
-              <div className="drawer-tabs">
-                <button
-                  type="button"
-                  className={drawerTab === 'quantum' ? 'active' : ''}
-                  onClick={() => setDrawerTab('quantum')}
-                >
-                  Quantum Assessment
-                </button>
-                <button
-                  type="button"
-                  className={drawerTab === 'crypto' ? 'active' : ''}
-                  onClick={() => setDrawerTab('crypto')}
-                >
-                  Cryptographic Config (20)
-                </button>
-                <button
-                  type="button"
-                  className={drawerTab === 'asset' ? 'active' : ''}
-                  onClick={() => setDrawerTab('asset')}
-                >
-                  Asset Metadata
-                </button>
-                <button
-                  type="button"
-                  className={drawerTab === 'raw' ? 'active' : ''}
-                  onClick={() => setDrawerTab('raw')}
-                >
-                  Protocols &amp; Ciphers
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  style={{ marginLeft: 'auto', padding: '6px 10px', fontSize: 12 }}
-                  onClick={() => apiDownload(`/api/scans/${selectedScan.id}/cbom?version=1.7&download=1`, `cbom-${selectedScan.id}-1.7.json`).catch((err) => setMessage({ type: 'error', text: err.message }))}
-                >
-                  CBOM 1.7 JSON
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  style={{ padding: '6px 10px', fontSize: 12 }}
-                  onClick={() => apiDownload(`/api/scans/${selectedScan.id}/cbom?version=1.6&download=1`, `cbom-${selectedScan.id}-1.6.json`).catch((err) => setMessage({ type: 'error', text: err.message }))}
-                >
-                  CBOM 1.6 JSON
-                </button>
-              </div>
-
-              {drawerTab === 'quantum' && (
-                <QuantumReadinessView
-                  records={[selectedScan]}
-                  appName={meta.application_name || meta.asset_name || selectedScan.host}
-                  environment={meta.environment || 'Production'}
-                  reference={`PQC-${String(selectedScan.id || '').toUpperCase()}`}
-                />
-              )}
-
-              {drawerTab === 'crypto' && (
-                res ? (
-                  <div className="table">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Cryptographic Configuration Field</th>
-                          <th>Detected Value</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {buildCryptoRows(res).map(([label, value]) => (
-                          <tr key={label}>
-                            <td><strong>{label}</strong></td>
-                            <td>{value}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <p className="muted">{selectedScan.message || 'No scan result available yet.'}</p>
-                )
-              )}
-
-              {drawerTab === 'asset' && (
-                <>
-                  <div className="kv-grid">
-                    {[
-                      ['Application Name', meta.application_name],
-                      ['Environment', meta.environment],
-                      ['Application Criticality', meta.application_criticality],
-                      ['Data Classification', meta.data_classification],
-                      ['Confidentiality Period', meta.confidentiality_period],
-                      ['Deployment Model', meta.deployment_type],
-                      ['Hosting Platform', meta.hosting_type],
-                      ['Location', meta.location],
-                      ['Asset Name', res?.actual_asset_name || meta.asset_name],
-                      ['IP Address / FQDN', meta.ip_address || meta.hostname || selectedScan.host],
-                      ['Asset Type', res?.detected_asset_type || meta.asset_type],
-                      ['Discovered Open Ports', res?.discovered_open_ports?.join(', ') || (selectedScan.port > 0 ? String(selectedScan.port) : 'Auto-detect')],
-                      ...(res?.subnet ? [['Live Hosts in Subnet', String(res.live_hosts_count ?? (res.discovered_hosts || []).length)]] : []),
-                    ].map(([k, v]) => (
-                      <div className="kv-item" key={k}>
-                        <span>{k}</span>
-                        <strong>{v || '-'}</strong>
-                      </div>
-                    ))}
-                  </div>
-
-                  {(() => {
-                    const hostList = Array.isArray(res?.discovered_hosts) && res.discovered_hosts.length > 0
-                      ? res.discovered_hosts
-                      : res
-                        ? [{
-                            host: selectedScan.host,
-                            actual_name: res.actual_asset_name || meta.asset_name || selectedScan.host,
-                            asset_type: res.detected_asset_type || meta.asset_type || 'Server',
-                            open_ports: res.discovered_open_ports || (selectedScan.port > 0 ? [selectedScan.port] : []),
-                            tls_ports: res.tls_ports || (selectedScan.port > 0 ? [selectedScan.port] : []),
-                            hybrid_groups: res.hybrid_groups || [],
-                            certificates_count: (res.certificates || []).length,
-                          }]
-                        : [];
-
-                    return (
-                      <div style={{ marginTop: 16 }}>
-                        <h3 style={{ marginBottom: 8 }}>
-                          Discovered Assets ({hostList.length})
-                        </h3>
-                        {hostList.length === 0 ? (
-                          <p className="muted">No discovered assets recorded for this scan yet.</p>
-                        ) : (
-                          <div className="table">
-                            <table>
-                              <thead>
-                                <tr>
-                                  <th>#</th>
-                                  <th>Asset Name</th>
-                                  <th>Asset Type</th>
-                                  <th>IP Address / Host</th>
-                                  <th>Open Ports</th>
-                                  <th>TLS Ports</th>
-                                  <th>Hybrid / PQC</th>
-                                  <th>Certificates</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {hostList.map((h, i) => (
-                                  <tr key={`${h.host}-${i}`}>
-                                    <td>{i + 1}</td>
-                                    <td><strong>{h.actual_name || h.host}</strong></td>
-                                    <td>{h.asset_type || 'Server'}</td>
-                                    <td><code>{h.host}</code></td>
-                                    <td>{(h.open_ports || []).join(', ') || '-'}</td>
-                                    <td>{(h.tls_ports || []).join(', ') || 'None'}</td>
-                                    <td>{(h.hybrid_groups || []).join(', ') || 'None'}</td>
-                                    <td>{h.certificates_count ?? (h.certificates || []).length ?? 0}</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
-                </>
-              )}
-
-              {drawerTab === 'raw' && (
-                res ? (
-                  <>
-                    {Array.isArray(res.discovered_hosts) && res.discovered_hosts.length > 0 && (
-                      <div style={{ marginBottom: 14 }}>
-                        <h3 style={{ marginBottom: 6 }}>
-                          Discovered Hosts in Subnet ({res.subnet || selectedScan.host}) — {res.discovered_hosts.length} Live
-                        </h3>
-                        <div className="table">
-                          <table>
-                            <thead>
-                              <tr>
-                                <th>Actual Asset Name</th>
-                                <th>Asset Type</th>
-                                <th>Host IP</th>
-                                <th>Open Ports</th>
-                                <th>TLS Ports</th>
-                                <th>Hybrid / PQC</th>
-                                <th>Certificates</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {res.discovered_hosts.map((h) => (
-                                <tr key={h.host}>
-                                  <td><strong>{h.actual_name || h.host}</strong></td>
-                                  <td>{h.asset_type || 'Server'}</td>
-                                  <td><code>{h.host}</code></td>
-                                  <td>{(h.open_ports || []).join(', ') || '-'}</td>
-                                  <td>{(h.tls_ports || []).join(', ') || 'None'}</td>
-                                  <td>{(h.hybrid_groups || []).join(', ') || 'None'}</td>
-                                  <td>{h.certificates_count ?? 0}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    )}
-                    <p><strong>Hybrid / PQC groups:</strong> {res.hybrid_groups?.join(', ') || 'None'}</p>
-                    <p><strong>Protocols:</strong> {(res.protocols || []).filter((p) => p.enabled).map((p) => `${p.type} ${p.version}`).join(', ') || 'None'}</p>
-                    <div className="table" style={{ marginTop: 10 }}>
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Status</th>
-                            <th>TLS</th>
-                            <th>Cipher Suite</th>
-                            <th>Bits</th>
-                            <th>Strength</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(res.ciphers || []).slice(0, 60).map((c, idx) => (
-                            <tr key={idx}>
-                              <td>{c.status}</td>
-                              <td>{c.sslversion}</td>
-                              <td><code>{c.cipher}</code></td>
-                              <td>{c.bits || '-'}</td>
-                              <td>{c.strength || '-'}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
-                ) : (
-                  <p className="muted">No protocol/cipher evidence available.</p>
-                )
-              )}
-            </div>
-          </div>
-        );
-      })()}
+      {selectedScan && (
+        <ScanInspectDrawer
+          selectedScan={selectedScan}
+          onClose={() => setSelectedScan(null)}
+          deletingId={deletingId}
+          handleDeleteScan={handleDeleteScan}
+          apiDownload={apiDownload}
+          setMessage={setMessage}
+        />
+      )}
 
       {showAccountDrawer && (
         <div className="drawer-backdrop" onClick={() => setShowAccountDrawer(false)}>

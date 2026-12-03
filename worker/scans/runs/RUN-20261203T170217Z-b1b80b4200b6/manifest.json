@@ -1,0 +1,76 @@
+{
+  "schema_version": "2.0",
+  "job_id": "b1b80b4200b6",
+  "run_id": "RUN-20261203T170217Z-b1b80b4200b6",
+  "status": "succeeded",
+  "generated_at": "2026-12-03T17:08:53.903462+00:00",
+  "tools": {
+    "sslscan": {
+      "available": true,
+      "status": "available",
+      "version": "\u001b[1;34m\t\t2.1.5",
+      "path": "/usr/bin/sslscan"
+    },
+    "openssl": {
+      "available": true,
+      "status": "available",
+      "version": "OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)",
+      "path": "/usr/bin/openssl"
+    },
+    "nmap": {
+      "available": false,
+      "status": "unsupported",
+      "version": null,
+      "path": null
+    },
+    "ssh-audit": {
+      "available": true,
+      "status": "available",
+      "version": "\u001b[0;36m# ssh-audit v3.3.0, https://github.com/jtesta/ssh-audit",
+      "path": "/usr/local/bin/ssh-audit"
+    },
+    "testssl.sh": {
+      "available": true,
+      "status": "available",
+      "version": "\u001b[1m",
+      "path": "/usr/local/bin/testssl.sh"
+    },
+    "pqcscan": {
+      "available": true,
+      "status": "available",
+      "version": "pqcscan 0.8.0",
+      "path": "/usr/local/bin/pqcscan"
+    },
+    "cbom-lens": {
+      "available": false,
+      "status": "unsupported",
+      "version": null,
+      "path": null
+    }
+  },
+  "coverage": {
+    "status": "discovered",
+    "live_assets_count": 20,
+    "observations_count": 282,
+    "attempted_checks": 13,
+    "unsupported_checks": 2,
+    "unsupported_tools": [
+      "nmap"
+    ]
+  },
+  "files": {
+    "stages/01-accepted.json": "5af4dc929ffcb50046948b1ff758ace45237cbed426b63ce311640ba08b513a2",
+    "stages/02-liveness.json": "7ab8149804ed004a4d78516d26c1636c2198c034643b834b5d306e8ff9a5f249",
+    "stages/03-live-assets.json": "f4a825c77f200bff3d6d5c75984db92b9f16ee42c7efe7b034518bbc0df0bbc1",
+    "stages/04-asset-types.json": "7436a76f3ad7c7e109e9b58892ca4d898b214ef6864a092eb08fd1eeb2aa8b36",
+    "stages/05-scan-plan.json": "c76eea9ec79b21d179161aa8e204895ca604eecc14a5aa32419515aac6286376",
+    "stages/06-scan-progress.json": "475f0f8832d2b0ded241ddb7f0f386b4acf36306db056f1439963ef228e81c8b",
+    "stages/07-observations.json": "62e29bb71baaa915141d05c73c84d847b83b7bb7b126852916c7aaf4e4e81597",
+    "stages/08-cbom-status.json": "611c3062e8df010d1c9989404bbbfc84cff2937efeb5b78c21d5f38243ee0562",
+    "stages/09-delivery.json": "7d7222853de009953cf7382f6140c9d80300dc2a1bb60db81aa9a23e2f7a6967",
+    "context/observations.json": "2a54b4b69c38908b3d1530680b1c4a1cae5176699d24e5c3e9326fd5ca5b1364",
+    "context/coverage.json": "51a6a1371d2f9da6cf9b30e9ac301c756f930f69d71f81b6afd69038c1d8fd8e",
+    "cbom/run.cdx.json": "7fc5f4db1fb662abaa4b5a53ba01edee777e70003f06ff825cfaa46b78484a9b",
+    "stages/events.ndjson": "30a82de0f512cfc9dda6ac98753e528d3ea242477fa592e6fe80846a404222a5"
+  }
+}

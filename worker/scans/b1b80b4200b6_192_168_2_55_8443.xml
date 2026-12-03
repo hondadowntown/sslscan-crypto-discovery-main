@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document title="SSLScan Results" version="2.1.5" web="http://github.com/rbsec/sslscan">
+ <ssltest host="192.168.2.55" sniname="192.168.2.55" port="8443">
+  <protocol type="ssl" version="2" enabled="0" />
+  <protocol type="ssl" version="3" enabled="1" />
+  <protocol type="tls" version="1.0" enabled="1" />
+  <protocol type="tls" version="1.1" enabled="0" />
+  <protocol type="tls" version="1.2" enabled="0" />
+  <protocol type="tls" version="1.3" enabled="0" />
+  <fallback supported="0" />
+  <renegotiation supported="1" secure="1" />
+  <compression supported="0" />
+  <heartbleed sslversion="TLSv1.0" vulnerable="0" />
+  <cipher status="preferred" sslversion="TLSv1.0" bits="256" cipher="DHE-RSA-AES256-SHA" id="0x0039" strength="acceptable" dhebits="1024" />
+  <cipher status="accepted" sslversion="TLSv1.0" bits="128" cipher="DHE-RSA-AES128-SHA" id="0x0033" strength="acceptable" dhebits="1024" />
+  <cipher status="accepted" sslversion="TLSv1.0" bits="256" cipher="AES256-SHA" id="0x0035" strength="acceptable" />
+  <cipher status="accepted" sslversion="TLSv1.0" bits="128" cipher="AES128-SHA" id="0x002F" strength="acceptable" />
+  <cipher status="accepted" sslversion="TLSv1.0" bits="128" cipher="TLS_RSA_WITH_RC4_128_MD5" id="0x0004" strength="medium" />
+  <cipher status="accepted" sslversion="TLSv1.0" bits="128" cipher="TLS_RSA_WITH_RC4_128_SHA" id="0x0005" strength="medium" />
+  <cipher status="accepted" sslversion="TLSv1.0" bits="128" cipher="TLS_RSA_WITH_IDEA_CBC_SHA" id="0x0007" strength="acceptable" />
+  <cipher status="accepted" sslversion="TLSv1.0" bits="56" cipher="TLS_RSA_WITH_DES_CBC_SHA" id="0x0009" strength="medium" />
+  <cipher status="accepted" sslversion="TLSv1.0" bits="112" cipher="TLS_RSA_WITH_3DES_EDE_CBC_SHA" id="0x000A" strength="medium" />
+  <cipher status="accepted" sslversion="TLSv1.0" bits="56" cipher="TLS_DHE_RSA_WITH_DES_CBC_SHA" id="0x0015" strength="medium" />
+  <cipher status="accepted" sslversion="TLSv1.0" bits="112" cipher="TLS_DHE_RSA_WITH_3DES_EDE_CBC_SHA" id="0x0016" strength="medium" />
+  <connection-signature-algorithm sslversion="TLSv1.0" name="ANY" id="0xfdff" />
+ <certificates>
+  <certificate type="full">
+   <certificate-blob>
+-----BEGIN CERTIFICATE-----
+MIIC4jCCAcoCAQIwDQYJKoZIhvcNAQEEBQAweTEPMA0GA1UECBMGU3VycmV5MQsw
+CQYDVQQGEwJHQjEiMCAGCSqGSIb3DQEJARYTY29udGFjdEBzYW1zdW5nLmNvbTEV
+MBMGA1UEChMMU2Ftc3VuZyBTRVJJMQwwCgYDVQQLEwNEVFYxEDAOBgNVBAMTB0NB
+IHJvb3QwHhcNNzAwMTAxMDAwMDAwWhcNMzAwMTAxMDAwMDAwWjB5MQ8wDQYDVQQI
+EwZTdXJyZXkxCzAJBgNVBAYTAkdCMSIwIAYJKoZIhvcNAQkBFhNjb250YWN0QHNh
+bXN1bmcuY29tMRUwEwYDVQQKEwxTYW1zdW5nIFNFUkkxDDAKBgNVBAsTA0RUVjEQ
+MA4GA1UEAxMHc2VydmVyMTCBnzANBgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEA1+pv
+QRm2S/CAeTge+veVhOicFfWkKc7SB2PAk+dAotgAMR4Zup+PoYlKhibC/Y96in/H
+bRdvTvFA5aV2JC3rMVDYhqWVzOjlx9HYPXtyXAVQvkPeLTDc5lL8WV4/3hhLfej7
+tcHGefOA6N0ZzB+n73jE5AxLzW/DSiIvbkRzpuECAwEAATANBgkqhkiG9w0BAQQF
+AAOCAQEAOrabmYo+Uby/P1JhScSN2e6e3uq/owzyO59Y8fEdK1mPilP6ylxcJ3pS
+1QuGfzS+hUy64SlEAeB4rPAbPmpoBQBNgSGm079IfHY/anr4f6q+5Gt0NEcxvdy5
+h1UdKgPViZNf6fj3UO0FYQqJqHnt8gmqPH7AfMKZ6N3bAcadu+7xM7PoRRq/BxtO
+r1hby9qrqeloQGyPRanz1IzUnpyZGcYMiLJMeRSbBlmlIooMT0koplzG7NbxCkFv
+MEAojkO/hcwiE0uvwY62hAriSqopnoVw7keUEiC6ibL5qJMmIfj1jgOrk6BnlXGG
+Q5Hb2g3MCxhT0JuZA4pr4tI42/ai/Q==
+-----END CERTIFICATE-----
+   </certificate-blob>
+   <version>0</version>
+   <serial>2 (0x2)</serial>
+   <signature-algorithm>    Signature Algorithm: md5WithRSAEncryption
+</signature-algorithm>
+   <issuer><![CDATA[/ST=Surrey/C=GB/emailAddress=contact@samsung.com/O=Samsung SERI/OU=DTV/CN=CA root]]></issuer>
+   <not-valid-before>Jan  1 00:00:00 1970 GMT</not-valid-before>
+   <not-valid-after>Jan  1 00:00:00 2030 GMT</not-valid-after>
+   <subject><![CDATA[/ST=Surrey/C=GB/emailAddress=contact@samsung.com/O=Samsung SERI/OU=DTV/CN=server1]]></subject>
+   <pk-algorithm>NULL</pk-algorithm>
+   <pk error="false" type="RSA" bits="1024">
+    RSA Public-Key: (1024 bit)
+    Modulus:
+        00:d7:ea:6f:41:19:b6:4b:f0:80:79:38:1e:fa:f7:
+        95:84:e8:9c:15:f5:a4:29:ce:d2:07:63:c0:93:e7:
+        40:a2:d8:00:31:1e:19:ba:9f:8f:a1:89:4a:86:26:
+        c2:fd:8f:7a:8a:7f:c7:6d:17:6f:4e:f1:40:e5:a5:
+        76:24:2d:eb:31:50:d8:86:a5:95:cc:e8:e5:c7:d1:
+        d8:3d:7b:72:5c:05:50:be:43:de:2d:30:dc:e6:52:
+        fc:59:5e:3f:de:18:4b:7d:e8:fb:b5:c1:c6:79:f3:
+        80:e8:dd:19:cc:1f:a7:ef:78:c4:e4:0c:4b:cd:6f:
+        c3:4a:22:2f:6e:44:73:a6:e1
+    Exponent: 65537 (0x10001)
+   </pk>
+  </certificate>
+  <certificate type="short">
+   <signature-algorithm>md5WithRSAEncryption</signature-algorithm>
+   <pk error="false" type="RSA" bits="1024" />
+   <subject><![CDATA[server1]]></subject>
+   <issuer><![CDATA[CA root]]></issuer>
+   <self-signed>false</self-signed>
+   <not-valid-before>Jan  1 00:00:00 1970 GMT</not-valid-before>
+   <not-yet-valid>false</not-yet-valid>
+   <not-valid-after>Jan  1 00:00:00 2030 GMT</not-valid-after>
+   <expired>false</expired>
+  </certificate>
+ </certificates>
+ </ssltest>
+</document>
