@@ -1,85 +1,210 @@
 import React, { useMemo, useState } from 'react';
 import { apiDownload } from '../api.js';
 
-function getAssetSummary(asset) {
+function classifyCategory(assetType, openPorts = []) {
+  const t = String(assetType || '').toLowerCase();
+  const ports = (openPorts || []).map((p) => Number(typeof p === 'object' ? p.port : p));
+  if (
+    t.includes('database') || t.includes('mysql') || t.includes('postgres') ||
+    t.includes('mssql') || t.includes('oracle') || t.includes('mongo') || t.includes('redis') ||
+    ports.some((p) => [1433, 1521, 3306, 5432, 6379, 27017].includes(p))
+  ) {
+    return 'Database';
+  }
+  if (
+    t.includes('network') || t.includes('router') || t.includes('switch') ||
+    t.includes('firewall') || t.includes('gateway') || t.includes('vpn') || t.includes('load balancer')
+  ) {
+    return 'Network';
+  }
+  if (
+    t.includes('server') || t.includes('web') || t.includes('api') ||
+    t.includes('app') || t.includes('host') || t.includes('ssh') || t.includes('mail') ||
+    ports.some((p) => [22, 80, 443, 8080, 8443].includes(p))
+  ) {
+    return 'Server';
+  }
+  return 'Endpoint';
+}
+
+function parseUniqueTokens(str) {
+  if (!str || str === 'N/A' || str === 'None' || str === 'Disabled') return [];
+  return Array.from(
+    new Set(
+      String(str)
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => s && s !== 'N/A' && s !== 'None' && s !== 'Disabled')
+    )
+  );
+}
+
+function isDeprecatedProto(proto) {
+  const p = String(proto || '').toLowerCase();
+  return p.includes('ssl') || p.includes('1.0') || p.includes('1.1');
+}
+
+function buildAssetRow(asset) {
   const ctx = asset.context || {};
   const latest = asset.latest || null;
+  const cs = latest?.crypto_summary || {};
   const hybridGroups = latest?.hybrid_groups || [];
   const certs = latest?.certificates || [];
   const ciphers = latest?.ciphers || [];
+  const discoveredHosts = latest?.discovered_hosts || [];
+  const openPortsArr = latest?.discovered_open_ports || (asset.port > 0 ? [asset.port] : []);
+
+  const tlsVersions = parseUniqueTokens(cs.tls_version);
+  const sslVersions = parseUniqueTokens(cs.ssl_version);
+  const protocols = [...sslVersions, ...tlsVersions];
+
+  const weakTokens = parseUniqueTokens(cs.weak_algorithms_detected);
+  const certKeyStr = cs.certificate_key_length || '';
+  if (certKeyStr.includes('1024') && !weakTokens.some((w) => w.includes('1024'))) {
+    weakTokens.push('RSA-1024');
+  }
+  const hasWeak = weakTokens.length > 0 || protocols.some(isDeprecatedProto);
 
   let algorithm = 'Unknown';
   if (hybridGroups.length) {
     algorithm = hybridGroups[0];
-  } else if (certs.length && certs[0].pk_algorithm) {
-    algorithm = certs[0].pk_bits ? `${certs[0].pk_algorithm}-${certs[0].pk_bits}` : certs[0].pk_algorithm;
+  } else if (cs.cryptographic_algorithm && cs.cryptographic_algorithm !== 'N/A') {
+    algorithm = cs.cryptographic_algorithm;
+  } else if (certs.length && (certs[0].public_key_algorithm || certs[0].pk_algorithm)) {
+    const alg = certs[0].public_key_algorithm || certs[0].pk_algorithm;
+    const bits = certs[0].public_key_bits || certs[0].pk_bits;
+    algorithm = bits ? `${alg}-${bits}` : alg;
   } else if (ciphers.length && ciphers[0].cipher) {
     algorithm = ciphers[0].cipher;
   }
 
   let assessment = 'Not assessed';
-  let pillClass = 'pill-unassessed';
+  let assessTone = 'unassessed';
   if (latest) {
     if (hybridGroups.length > 0) {
-      assessment = 'Hybrid (negotiated)';
-      pillClass = 'pill-hybrid';
+      assessment = 'Hybrid PQC';
+      assessTone = 'hybrid';
+    } else if (protocols.length === 0 && cs.encryption_enabled === 'No') {
+      assessment = 'No TLS';
+      assessTone = 'notls';
     } else {
       assessment = 'Conventional';
-      pillClass = 'pill-conventional';
+      assessTone = 'conventional';
     }
   }
 
+  const assetType = latest?.detected_asset_type || ctx.asset_type || (discoveredHosts.length > 0 ? 'Subnet' : 'Auto-detect');
+  const category = classifyCategory(assetType, openPortsArr);
+
   const cryptoType = hybridGroups.length
-    ? 'Key exchange'
+    ? 'Hybrid Key Exchange'
     : certs.length
-      ? 'Certificate'
+      ? 'X.509 Certificate & TLS'
       : latest
-        ? 'TLS Service'
+        ? (protocols.length ? 'TLS Service' : 'Plaintext Service')
         : (ctx.asset_type || 'Endpoint');
 
   return {
-    source: ctx.hosting_type || 'On-premises',
-    application: ctx.application_name || '-',
-    assetType: latest?.detected_asset_type || ctx.asset_type || 'Auto-detect',
-    cryptoType,
-    openPorts: (latest?.discovered_open_ports || []).join(', ') || (asset.port > 0 ? String(asset.port) : '-'),
-    algorithm,
-    assessment,
-    pillClass,
+    raw: asset,
+    id: asset.id,
     name: latest?.actual_asset_name || ctx.asset_name || ctx.application_name || asset.id,
     target: asset.id,
+    application: ctx.application_name || 'Unassigned',
+    source: ctx.hosting_type || 'On-premises',
     environment: ctx.environment || 'Production',
+    location: ctx.location || '',
+    assetType,
+    category,
+    cryptoType,
+    openPorts: openPortsArr,
+    protocols,
+    algorithm,
+    keyLength: cs.key_length || certKeyStr || '-',
+    hashing: cs.hashing_algorithm || '-',
+    keyExchange: cs.key_exchange_algorithm || '-',
+    signatureAlgo: cs.digital_signature_algorithm || cs.certificate_signature_algorithm || '-',
+    cipherSuites: cs.cipher_suites || '-',
+    certIssuer: cs.certificate_issuer || '-',
+    certExpiry: cs.certificate_expiry_date || '-',
+    certKeyLength: certKeyStr || '-',
+    selfSigned: cs.self_signed_certificate || 'N/A',
+    encryptionEnabled: cs.encryption_enabled === 'Yes' || protocols.length > 0,
+    certCount: certs.length,
+    weakTokens,
+    hasWeak,
+    assessment,
+    assessTone,
+    discoveredHosts,
+    findingsCount: (latest?.findings || []).length,
     latestScanId: asset.latest_scan_id,
+    lastObserved: asset.last_observed || '',
   };
 }
 
 export default function AssetsPage({ assets, setMessage, inspectScan }) {
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [sourceFilter, setSourceFilter] = useState('ALL');
-  const [typeFilter, setTypeFilter] = useState('ALL');
-  const [algoFilter, setAlgoFilter] = useState('ALL');
   const [assessFilter, setAssessFilter] = useState('ALL');
+  const [riskFilter, setRiskFilter] = useState('ALL');
+  const [expandedId, setExpandedId] = useState(null);
 
-  const rows = useMemo(() => assets.map((a) => ({ raw: a, ...getAssetSummary(a) })), [assets]);
+  const rows = useMemo(() => (assets || []).map(buildAssetRow), [assets]);
 
   const sources = useMemo(() => Array.from(new Set(rows.map((r) => r.source))).sort(), [rows]);
-  const types = useMemo(() => Array.from(new Set(rows.map((r) => r.assetType))).sort(), [rows]);
-  const algos = useMemo(() => Array.from(new Set(rows.map((r) => r.algorithm))).sort(), [rows]);
 
-  const filtered = rows.filter((r) => {
-    if (sourceFilter !== 'ALL' && r.source !== sourceFilter) return false;
-    if (typeFilter !== 'ALL' && r.assetType !== typeFilter) return false;
-    if (algoFilter !== 'ALL' && r.algorithm !== algoFilter) return false;
-    if (assessFilter !== 'ALL' && r.assessment !== assessFilter) return false;
-    return true;
-  });
+  const categoryCounts = useMemo(() => {
+    const counts = { ALL: rows.length, Network: 0, Database: 0, Server: 0, Endpoint: 0 };
+    rows.forEach((r) => {
+      counts[r.category] = (counts[r.category] || 0) + 1;
+    });
+    return counts;
+  }, [rows]);
+
+  const kpis = useMemo(() => {
+    const total = rows.length;
+    const encrypted = rows.filter((r) => r.encryptionEnabled).length;
+    const weak = rows.filter((r) => r.hasWeak).length;
+    const hybrid = rows.filter((r) => r.assessTone === 'hybrid').length;
+    const certs = rows.reduce((sum, r) => sum + (r.certCount || 0), 0);
+    return { total, encrypted, weak, hybrid, certs };
+  }, [rows]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (categoryFilter !== 'ALL' && r.category !== categoryFilter) return false;
+      if (sourceFilter !== 'ALL' && r.source !== sourceFilter) return false;
+      if (assessFilter !== 'ALL' && r.assessment !== assessFilter) return false;
+      if (riskFilter === 'WEAK' && !r.hasWeak) return false;
+      if (riskFilter === 'CLEAN' && r.hasWeak) return false;
+      if (q) {
+        const hay = [
+          r.name, r.target, r.application, r.source, r.assetType, r.category,
+          r.algorithm, r.certIssuer, r.protocols.join(' '), r.weakTokens.join(' '),
+          r.openPorts.join(' '),
+        ].join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [rows, search, categoryFilter, sourceFilter, assessFilter, riskFilter]);
 
   const exportCsv = () => {
-    const header = ['Source Asset', 'Target', 'Source Platform', 'Crypto Type', 'Algorithm / Function', 'Assessment', 'Environment', 'Latest Scan'];
+    const header = [
+      'Asset Name', 'Target', 'Application', 'Category', 'Hosting', 'Environment',
+      'Open Ports', 'Protocols', 'Algorithms', 'Key Length', 'PQC Assessment',
+      'Weak Algorithms', 'Certificates', 'Latest Scan',
+    ];
     const lines = [
       header.join(','),
       ...filtered.map((r) =>
-        [r.name, r.target, r.source, r.cryptoType, r.algorithm, r.assessment, r.environment, r.latestScanId || '']
-          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+        [
+          r.name, r.target, r.application, r.category, r.source, r.environment,
+          r.openPorts.join('; '), r.protocols.join('; '), r.algorithm, r.keyLength,
+          r.assessment, r.weakTokens.join('; '), r.certCount, r.latestScanId || '',
+        ]
+          .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
           .join(',')
       ),
     ];
@@ -87,7 +212,7 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'zeno-cryptographic-inventory.csv';
+    a.download = 'zeno-cbom-inventory.csv';
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -95,128 +220,436 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
   };
 
   return (
-    <>
-      <div className="inv-filters">
-        <label className="inv-filter-item">
-          Source
-          <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}>
-            <option value="ALL">All sources</option>
-            {sources.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-        </label>
-        <label className="inv-filter-item">
-          Asset type
-          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
-            <option value="ALL">All asset types</option>
-            {types.map((t) => <option key={t} value={t}>{t}</option>)}
-          </select>
-        </label>
-        <label className="inv-filter-item">
-          Algorithm
-          <select value={algoFilter} onChange={(e) => setAlgoFilter(e.target.value)}>
-            <option value="ALL">All algorithms</option>
-            {algos.map((al) => <option key={al} value={al}>{al}</option>)}
-          </select>
-        </label>
-        <label className="inv-filter-item">
-          PQC assessment
-          <select value={assessFilter} onChange={(e) => setAssessFilter(e.target.value)}>
-            <option value="ALL">All assessments</option>
-            <option value="Hybrid (negotiated)">Hybrid (negotiated)</option>
-            <option value="Conventional">Conventional</option>
-            <option value="Not assessed">Not assessed</option>
-          </select>
-        </label>
-      </div>
+    <div className="eng-shell">
+      {/* Executive Hero Banner */}
+      <section className="eng-hero">
+        <div className="eng-hero-grid" aria-hidden="true" />
+        <div className="eng-hero-top">
+          <div className="eng-hero-copy">
+            <span className="eng-kicker">
+              <span className="eng-kicker-dot" />
+              02 DISCOVER · CYCLONEDX CBOM 1.7 / 1.6 LIBRARY
+            </span>
+            <h2>CBOM Library &amp; Cryptographic Inventory</h2>
 
-      <section className="card">
-        <div className="section-head" style={{ marginBottom: 12 }}>
-          <span className="muted">{filtered.length} cryptographic asset(s)</span>
-          <div className="inline">
-            <button type="button" className="secondary" onClick={exportCsv}>
-              Export CSV
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => apiDownload('/api/cbom?version=1.7&download=1', 'zeno-cbom-1.7.json').catch((err) => setMessage({ type: 'error', text: err.message }))}
-            >
-              Export CBOM 1.7
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => apiDownload('/api/cbom?version=1.6&download=1', 'zeno-cbom-1.6.json').catch((err) => setMessage({ type: 'error', text: err.message }))}
-            >
-              Export CBOM 1.6
-            </button>
           </div>
-        </div>
-
-        <div className="table">
-          <table>
-            <thead>
-              <tr>
-                <th>Source asset</th>
-                <th>Asset type</th>
-                <th>Open ports</th>
-                <th>Crypto type</th>
-                <th>Algorithm / function</th>
-                <th>Assessment</th>
-                <th>Evidence</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="muted" style={{ textAlign: 'center', padding: 18 }}>
-                    No cryptographic assets match your current filters.
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((r) => (
-                  <tr key={r.raw.id}>
-                    <td>
-                      <strong>{r.name}</strong>
-                      <small style={{ display: 'block' }} className="muted">
-                        {r.target} · {r.application} · {r.source} · {r.environment}
-                      </small>
-                    </td>
-                    <td>{r.assetType}</td>
-                    <td><code>{r.openPorts}</code></td>
-                    <td>{r.cryptoType}</td>
-                    <td><code>{r.algorithm}</code></td>
-                    <td><span className={r.pillClass}>{r.assessment}</span></td>
-                    <td>
-                      {r.latestScanId ? (
-                        <button
-                          type="button"
-                          className="link-btn"
-                          onClick={() => inspectScan(r.latestScanId)}
-                        >
-                          View evidence &#8599;
-                        </button>
-                      ) : (
-                        <span className="muted">Pending</span>
-                      )}
-                    </td>
-                  </tr>
-                ))
+          <div className="diw-hero-actions">
+            <div className="diw-hero-meta">
+              <span className="diw-hero-pill">{kpis.total} Assets</span>
+              <span className="diw-hero-pill">{kpis.certs} Certificates</span>
+              {kpis.weak > 0 && (
+                <span className="diw-hero-pill cbom-pill-warn">{kpis.weak} Weak Crypto</span>
               )}
-            </tbody>
-          </table>
+              <span className="diw-hero-pill diw-hero-pill-live">{kpis.hybrid} PQC Ready</span>
+            </div>
+            <div className="ov-hero-btns">
+              <button
+                type="button"
+                className="diw-hero-cta"
+                onClick={() =>
+                  apiDownload('/api/cbom?version=1.7&download=1', 'zeno-cbom-1.7.json').catch((err) =>
+                    setMessage({ type: 'error', text: err.message })
+                  )
+                }
+              >
+                Export CBOM 1.7
+              </button>
+              <button
+                type="button"
+                className="ov-hero-btn-ghost"
+                onClick={() =>
+                  apiDownload('/api/cbom?version=1.6&download=1', 'zeno-cbom-1.6.json').catch((err) =>
+                    setMessage({ type: 'error', text: err.message })
+                  )
+                }
+              >
+                CBOM 1.6
+              </button>
+              <button type="button" className="ov-hero-btn-ghost" onClick={exportCsv}>
+                CSV
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 
-      <div className="info-banner">
-        <span className="info-banner-icon" aria-hidden="true">i</span>
-        <div>
-          <strong style={{ display: 'block', marginBottom: 2 }}>Discover &amp; Cryptographic Evidence</strong>
-          <span className="muted" style={{ fontSize: 13 }}>
-            Collect TLS/PQC evidence, consolidate CycloneDX CBOMs (1.6 / 1.7), filter the inventory, and export CSV reports.
-          </span>
+      {/* Executive KPI Strip */}
+      <section className="ov-kpi-grid" aria-label="CBOM inventory summary">
+        <div className="ov-kpi-card ov-kpi-blue">
+          <div className="ov-kpi-top">
+            <span className="ov-kpi-label">CBOM Assets</span>
+            <span className="ov-kpi-tag">Inventory</span>
+          </div>
+          <strong className="ov-kpi-val">{kpis.total}</strong>
+          <small className="ov-kpi-sub">Scoped &amp; discovered targets</small>
         </div>
-      </div>
-    </>
+
+        <div className="ov-kpi-card cbom-kpi-emerald">
+          <div className="ov-kpi-top">
+            <span className="ov-kpi-label">TLS Encrypted</span>
+            <span className="ov-kpi-tag">In-Transit</span>
+          </div>
+          <strong className="ov-kpi-val">{kpis.encrypted}</strong>
+          <small className="ov-kpi-sub">Active TLS/SSL endpoints</small>
+        </div>
+
+        <div className="ov-kpi-card ov-kpi-critical">
+          <div className="ov-kpi-top">
+            <span className="ov-kpi-label">Weak Crypto</span>
+            <span className="ov-kpi-tag">Action</span>
+          </div>
+          <strong className="ov-kpi-val">{kpis.weak}</strong>
+          <small className="ov-kpi-sub">Deprecated TLS, RC4, DES, RSA-1024</small>
+        </div>
+
+        <div className="ov-kpi-card ov-kpi-quantum">
+          <div className="ov-kpi-top">
+            <span className="ov-kpi-label">PQC / Hybrid</span>
+            <span className="ov-kpi-tag">ML-KEM</span>
+          </div>
+          <strong className="ov-kpi-val">{kpis.hybrid}</strong>
+          <small className="ov-kpi-sub">Quantum-resistant key exchange</small>
+        </div>
+
+        <div className="ov-kpi-card ov-kpi-high">
+          <div className="ov-kpi-top">
+            <span className="ov-kpi-label">Certificates</span>
+            <span className="ov-kpi-tag">X.509</span>
+          </div>
+          <strong className="ov-kpi-val">{kpis.certs}</strong>
+          <small className="ov-kpi-sub">Public key certs observed</small>
+        </div>
+      </section>
+
+      {/* Category Tabs & Filter Bar */}
+      <section className="cbom-filter-panel">
+        <div className="cbom-cat-tabs" role="tablist" aria-label="Filter by asset category">
+          {['ALL', 'Network', 'Database', 'Server', 'Endpoint'].map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              role="tab"
+              aria-selected={categoryFilter === cat}
+              className={`cbom-cat-tab ${categoryFilter === cat ? 'active' : ''}`}
+              onClick={() => setCategoryFilter(cat)}
+            >
+              <span>{cat === 'ALL' ? 'All Assets' : cat}</span>
+              <span className="cbom-cat-count">{categoryCounts[cat] ?? 0}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="cbom-filter-controls">
+          <input
+            type="search"
+            className="diw-search cbom-search"
+            placeholder="Search host, IP, application, algorithm, issuer, port..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} aria-label="Filter by hosting source">
+            <option value="ALL">All Hosting Sources</option>
+            {sources.map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+          <select value={assessFilter} onChange={(e) => setAssessFilter(e.target.value)} aria-label="Filter by PQC assessment">
+            <option value="ALL">All PQC Assessments</option>
+            <option value="Hybrid PQC">Hybrid PQC</option>
+            <option value="Conventional">Conventional</option>
+            <option value="No TLS">No TLS</option>
+            <option value="Not assessed">Not assessed</option>
+          </select>
+          <select value={riskFilter} onChange={(e) => setRiskFilter(e.target.value)} aria-label="Filter by crypto risk">
+            <option value="ALL">All Crypto Risk</option>
+            <option value="WEAK">Weak Crypto Only</option>
+            <option value="CLEAN">No Weak Crypto</option>
+          </select>
+        </div>
+      </section>
+
+      {/* Main CBOM Inventory Table */}
+      <section className="eng-panel">
+        <div className="eng-panel-head">
+          <span className="eng-badge-num">01</span>
+          <div className="ov-panel-title-wrap">
+            <h3>Cryptographic Asset Register</h3>
+            <p>Click any asset row to inspect its full CycloneDX CBOM primitives, certificates, and discovered subnet hosts.</p>
+          </div>
+          <span className="eng-count-pill">{filtered.length} of {rows.length} shown</span>
+        </div>
+
+        {filtered.length === 0 ? (
+          <div className="ov-empty-state">
+            <strong>No cryptographic assets match your filters</strong>
+            <p>Adjust your search or category filter, or run a new discovery scan to populate the CBOM library.</p>
+            {(search || categoryFilter !== 'ALL' || sourceFilter !== 'ALL' || assessFilter !== 'ALL' || riskFilter !== 'ALL') && (
+              <button
+                type="button"
+                className="button"
+                onClick={() => {
+                  setSearch('');
+                  setCategoryFilter('ALL');
+                  setSourceFilter('ALL');
+                  setAssessFilter('ALL');
+                  setRiskFilter('ALL');
+                }}
+              >
+                Reset Filters
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="table cbom-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Asset &amp; Application</th>
+                  <th>Category &amp; Ports</th>
+                  <th>Protocols</th>
+                  <th>Algorithms &amp; Keys</th>
+                  <th>PQC &amp; Risk</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((r) => {
+                  const isOpen = expandedId === r.id;
+                  return (
+                    <React.Fragment key={r.id}>
+                      <tr
+                        className={`cbom-row ${isOpen ? 'is-open' : ''}`}
+                        onClick={() => setExpandedId(isOpen ? null : r.id)}
+                      >
+                        <td>
+                          <div className="cbom-asset-cell">
+                            <strong className="ov-cell-strong">{r.name}</strong>
+                            <div className="cbom-asset-meta">
+                              <code className="hist-id-chip">{r.target}</code>
+                              <span className="cbom-app-tag">{r.application}</span>
+                              <span>{r.source}</span>
+                              <span>·</span>
+                              <span>{r.environment}</span>
+                              {r.discoveredHosts.length > 0 && (
+                                <span className="cbom-hosts-pill">{r.discoveredHosts.length} hosts</span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="cbom-cat-cell">
+                            <span className={`cbom-cat-badge cat-${r.category.toLowerCase()}`}>{r.category}</span>
+                            <div className="cbom-ports-row">
+                              {r.openPorts.length > 0 ? (
+                                r.openPorts.slice(0, 4).map((p) => (
+                                  <code key={p} className="diw-port-tag">:{p}</code>
+                                ))
+                              ) : (
+                                <span className="muted">—</span>
+                              )}
+                              {r.openPorts.length > 4 && (
+                                <span className="cbom-more-tag">+{r.openPorts.length - 4}</span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="cbom-proto-list">
+                            {r.protocols.length > 0 ? (
+                              r.protocols.map((p) => (
+                                <span
+                                  key={p}
+                                  className={`cbom-proto-chip ${isDeprecatedProto(p) ? 'deprecated' : p.includes('1.3') ? 'modern' : 'standard'}`}
+                                >
+                                  {p}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="cbom-proto-chip none">No TLS</span>
+                            )}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="cbom-algo-cell">
+                            <code className="cbom-algo-main">{r.algorithm}</code>
+                            <small className="cbom-algo-sub">
+                              {r.certKeyLength !== '-' ? r.certKeyLength : r.cryptoType}
+                              {r.certCount > 0 ? ` · ${r.certCount} cert(s)` : ''}
+                            </small>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="cbom-risk-cell">
+                            <span className={`cbom-assess-pill tone-${r.assessTone}`}>{r.assessment}</span>
+                            {r.hasWeak && (
+                              <span className="cbom-weak-badge" title={r.weakTokens.join(', ')}>
+                                ⚠ {r.weakTokens.length || 1} weak
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td onClick={(e) => e.stopPropagation()}>
+                          <div className="cbom-actions">
+                            <button
+                              type="button"
+                              className="cbom-act-btn"
+                              onClick={() => setExpandedId(isOpen ? null : r.id)}
+                            >
+                              {isOpen ? 'Hide ▴' : 'CBOM ▾'}
+                            </button>
+                            {r.latestScanId && (
+                              <button
+                                type="button"
+                                className="cbom-act-btn primary"
+                                onClick={() => inspectScan(r.latestScanId)}
+                              >
+                                Evidence ↗
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+
+                      {isOpen && (
+                        <tr className="cbom-detail-tr">
+                          <td colSpan={6}>
+                            <div className="cbom-detail-box">
+                              <div className="cbom-detail-grid">
+                                <div className="cbom-detail-card">
+                                  <h4>Cryptographic Primitives</h4>
+                                  <dl className="cbom-dl">
+                                    <div><dt>Algorithms</dt><dd>{r.algorithm}</dd></div>
+                                    <div><dt>Key Lengths</dt><dd>{r.keyLength}</dd></div>
+                                    <div><dt>Hashing</dt><dd>{r.hashing}</dd></div>
+                                    <div><dt>Key Exchange</dt><dd>{r.keyExchange}</dd></div>
+                                    <div><dt>Signature</dt><dd>{r.signatureAlgo}</dd></div>
+                                    <div><dt>Cipher Suites</dt><dd className="cbom-cipher-val">{r.cipherSuites}</dd></div>
+                                  </dl>
+                                </div>
+
+                                <div className="cbom-detail-card">
+                                  <h4>Certificate &amp; Weaknesses</h4>
+                                  <dl className="cbom-dl">
+                                    <div><dt>Issuer</dt><dd>{r.certIssuer}</dd></div>
+                                    <div><dt>Cert Key Size</dt><dd>{r.certKeyLength}</dd></div>
+                                    <div><dt>Expiry Date</dt><dd>{r.certExpiry}</dd></div>
+                                    <div><dt>Self-Signed</dt><dd>{r.selfSigned}</dd></div>
+                                  </dl>
+                                  <div className="cbom-weak-section">
+                                    <span className="cbom-weak-lbl">Weak / Deprecated Algorithms Detected</span>
+                                    {r.weakTokens.length > 0 ? (
+                                      <div className="cbom-weak-chips">
+                                        {r.weakTokens.map((w) => (
+                                          <span key={w} className="cbom-weak-chip">{w}</span>
+                                        ))}
+                                      </div>
+                                    ) : (
+                                      <span className="cbom-clean-tag">✓ No weak algorithms detected</span>
+                                    )}
+                                  </div>
+                                  {r.latestScanId && (
+                                    <div className="cbom-detail-actions">
+                                      <button
+                                        type="button"
+                                        className="button"
+                                        onClick={() =>
+                                          apiDownload(`/api/scans/${r.latestScanId}/cbom?version=1.7&download=1`, `cbom-${r.latestScanId}-1.7.json`).catch((err) =>
+                                            setMessage({ type: 'error', text: err.message })
+                                          )
+                                        }
+                                      >
+                                        Download Asset CBOM 1.7
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="button primary"
+                                        onClick={() => inspectScan(r.latestScanId)}
+                                      >
+                                        Open Full Scan Inspector ↗
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+
+                              {r.discoveredHosts.length > 0 && (
+                                <div className="cbom-subnet-block">
+                                  <div className="cbom-subnet-head">
+                                    <strong>Discovered Subnet Hosts ({r.discoveredHosts.length})</strong>
+                                    <span>Per-host CBOM telemetry inside {r.target}</span>
+                                  </div>
+                                  <div className="table cbom-subtable">
+                                    <table>
+                                      <thead>
+                                        <tr>
+                                          <th>Host IP</th>
+                                          <th>Name</th>
+                                          <th>Type</th>
+                                          <th>Ports</th>
+                                          <th>TLS / SSL</th>
+                                          <th>Certificate Key</th>
+                                          <th>Weaknesses</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {r.discoveredHosts.map((h) => {
+                                          const hcs = h.crypto_summary || {};
+                                          const hProtos = [
+                                            ...parseUniqueTokens(hcs.ssl_version),
+                                            ...parseUniqueTokens(hcs.tls_version),
+                                          ];
+                                          const hWeak = parseUniqueTokens(hcs.weak_algorithms_detected);
+                                          return (
+                                            <tr key={h.host || h.ip}>
+                                              <td><code className="hist-id-chip">{h.host || h.ip}</code></td>
+                                              <td className="ov-cell-muted">{h.actual_name || h.hostname || '—'}</td>
+                                              <td>
+                                                <span className={`cbom-cat-badge cat-${classifyCategory(h.asset_type, h.open_ports).toLowerCase()}`}>
+                                                  {h.asset_type || 'Host'}
+                                                </span>
+                                              </td>
+                                              <td><code>{(h.open_ports || []).join(', ') || '—'}</code></td>
+                                              <td>
+                                                <div className="cbom-proto-list">
+                                                  {hProtos.length > 0 ? (
+                                                    hProtos.map((p) => (
+                                                      <span key={p} className={`cbom-proto-chip ${isDeprecatedProto(p) ? 'deprecated' : p.includes('1.3') ? 'modern' : 'standard'}`}>
+                                                        {p}
+                                                      </span>
+                                                    ))
+                                                  ) : (
+                                                    <span className="cbom-proto-chip none">No TLS</span>
+                                                  )}
+                                                </div>
+                                              </td>
+                                              <td className="ov-cell-muted">{hcs.certificate_key_length || '—'}</td>
+                                              <td>
+                                                {hWeak.length > 0 ? (
+                                                  <span className="cbom-weak-badge">{hWeak.slice(0, 3).join(', ')}{hWeak.length > 3 ? ` +${hWeak.length - 3}` : ''}</span>
+                                                ) : (
+                                                  <span className="cbom-clean-tag">Clean</span>
+                                                )}
+                                              </td>
+                                            </tr>
+                                          );
+                                        })}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
   );
 }

@@ -78,7 +78,7 @@ const SIDEBAR_GROUPS = [
       { key: 'disc-run', tab: 'start', label: 'Run Scan / Import', icon: 'upload' },
       { key: 'disc-history', tab: 'history', label: 'Scan History', icon: 'clock' },
       { key: 'disc-cbom', tab: 'assets', label: 'CBOM Library', icon: 'layers' },
-      { key: 'disc-inv', tab: 'assets', label: 'Cryptographic Inventory', icon: 'key' },
+      { key: 'disc-inv', tab: 'inventory', label: 'Cryptographic Inventory', icon: 'key' },
       { key: 'disc-cov', tab: 'analytics', label: 'Coverage & Evidence', icon: 'shield-check' },
     ],
   },

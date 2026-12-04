@@ -13,6 +13,7 @@ import ArchitectureDiwsPage from './pages/ArchitectureDiwsPage.jsx';
 import StartScansPage from './pages/StartScansPage.jsx';
 import ScanHistoryPage from './pages/ScanHistoryPage.jsx';
 import AssetsPage from './pages/AssetsPage.jsx';
+import CryptoInventoryPage from './pages/CryptoInventoryPage.jsx';
 import AnalyticsPage from './pages/AnalyticsPage.jsx';
 import ScannerSetupPage from './pages/ScannerSetupPage.jsx';
 import AuditLogsPage from './pages/AuditLogsPage.jsx';
@@ -31,7 +32,8 @@ const NAV_DISCOVER = [
   { id: 'setup', label: 'Collection Setup' },
   { id: 'start', label: 'Run Scan / Start' },
   { id: 'history', label: 'Scan History' },
-  { id: 'assets', label: 'Cryptographic Inventory' },
+  { id: 'assets', label: 'CBOM Library' },
+  { id: 'inventory', label: 'Cryptographic Inventory' },
   { id: 'analytics', label: 'Coverage & Evidence' },
 ];
 
@@ -604,11 +606,7 @@ export default function App() {
               })()}
             </div>
 
-            {tab === 'assets' && (
-              <p className="app-subtitle">
-                One inventory. Every source. Evidence you can trace.
-              </p>
-            )}
+
           </div>
 
           <div className="app-topbar-right">
@@ -752,6 +750,8 @@ export default function App() {
         )}
 
         {tab === 'assets' && <AssetsPage assets={assets} setMessage={setMessage} inspectScan={inspectScan} />}
+
+        {tab === 'inventory' && <CryptoInventoryPage assets={assets} inspectScan={inspectScan} />}
 
         {tab === 'analytics' && <AnalyticsPage analytics={analytics} />}
 
