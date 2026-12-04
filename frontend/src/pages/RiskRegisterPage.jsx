@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { sevBadge } from '../utils/uiHelpers.js';
+import TablePagination, { usePagination } from '../components/TablePagination.jsx';
 
 function inferChannel(r) {
   const ch = String(r.payload?.channel || r.channel || '').trim();
@@ -76,6 +77,8 @@ export default function RiskRegisterPage({ risks = [], updateTreatment }) {
       return true;
     });
   }, [enriched, sevFilter, channelFilter, stateFilter, search]);
+
+  const paged = usePagination(filtered, 10);
 
   const exportCsv = () => {
     const header = ['ID', 'Asset', 'Rule', 'Component', 'Channel', 'Automated Severity', 'Effective Severity', 'State', 'First Seen', 'Last Seen'];
@@ -232,6 +235,7 @@ export default function RiskRegisterPage({ risks = [], updateTreatment }) {
             <p>Clear filters or run a discovery scan to populate the Quantum Risk Register.</p>
           </div>
         ) : (
+          <>
           <div className="table cbom-table-wrap">
             <table>
               <thead>
@@ -245,7 +249,7 @@ export default function RiskRegisterPage({ risks = [], updateTreatment }) {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((r) => {
+                {paged.pageItems.map((r) => {
                   const isOpen = expandedId === r.id;
                   return (
                     <React.Fragment key={r.id}>
@@ -357,6 +361,15 @@ export default function RiskRegisterPage({ risks = [], updateTreatment }) {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={paged.page}
+            totalPages={paged.totalPages}
+            total={paged.total}
+            pageSize={paged.pageSize}
+            onPageChange={paged.setPage}
+            onPageSizeChange={paged.setPageSize}
+          />
+          </>
         )}
       </section>
     </div>

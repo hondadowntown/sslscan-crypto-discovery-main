@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { apiDownload } from '../api.js';
+import TablePagination, { usePagination } from '../components/TablePagination.jsx';
 
 function classifyCategory(assetType, openPorts = []) {
   const t = String(assetType || '').toLowerCase();
@@ -189,6 +190,8 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
       return true;
     });
   }, [rows, search, categoryFilter, sourceFilter, assessFilter, riskFilter]);
+
+  const paged = usePagination(filtered, 10);
 
   const exportCsv = () => {
     const header = [
@@ -400,6 +403,7 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
             )}
           </div>
         ) : (
+          <>
           <div className="table cbom-table-wrap">
             <table>
               <thead>
@@ -413,7 +417,7 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((r) => {
+                {paged.pageItems.map((r) => {
                   const isOpen = expandedId === r.id;
                   return (
                     <React.Fragment key={r.id}>
@@ -648,6 +652,15 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={paged.page}
+            totalPages={paged.totalPages}
+            total={paged.total}
+            pageSize={paged.pageSize}
+            onPageChange={paged.setPage}
+            onPageSizeChange={paged.setPageSize}
+          />
+          </>
         )}
       </section>
     </div>

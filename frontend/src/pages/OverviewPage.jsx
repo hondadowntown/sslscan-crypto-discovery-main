@@ -1,5 +1,6 @@
 import React from 'react';
 import { DEFAULT_HEATMAP, sevBadge } from '../utils/uiHelpers.js';
+import TablePagination, { usePagination } from '../components/TablePagination.jsx';
 
 function readinessTone(val) {
   const s = String(val || '').toLowerCase().trim();
@@ -31,6 +32,8 @@ export default function OverviewPage({ overview, sevMode, setSevMode, maxExposur
   const activeOverrides = overview?.active_overrides ?? 0;
   const priorityFindings = overview?.priority_findings || [];
   const recentScans = overview?.recent_scans || [];
+  const findingsPaged = usePagination(priorityFindings, 5);
+  const scansPaged = usePagination(recentScans, 5);
   const heatmapRows = overview?.heatmap || DEFAULT_HEATMAP;
   const safeMax = Math.max(1, Number(maxExposure) || 1);
   const rTone = readinessTone(quantumReadiness);
@@ -287,6 +290,7 @@ export default function OverviewPage({ overview, sevMode, setSevMode, maxExposur
               </button>
             </div>
           ) : (
+            <>
             <div className="table ov-table-wrap">
               <table>
                 <thead>
@@ -299,7 +303,7 @@ export default function OverviewPage({ overview, sevMode, setSevMode, maxExposur
                   </tr>
                 </thead>
                 <tbody>
-                  {priorityFindings.map((f) => {
+                  {findingsPaged.pageItems.map((f) => {
                     const isQ = String(f.channel || '').toLowerCase().includes('quantum');
                     return (
                       <tr key={f.id}>
@@ -318,6 +322,16 @@ export default function OverviewPage({ overview, sevMode, setSevMode, maxExposur
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={findingsPaged.page}
+              totalPages={findingsPaged.totalPages}
+              total={findingsPaged.total}
+              pageSize={findingsPaged.pageSize}
+              onPageChange={findingsPaged.setPage}
+              onPageSizeChange={findingsPaged.setPageSize}
+              pageSizeOptions={[5, 10, 20]}
+            />
+            </>
           )}
         </section>
 
@@ -346,6 +360,7 @@ export default function OverviewPage({ overview, sevMode, setSevMode, maxExposur
               </button>
             </div>
           ) : (
+            <>
             <div className="table ov-table-wrap">
               <table>
                 <thead>
@@ -358,7 +373,7 @@ export default function OverviewPage({ overview, sevMode, setSevMode, maxExposur
                   </tr>
                 </thead>
                 <tbody>
-                  {recentScans.map((s) => (
+                  {scansPaged.pageItems.map((s) => (
                     <tr key={s.id}>
                       <td><code className="hist-id-chip">#{s.id}</code></td>
                       <td>
@@ -386,6 +401,16 @@ export default function OverviewPage({ overview, sevMode, setSevMode, maxExposur
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={scansPaged.page}
+              totalPages={scansPaged.totalPages}
+              total={scansPaged.total}
+              pageSize={scansPaged.pageSize}
+              onPageChange={scansPaged.setPage}
+              onPageSizeChange={scansPaged.setPageSize}
+              pageSizeOptions={[5, 10, 20]}
+            />
+            </>
           )}
         </section>
       </div>

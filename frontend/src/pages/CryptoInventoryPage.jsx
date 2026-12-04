@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import TablePagination, { usePagination } from '../components/TablePagination.jsx';
 
 function classifyCategory(assetType, openPorts = []) {
   const t = String(assetType || '').toLowerCase();
@@ -306,6 +307,9 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
     );
   }, [certs, search]);
 
+  const hostsPaged = usePagination(filteredHosts, 10);
+  const certsPaged = usePagination(filteredCerts, 10);
+
   const exportInventoryCsv = () => {
     const header = [
       'Host / IP', 'Name', 'Application', 'Category', 'Open Ports',
@@ -345,10 +349,7 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
               02 DISCOVER · ENTERPRISE CRYPTOGRAPHIC INVENTORY
             </span>
             <h2>Cryptographic Inventory</h2>
-            <p>
-              Granular host-level inventory of every discovered network device, database, server,
-              X.509 certificate, TLS protocol, and cryptographic primitive across your scanned estate.
-            </p>
+
           </div>
           <div className="diw-hero-actions">
             <div className="diw-hero-meta">
@@ -510,6 +511,7 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
               <p>Try clearing filters or run a discovery scan to populate live endpoints.</p>
             </div>
           ) : (
+            <>
             <div className="table cbom-table-wrap">
               <table>
                 <thead>
@@ -523,7 +525,7 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredHosts.map((h) => (
+                  {hostsPaged.pageItems.map((h) => (
                     <tr key={h.key}>
                       <td>
                         <div className="cbom-asset-cell">
@@ -574,15 +576,14 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
                       <td>
                         <div className="cbom-risk-cell">
                           <span
-                            className={`cbom-assess-pill tone-${
-                              h.pqcStatus === 'Hybrid PQC'
+                            className={`cbom-assess-pill tone-${h.pqcStatus === 'Hybrid PQC'
                                 ? 'hybrid'
                                 : h.pqcStatus === 'No TLS'
                                   ? 'notls'
                                   : h.pqcStatus === 'Not Assessed'
                                     ? 'unassessed'
                                     : 'conventional'
-                            }`}
+                              }`}
                           >
                             {h.pqcStatus}
                           </span>
@@ -611,6 +612,15 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={hostsPaged.page}
+              totalPages={hostsPaged.totalPages}
+              total={hostsPaged.total}
+              pageSize={hostsPaged.pageSize}
+              onPageChange={hostsPaged.setPage}
+              onPageSizeChange={hostsPaged.setPageSize}
+            />
+            </>
           )}
         </section>
       )}
@@ -633,6 +643,7 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
               <p>TLS certificate metadata will appear here after scanning HTTPS/TLS services.</p>
             </div>
           ) : (
+            <>
             <div className="table cbom-table-wrap">
               <table>
                 <thead>
@@ -644,7 +655,7 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredCerts.map((c) => (
+                  {certsPaged.pageItems.map((c) => (
                     <tr key={c.key}>
                       <td>
                         <div className="cbom-asset-cell">
@@ -681,6 +692,15 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={certsPaged.page}
+              totalPages={certsPaged.totalPages}
+              total={certsPaged.total}
+              pageSize={certsPaged.pageSize}
+              onPageChange={certsPaged.setPage}
+              onPageSizeChange={certsPaged.setPageSize}
+            />
+            </>
           )}
         </section>
       )}

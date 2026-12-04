@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { sevBadge } from '../utils/uiHelpers.js';
+import TablePagination, { usePagination } from '../components/TablePagination.jsx';
 
 const NON_RAW_TLS_PORTS = {
   445: 'SMB',
@@ -220,6 +221,8 @@ export default function AnalyticsPage({ analytics, assets = [], scans = [], insp
     });
   }, [model.hosts, statusFilter, search]);
 
+  const hostsPaged = usePagination(filteredHosts, 10);
+  const scansPaged = usePagination(scans, 10);
   const maxProtoCount = Math.max(1, ...model.protocols.map((p) => p.count));
 
   return (
@@ -424,6 +427,7 @@ export default function AnalyticsPage({ analytics, assets = [], scans = [], insp
             <p>Run a discovery scan or clear the filter to inspect per-host port coverage.</p>
           </div>
         ) : (
+          <>
           <div className="table cbom-table-wrap">
             <table>
               <thead>
@@ -437,7 +441,7 @@ export default function AnalyticsPage({ analytics, assets = [], scans = [], insp
                 </tr>
               </thead>
               <tbody>
-                {filteredHosts.map((h) => (
+                {hostsPaged.pageItems.map((h) => (
                   <tr key={h.ip}>
                     <td>
                       <div className="cbom-asset-cell">
@@ -517,6 +521,15 @@ export default function AnalyticsPage({ analytics, assets = [], scans = [], insp
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={hostsPaged.page}
+            totalPages={hostsPaged.totalPages}
+            total={hostsPaged.total}
+            pageSize={hostsPaged.pageSize}
+            onPageChange={hostsPaged.setPage}
+            onPageSizeChange={hostsPaged.setPageSize}
+          />
+          </>
         )}
       </section>
 
@@ -545,7 +558,7 @@ export default function AnalyticsPage({ analytics, assets = [], scans = [], insp
                 </tr>
               </thead>
               <tbody>
-                {scans.slice(0, 12).map((s) => (
+                {scansPaged.pageItems.map((s) => (
                   <tr key={s.id}>
                     <td><code className="hist-id-chip">{s.id}</code></td>
                     <td><strong className="ov-cell-strong">{s.port > 0 ? `${s.host}:${s.port}` : s.host}</strong></td>
@@ -566,6 +579,14 @@ export default function AnalyticsPage({ analytics, assets = [], scans = [], insp
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={scansPaged.page}
+            totalPages={scansPaged.totalPages}
+            total={scansPaged.total}
+            pageSize={scansPaged.pageSize}
+            onPageChange={scansPaged.setPage}
+            onPageSizeChange={scansPaged.setPageSize}
+          />
         </section>
       )}
     </div>

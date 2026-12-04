@@ -996,6 +996,9 @@ router.get('/workers/setup-info', requireAdminAuth, (req, res) => {
     saas_api_url: resolvePublicSaasApiUrl(req),
     token_configured: Boolean((process.env.WORKER_TOKEN || '').trim()),
     poll_interval: 120,
+    agent_version: '2.1.0',
+    cbom_schema_version: '1.7',
+    rules_version: '1.0.0',
     default_windows_dir: 'C:\\ZenoWorker',
     default_linux_dir: '/opt/zeno-worker',
   });
@@ -1015,7 +1018,7 @@ router.get('/workers/download-installer', requireAdminAuth, async (req, res) => 
     req.actor || 'admin',
     'worker_installer_downloaded',
     workerId,
-    `Downloaded ${osType} worker setup script for ${workerId} -> ${saasApiUrl}`
+    `Downloaded ${osType} worker v2.1.0 setup script for ${workerId} -> ${saasApiUrl}`
   );
 
   if (osType === 'linux') {
@@ -1023,7 +1026,8 @@ router.get('/workers/download-installer', requireAdminAuth, async (req, res) => 
 set -euo pipefail
 
 # ==============================================================================
-# Zeno Quantum Clarity — Linux / Ubuntu Scanner Worker Setup
+# Zeno Quantum Clarity — Linux / Ubuntu Scanner Worker Setup (v2.1.0)
+# CycloneDX 1.7 CBOM + Findings Rules v1.0.0 + SSLScan/OpenSSL/testssl/pqcscan
 # SaaS API Server: ${saasApiUrl}
 # Worker ID:       ${workerId}
 # Install Folder:  ${installDir}
@@ -1034,13 +1038,15 @@ SAAS_API_URL="${saasApiUrl}"
 WORKER_TOKEN="${workerToken}"
 WORKER_ID="${workerId}"
 POLL_INTERVAL="120"
+NETWORK_ID="lan-default"
 
 echo "================================================================"
-echo "  Zeno Quantum Clarity — Distributed Scanner Worker Setup"
+echo "  Zeno Quantum Clarity — Distributed Scanner Worker v2.1.0"
 echo "================================================================"
 echo "  SaaS API:       \${SAAS_API_URL}"
 echo "  Worker ID:      \${WORKER_ID}"
 echo "  Install Folder: \${INSTALL_DIR}"
+echo "  CBOM Standard:  CycloneDX 1.7 (Offline Validated)"
 echo "================================================================"
 
 mkdir -p "\${INSTALL_DIR}/scans"
@@ -1051,22 +1057,30 @@ SSLSCAN_API_URL=\${SAAS_API_URL}
 WORKER_TOKEN=\${WORKER_TOKEN}
 WORKER_ID=\${WORKER_ID}
 POLL_INTERVAL=\${POLL_INTERVAL}
+SCANNER_NETWORK_ID=\${NETWORK_ID}
 EOF
 chmod 600 "\${INSTALL_DIR}/.env"
 
+if [ ! -f "\${INSTALL_DIR}/docker-compose.yml" ]; then
 cat > "\${INSTALL_DIR}/docker-compose.yml" <<EOF
 services:
   sslscan-worker:
-    image: worker-sslscan-worker:latest
+    build: .
     container_name: sslscan-worker
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      SSLSCAN_API_URL: \${SSLSCAN_API_URL:-${saasApiUrl}}
+      WORKER_TOKEN: \${WORKER_TOKEN}
+      POLL_INTERVAL: "\${POLL_INTERVAL:-120}"
+      WORKER_ID: \${WORKER_ID:-${workerId}}
     volumes:
       - ./scans:/app/scans
 EOF
+fi
 
-echo "[1/3] Testing connection & registering worker with Zeno SaaS..."
+echo "[1/4] Testing connection & registering worker with Zeno SaaS..."
 HOSTNAME_VAL="$(hostname)"
 DOCKER_OK="false"
 if command -v docker >/dev/null 2>&1; then
@@ -1076,21 +1090,25 @@ fi
 curl -fsSL -X POST "${heartbeatUrl}" \\
   -H "Authorization: Bearer \${WORKER_TOKEN}" \\
   -H "Content-Type: application/json" \\
-  -d "{\\"worker_id\\":\\"\${WORKER_ID}\\",\\"hostname\\":\\"\${HOSTNAME_VAL}\\",\\"docker_available\\":\${DOCKER_OK},\\"scanner_version\\":\\"cryptoinv-agent-2.0.0\\",\\"metadata\\":{\\"install_dir\\":\\"\${INSTALL_DIR}\\",\\"os\\":\\"linux\\",\\"setup_connected\\":true}}" \\
+  -d "{\\"worker_id\\":\\"\${WORKER_ID}\\",\\"hostname\\":\\"\${HOSTNAME_VAL}\\",\\"docker_available\\":\${DOCKER_OK},\\"scanner_version\\":\\"cryptoinv-agent-2.1.0\\",\\"metadata\\":{\\"install_dir\\":\\"\${INSTALL_DIR}\\",\\"os\\":\\"linux\\",\\"cbom_schema\\":\\"1.7\\",\\"rules_version\\":\\"1.0.0\\",\\"setup_connected\\":true}}" \\
   && echo "" && echo "[OK] Worker '\${WORKER_ID}' is now CONNECTED to Zeno SaaS!" \\
   || echo "[WARN] Could not reach \${SAAS_API_URL}. Check firewall/outbound HTTPS 443."
 
-echo "[2/3] Checking Docker / Python runtime..."
+echo "[2/4] Checking Docker / Python runtime..."
 if command -v docker >/dev/null 2>&1 && [ -f "\${INSTALL_DIR}/Dockerfile" ]; then
-  echo "[3/3] Starting Docker worker container..."
+  echo "[3/4] Building & starting Docker worker container (v2.1.0)..."
   docker compose up -d --build
+  echo "[4/4] Running tool capability doctor check..."
+  docker exec sslscan-worker python3 worker.py --doctor || true
   echo "[OK] Worker container running. View logs: docker logs -f sslscan-worker"
 elif [ -f "\${INSTALL_DIR}/worker.py" ] && command -v python3 >/dev/null 2>&1; then
-  echo "[3/3] Starting Python worker..."
+  echo "[3/4] Starting Python worker..."
+  python3 "\${INSTALL_DIR}/worker.py" --doctor || true
   python3 "\${INSTALL_DIR}/worker.py"
 else
   echo "[INFO] Configuration saved to \${INSTALL_DIR}/.env"
-  echo "       Copy the worker/ files into \${INSTALL_DIR} and run: docker compose up -d --build"
+  echo "       Copy the worker/ files (Dockerfile, worker.py, scanner_spec.py, cryptoinv_agent/) into \${INSTALL_DIR}"
+  echo "       and run: docker compose up -d --build"
 fi
 `;
     res.setHeader('Content-Type', 'text/x-shellscript; charset=utf-8');
@@ -1100,10 +1118,11 @@ fi
 
   const bat = `@echo off
 setlocal enabledelayedexpansion
-title Zeno Quantum Clarity - Worker Setup (${workerId})
+title Zeno Quantum Clarity - Worker Setup v2.1.0 (${workerId})
 
 REM ==============================================================================
-REM  Zeno Quantum Clarity — Windows Scanner Worker Setup Batch File
+REM  Zeno Quantum Clarity — Windows Scanner Worker Setup Batch File (v2.1.0)
+REM  CycloneDX 1.7 CBOM + Findings Rules v1.0.0 + SSLScan/OpenSSL/testssl/pqcscan
 REM  SaaS API Server: ${saasApiUrl}
 REM  Worker ID:       ${workerId}
 REM  Install Folder:  ${installDir}
@@ -1114,33 +1133,36 @@ set "SAAS_API_URL=${saasApiUrl}"
 set "WORKER_TOKEN=${workerToken}"
 set "WORKER_ID=${workerId}"
 set "POLL_INTERVAL=120"
+set "NETWORK_ID=lan-default"
 
 echo ====================================================================
-echo   Zeno Quantum Clarity - Distributed Scanner Worker Setup
+echo   Zeno Quantum Clarity - Distributed Scanner Worker Setup v2.1.0
 echo ====================================================================
 echo   SaaS API URL:   %SAAS_API_URL%
 echo   Worker ID:      %WORKER_ID%
 echo   Install Folder: %INSTALL_DIR%
+echo   CBOM Standard:  CycloneDX 1.7 (Offline Validated)
 echo   Disk Needed:    ~5 GB free space recommended
 echo ====================================================================
 echo.
 
-echo [1/4] Creating install folder "%INSTALL_DIR%"...
+echo [1/5] Creating install folder "%INSTALL_DIR%"...
 if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"
 if not exist "%INSTALL_DIR%\\scans" mkdir "%INSTALL_DIR%\\scans"
 
-echo [2/4] Writing worker configuration (.env)...
+echo [2/5] Writing worker configuration (.env)...
 (
   echo SSLSCAN_API_URL=%SAAS_API_URL%
   echo WORKER_TOKEN=%WORKER_TOKEN%
   echo WORKER_ID=%WORKER_ID%
   echo POLL_INTERVAL=%POLL_INTERVAL%
+  echo SCANNER_NETWORK_ID=%NETWORK_ID%
 ) > "%INSTALL_DIR%\\.env"
 
-echo [3/4] Connecting worker "%WORKER_ID%" to Zeno SaaS server...
+echo [3/5] Connecting worker "%WORKER_ID%" to Zeno SaaS server...
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$dockerOk = [bool](Get-Command docker -ErrorAction SilentlyContinue); " ^
-  "$body = @{ worker_id = '%WORKER_ID%'; hostname = $env:COMPUTERNAME; docker_available = $dockerOk; scanner_version = 'cryptoinv-agent-2.0.0'; metadata = @{ install_dir = '%INSTALL_DIR%'; os = 'windows'; setup_connected = $true } } | ConvertTo-Json -Depth 3; " ^
+  "$body = @{ worker_id = '%WORKER_ID%'; hostname = $env:COMPUTERNAME; docker_available = $dockerOk; scanner_version = 'cryptoinv-agent-2.1.0'; metadata = @{ install_dir = '%INSTALL_DIR%'; os = 'windows'; cbom_schema = '1.7'; rules_version = '1.0.0'; setup_connected = $true } } | ConvertTo-Json -Depth 3; " ^
   "try { " ^
   "  $resp = Invoke-RestMethod -Method Post -Uri '${heartbeatUrl}' -Headers @{ Authorization = 'Bearer %WORKER_TOKEN%' } -ContentType 'application/json' -Body $body -TimeoutSec 20; " ^
   "  Write-Host '[SUCCESS] Connected to Zeno SaaS! Refresh Collection Setup page to see Online status.' -ForegroundColor Green " ^
@@ -1149,22 +1171,26 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "}"
 
 echo.
-echo [4/4] Checking Docker & starting worker...
+echo [4/5] Checking Docker & starting worker container (v2.1.0)...
 where docker >nul 2>&1
 if %ERRORLEVEL% EQU 0 (
   if exist "%INSTALL_DIR%\\docker-compose.yml" (
     cd /d "%INSTALL_DIR%"
     docker compose up -d --build
+    echo [5/5] Verifying installed cryptographic tools...
+    docker exec sslscan-worker python3 worker.py --doctor
     echo [OK] Worker container started! View live logs: docker logs -f sslscan-worker
   ) else if exist "%~dp0docker-compose.yml" (
     copy /Y "%INSTALL_DIR%\\.env" "%~dp0.env" >nul
     cd /d "%~dp0"
     docker compose up -d --build
+    echo [5/5] Verifying installed cryptographic tools...
+    docker exec sslscan-worker python3 worker.py --doctor
     echo [OK] Worker container started from current worker folder!
   ) else (
     echo [INFO] .env saved in "%INSTALL_DIR%\\.env" and worker registered with SaaS.
-    echo        Place worker files (Dockerfile, worker.py, docker-compose.yml) in "%INSTALL_DIR%"
-    echo        and run:  docker compose up -d --build
+    echo        Copy worker files (Dockerfile, docker-compose.yml, worker.py, scanner_spec.py, cryptoinv_agent/)
+    echo        into "%INSTALL_DIR%" and run:  docker compose up -d --build
   )
 ) else (
   echo [WARN] Docker Desktop not found in PATH.

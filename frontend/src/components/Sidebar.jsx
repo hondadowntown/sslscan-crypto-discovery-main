@@ -95,9 +95,9 @@ const SIDEBAR_GROUPS = [
     title: '04 Design',
     icon: 'layers',
     items: [
-      { key: 'des-req', tab: 'readiness', label: 'Target Requirements', icon: 'target' },
-      { key: 'des-road', tab: 'treatment', label: 'Migration Roadmap', icon: 'map' },
-      { key: 'des-val', tab: 'readiness', label: 'Validation Plan', icon: 'flask' },
+      { key: 'des-req', tab: 'requirements', label: 'Target Requirements', icon: 'target' },
+      { key: 'des-road', tab: 'roadmap', label: 'Migration Roadmap', icon: 'map' },
+      { key: 'des-val', tab: 'validation', label: 'Validation Plan', icon: 'flask' },
     ],
   },
   {
@@ -105,8 +105,8 @@ const SIDEBAR_GROUPS = [
     icon: 'bars',
     items: [
       { key: 'drv-act', tab: 'treatment', label: 'Actions & Milestones', icon: 'check-circle' },
-      { key: 'drv-ref', tab: 'start', label: 'Inventory Refresh', icon: 'refresh' },
-      { key: 'drv-prog', tab: 'overview', label: 'Progress & Reporting', icon: 'bars' },
+      { key: 'drv-ref', tab: 'refresh', label: 'Inventory Refresh', icon: 'refresh' },
+      { key: 'drv-prog', tab: 'reporting', label: 'Progress & Reporting', icon: 'bars' },
     ],
   },
 ];
@@ -158,23 +158,6 @@ export default function Sidebar({ tab, activeKey, onSelect, onOpenAdmin }) {
           </nav>
         </div>
       ))}
-
-      <hr className="sidebar-divider" />
-      <nav className="sidebar-footer-nav" aria-label="System">
-        <button type="button" className="nav-root-btn" onClick={onOpenAdmin}>
-          <Icon name="gear" />
-          <span>Administration</span>
-        </button>
-        <button
-          type="button"
-          className="nav-root-btn"
-          aria-current={activeKey === 'logs' || tab === 'logs' ? 'page' : undefined}
-          onClick={() => onSelect('logs', 'logs')}
-        >
-          <Icon name="file" />
-          <span>Audit Logs</span>
-        </button>
-      </nav>
     </aside>
   );
 }

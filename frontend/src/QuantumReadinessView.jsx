@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { buildQuantumAssessment } from './quantumAssessment.js';
+import TablePagination, { usePagination } from './components/TablePagination.jsx';
 
 function DonutChart({ vulnerable, resistant, hybrid, unknown, vulnPercent }) {
   const total = Math.max(1, vulnerable + resistant + hybrid + unknown);
@@ -54,6 +55,8 @@ export default function QuantumReadinessView({
 }) {
   const [subTab, setSubTab] = useState('overview');
   const data = buildQuantumAssessment(records);
+  const cbomPaged = usePagination(data.cbomRows, 10);
+  const expPaged = usePagination(data.exposures, 10);
 
   return (
     <div className="eng-shell">
@@ -254,6 +257,7 @@ export default function QuantumReadinessView({
               <p>Complete a discovery scan to populate Cryptographic Bill of Materials rows.</p>
             </div>
           ) : (
+            <>
             <div className="table cbom-table-wrap">
               <table>
                 <thead>
@@ -267,7 +271,7 @@ export default function QuantumReadinessView({
                   </tr>
                 </thead>
                 <tbody>
-                  {data.cbomRows.map((row) => (
+                  {cbomPaged.pageItems.map((row) => (
                     <tr key={`${row.cbom_id}-${row.port}`}>
                       <td><code className="hist-id-chip">{row.cbom_id}</code></td>
                       <td>
@@ -293,6 +297,15 @@ export default function QuantumReadinessView({
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={cbomPaged.page}
+              totalPages={cbomPaged.totalPages}
+              total={cbomPaged.total}
+              pageSize={cbomPaged.pageSize}
+              onPageChange={cbomPaged.setPage}
+              onPageSizeChange={cbomPaged.setPageSize}
+            />
+            </>
           )}
         </section>
       )}
@@ -315,6 +328,7 @@ export default function QuantumReadinessView({
               <p>Run a scan to populate quantum exposure assessments.</p>
             </div>
           ) : (
+            <>
             <div className="table cbom-table-wrap">
               <table>
                 <thead>
@@ -326,7 +340,7 @@ export default function QuantumReadinessView({
                   </tr>
                 </thead>
                 <tbody>
-                  {data.exposures.map((ex) => (
+                  {expPaged.pageItems.map((ex) => (
                     <tr key={ex.label}>
                       <td><strong className="ov-cell-strong">{ex.label}</strong></td>
                       <td><span className={`badge ${ex.tone}`}>{ex.assessment}</span></td>
@@ -339,6 +353,15 @@ export default function QuantumReadinessView({
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={expPaged.page}
+              totalPages={expPaged.totalPages}
+              total={expPaged.total}
+              pageSize={expPaged.pageSize}
+              onPageChange={expPaged.setPage}
+              onPageSizeChange={expPaged.setPageSize}
+            />
+            </>
           )}
         </section>
       )}

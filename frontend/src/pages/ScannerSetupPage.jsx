@@ -147,9 +147,9 @@ export default function ScannerSetupPage({ workers = [], onRefresh, setMessage }
       },
       {
         key: 'doctor',
-        title: '4. Verify Installed Cryptographic Tools',
-        desc: 'Checks OpenSSL, SSLScan, testssl.sh, ssh-audit, pqcscan, and clock.',
-        cmd: 'docker exec sslscan-worker cryptoinv doctor',
+        title: '4. Verify Installed Cryptographic Tools & CBOM 1.7 Readiness',
+        desc: 'Checks SSLScan 2.1.5, OpenSSL 3.5.9, testssl.sh, ssh-audit, pqcscan, API URL, and token.',
+        cmd: 'docker exec sslscan-worker python3 worker.py --doctor',
       },
     ]
     : [
@@ -173,9 +173,9 @@ export default function ScannerSetupPage({ workers = [], onRefresh, setMessage }
       },
       {
         key: 'doctor',
-        title: '4. Verify Installed Scanning Tools',
-        desc: 'Prints tool capability matrix and permissions.',
-        cmd: 'docker exec sslscan-worker cryptoinv doctor',
+        title: '4. Verify Installed Scanning Tools & CBOM 1.7 Readiness',
+        desc: 'Prints tool capability matrix, API URL, token status, and spool state.',
+        cmd: 'docker exec sslscan-worker python3 worker.py --doctor',
       },
     ];
 

@@ -16,9 +16,14 @@ import AssetsPage from './pages/AssetsPage.jsx';
 import CryptoInventoryPage from './pages/CryptoInventoryPage.jsx';
 import AnalyticsPage from './pages/AnalyticsPage.jsx';
 import ScannerSetupPage from './pages/ScannerSetupPage.jsx';
-import AuditLogsPage from './pages/AuditLogsPage.jsx';
 import RiskRegisterPage from './pages/RiskRegisterPage.jsx';
 import QuantumReadinessPage from './pages/QuantumReadinessPage.jsx';
+import TargetRequirementsPage from './pages/TargetRequirementsPage.jsx';
+import MigrationRoadmapPage from './pages/MigrationRoadmapPage.jsx';
+import ValidationPlanPage from './pages/ValidationPlanPage.jsx';
+import ActionsMilestonesPage from './pages/ActionsMilestonesPage.jsx';
+import InventoryRefreshPage from './pages/InventoryRefreshPage.jsx';
+import ProgressReportingPage from './pages/ProgressReportingPage.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import ScanInspectDrawer from './components/ScanInspectDrawer.jsx';
 
@@ -43,19 +48,23 @@ const NAV_DIAGNOSE = [
 ];
 
 const NAV_DESIGN = [
-  { id: 'treatment', label: 'Migration & Treatment' },
+  { id: 'requirements', label: 'Target Requirements' },
+  { id: 'roadmap', label: 'Migration Roadmap' },
+  { id: 'validation', label: 'Validation Plan' },
 ];
 
 const NAV_DRIVE = [
-  { id: 'logs', label: 'Audit Logs' },
+  { id: 'treatment', label: 'Actions & Milestones' },
+  { id: 'refresh', label: 'Inventory Refresh' },
+  { id: 'reporting', label: 'Progress & Reporting' },
 ];
 
 const STAGES = [
   { id: 'define', label: 'Define', defaultTab: 'new' },
   { id: 'discover', label: 'Discover', defaultTab: 'assets' },
   { id: 'diagnose', label: 'Diagnose', defaultTab: 'readiness' },
-  { id: 'design', label: 'Design', defaultTab: 'treatment' },
-  { id: 'drive', label: 'Drive', defaultTab: 'logs' },
+  { id: 'design', label: 'Design', defaultTab: 'requirements' },
+  { id: 'drive', label: 'Drive', defaultTab: 'treatment' },
 ];
 
 const ALL_TABS = [
@@ -770,14 +779,69 @@ export default function App() {
           />
         )}
 
-        {tab === 'logs' && <AuditLogsPage audit={audit} />}
-
-        {(tab === 'register' || tab === 'treatment') && (
+        {tab === 'register' && (
           <RiskRegisterPage risks={risks} updateTreatment={updateTreatment} />
+        )}
+
+        {tab === 'treatment' && (
+          <ActionsMilestonesPage
+            assets={assets}
+            risks={risks}
+            scans={scans}
+            updateTreatment={updateTreatment}
+            navigate={navigate}
+          />
+        )}
+
+        {tab === 'refresh' && (
+          <InventoryRefreshPage
+            assets={assets}
+            savedScopes={savedScopes}
+            scans={scans}
+            workers={workers}
+            startingScopes={startingScopes}
+            handleStartSavedScopes={handleStartSavedScopes}
+            onRefresh={loadAll}
+            inspectScan={inspectScan}
+            navigate={navigate}
+          />
+        )}
+
+        {tab === 'reporting' && (
+          <ProgressReportingPage
+            assets={assets}
+            savedScopes={savedScopes}
+            scans={scans}
+            risks={risks}
+            workers={workers}
+            setMessage={setMessage}
+            inspectScan={inspectScan}
+          />
         )}
 
         {tab === 'readiness' && (
           <QuantumReadinessPage assets={assets} assetFilter={assetFilter} />
+        )}
+
+        {tab === 'requirements' && (
+          <TargetRequirementsPage assets={assets} />
+        )}
+
+        {tab === 'roadmap' && (
+          <MigrationRoadmapPage
+            assets={assets}
+            risks={risks}
+            updateTreatment={updateTreatment}
+          />
+        )}
+
+        {tab === 'validation' && (
+          <ValidationPlanPage
+            assets={assets}
+            scans={scans}
+            workers={workers}
+            navigate={navigate}
+          />
         )}
       </main>
 
