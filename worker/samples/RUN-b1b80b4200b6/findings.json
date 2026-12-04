@@ -1,0 +1,576 @@
+[
+  {
+    "finding_id": "FND-e7c2f0e2af",
+    "rule_id": "CERT-EXPIRED",
+    "category": "certificate_hygiene",
+    "severity": "high",
+    "title": "Certificate expired at scan time",
+    "affected_endpoint_count": 2,
+    "affected_host_count": 2,
+    "affected_endpoints": [
+      "192.168.2.105:443",
+      "192.168.2.108:8443"
+    ],
+    "affected_hosts": [
+      "192.168.2.105",
+      "192.168.2.108"
+    ],
+    "evidence_refs": [
+      "cert:sha256:126d0b767e004bee",
+      "cert:sha256:8f9c9604617223b2"
+    ],
+    "details": [
+      {
+        "endpoint": "192.168.2.105:443",
+        "host": "192.168.2.105",
+        "detail": "expired at 2024-04-22T10:22:19Z"
+      },
+      {
+        "endpoint": "192.168.2.108:8443",
+        "host": "192.168.2.108",
+        "detail": "expired at 2024-04-22T10:26:16Z"
+      }
+    ]
+  },
+  {
+    "finding_id": "FND-0917191849",
+    "rule_id": "CERT-INVALID-VALIDITY",
+    "category": "certificate_hygiene",
+    "severity": "high",
+    "title": "Certificate has implausible or epoch-default validity period",
+    "affected_endpoint_count": 4,
+    "affected_host_count": 4,
+    "affected_endpoints": [
+      "192.168.2.100:443",
+      "192.168.2.122:443",
+      "192.168.2.55:8080",
+      "192.168.2.98:443"
+    ],
+    "affected_hosts": [
+      "192.168.2.100",
+      "192.168.2.122",
+      "192.168.2.55",
+      "192.168.2.98"
+    ],
+    "evidence_refs": [
+      "cert:sha256:65d5551a2a8afc83",
+      "cert:sha256:9bb04e7ab7a02ead",
+      "cert:sha256:a05220525d16fc87",
+      "cert:sha256:a4da808ffbc62331"
+    ],
+    "details": [
+      {
+        "endpoint": "192.168.2.100:443",
+        "host": "192.168.2.100",
+        "detail": "invalid_validity_period (1969-12-31T16:00:24Z to 1972-12-30T16:00:24Z)"
+      },
+      {
+        "endpoint": "192.168.2.122:443",
+        "host": "192.168.2.122",
+        "detail": "invalid_validity_period (1969-12-31T16:00:27Z to 1972-12-30T16:00:27Z)"
+      },
+      {
+        "endpoint": "192.168.2.55:8080",
+        "host": "192.168.2.55",
+        "detail": "invalid_validity_period (1970-01-01T00:00:00Z to 2030-01-01T00:00:00Z)"
+      },
+      {
+        "endpoint": "192.168.2.98:443",
+        "host": "192.168.2.98",
+        "detail": "invalid_validity_period (1969-12-31T16:00:25Z to 1972-12-30T16:00:25Z)"
+      }
+    ]
+  },
+  {
+    "finding_id": "FND-91a80a4c27",
+    "rule_id": "CERT-SELF-SIGNED",
+    "category": "certificate_hygiene",
+    "severity": "medium",
+    "title": "Self-signed certificate detected",
+    "affected_endpoint_count": 10,
+    "affected_host_count": 10,
+    "affected_endpoints": [
+      "192.168.2.100:443",
+      "192.168.2.105:443",
+      "192.168.2.108:8443",
+      "192.168.2.122:443",
+      "192.168.2.23:443",
+      "192.168.2.2:443",
+      "192.168.2.36:443",
+      "192.168.2.40:443",
+      "192.168.2.45:443",
+      "192.168.2.98:443"
+    ],
+    "affected_hosts": [
+      "192.168.2.100",
+      "192.168.2.105",
+      "192.168.2.108",
+      "192.168.2.122",
+      "192.168.2.2",
+      "192.168.2.23",
+      "192.168.2.36",
+      "192.168.2.40",
+      "192.168.2.45",
+      "192.168.2.98"
+    ],
+    "evidence_refs": [
+      "cert:sha256:126d0b767e004bee",
+      "cert:sha256:314f7dd5328c1455",
+      "cert:sha256:54678ab480442914",
+      "cert:sha256:8f9c9604617223b2",
+      "cert:sha256:9bb04e7ab7a02ead",
+      "cert:sha256:a05220525d16fc87",
+      "cert:sha256:a4da808ffbc62331",
+      "cert:sha256:c34aaf20973ce813",
+      "cert:sha256:e26bc2dfc4325c80"
+    ],
+    "details": [
+      {
+        "endpoint": "192.168.2.100:443",
+        "host": "192.168.2.100",
+        "detail": "Self-signed certificate: /CN=70465d7842478c48cedcb9c679bdf07b"
+      },
+      {
+        "endpoint": "192.168.2.105:443",
+        "host": "192.168.2.105",
+        "detail": "Self-signed certificate: /C=CN/ST=ZJ/L=HZ/CN=387ef1dd1ca60247f992183236ad69e8/OU=embeddedsofteware/emailAddress=com.cn"
+      },
+      {
+        "endpoint": "192.168.2.108:8443",
+        "host": "192.168.2.108",
+        "detail": "Self-signed certificate: /C=CN/ST=ZJ/L=HZ/CN=299806ddb49a9a37fb545a68fc32b862/OU=embeddedsofteware/emailAddress=com.cn"
+      },
+      {
+        "endpoint": "192.168.2.122:443",
+        "host": "192.168.2.122",
+        "detail": "Self-signed certificate: /CN=caa47b1a59f6062dafc636dd8177ba1e"
+      },
+      {
+        "endpoint": "192.168.2.2:443",
+        "host": "192.168.2.2",
+        "detail": "Self-signed certificate: /C=US/ST=California/L=San Jose/O=Netgear/CN=www.routerlogin.net"
+      },
+      {
+        "endpoint": "192.168.2.23:443",
+        "host": "192.168.2.23",
+        "detail": "Self-signed certificate: /C=US/ST=California/L=San Jose/O=Netgear/CN=www.routerlogin.net"
+      },
+      {
+        "endpoint": "192.168.2.36:443",
+        "host": "192.168.2.36",
+        "detail": "Self-signed certificate: /C=US/ST=California/L=San Jose/O=Netgear/CN=www.routerlogin.net"
+      },
+      {
+        "endpoint": "192.168.2.40:443",
+        "host": "192.168.2.40",
+        "detail": "Self-signed certificate: /C=US/ST=California/L=San Jose/O=Netgear/CN=www.routerlogin.net"
+      },
+      {
+        "endpoint": "192.168.2.45:443",
+        "host": "192.168.2.45",
+        "detail": "Self-signed certificate: /C=US/ST=California/L=San Jose/O=Netgear/CN=www.routerlogin.net"
+      },
+      {
+        "endpoint": "192.168.2.98:443",
+        "host": "192.168.2.98",
+        "detail": "Self-signed certificate: /CN=cd15bd7843ebf28aff267bea6bb7ce72"
+      }
+    ]
+  },
+  {
+    "finding_id": "FND-b138234c71",
+    "rule_id": "CERT-SHARED",
+    "category": "certificate_hygiene",
+    "severity": "medium",
+    "title": "Certificate shared across multiple endpoints",
+    "affected_endpoint_count": 2,
+    "affected_host_count": 2,
+    "affected_endpoints": [
+      "192.168.2.2:443",
+      "192.168.2.40:443"
+    ],
+    "affected_hosts": [
+      "192.168.2.2",
+      "192.168.2.40"
+    ],
+    "evidence_refs": [
+      "cert:sha256:e26bc2dfc4325c80"
+    ],
+    "details": [
+      {
+        "endpoint": "192.168.2.2:443",
+        "host": "192.168.2.2",
+        "detail": "Shared certificate (/C=US/ST=California/L=San Jose/O=Netgear/CN=www.routerlogin.net) used across 2 endpoints"
+      },
+      {
+        "endpoint": "192.168.2.40:443",
+        "host": "192.168.2.40",
+        "detail": "Shared certificate (/C=US/ST=California/L=San Jose/O=Netgear/CN=www.routerlogin.net) used across 2 endpoints"
+      }
+    ]
+  },
+  {
+    "finding_id": "FND-6b463a6880",
+    "rule_id": "CERT-WEAK-KEY",
+    "category": "certificate_hygiene",
+    "severity": "high",
+    "title": "Weak public key size (< 2048-bit RSA)",
+    "affected_endpoint_count": 6,
+    "affected_host_count": 6,
+    "affected_endpoints": [
+      "192.168.2.100:443",
+      "192.168.2.105:443",
+      "192.168.2.108:8443",
+      "192.168.2.122:443",
+      "192.168.2.55:8080",
+      "192.168.2.98:443"
+    ],
+    "affected_hosts": [
+      "192.168.2.100",
+      "192.168.2.105",
+      "192.168.2.108",
+      "192.168.2.122",
+      "192.168.2.55",
+      "192.168.2.98"
+    ],
+    "evidence_refs": [
+      "cert:sha256:126d0b767e004bee",
+      "cert:sha256:65d5551a2a8afc83",
+      "cert:sha256:8f9c9604617223b2",
+      "cert:sha256:9bb04e7ab7a02ead",
+      "cert:sha256:a05220525d16fc87",
+      "cert:sha256:a4da808ffbc62331"
+    ],
+    "details": [
+      {
+        "endpoint": "192.168.2.100:443",
+        "host": "192.168.2.100",
+        "detail": "RSA-1024 (< 2048 bits)"
+      },
+      {
+        "endpoint": "192.168.2.105:443",
+        "host": "192.168.2.105",
+        "detail": "RSA-1024 (< 2048 bits)"
+      },
+      {
+        "endpoint": "192.168.2.108:8443",
+        "host": "192.168.2.108",
+        "detail": "RSA-1024 (< 2048 bits)"
+      },
+      {
+        "endpoint": "192.168.2.122:443",
+        "host": "192.168.2.122",
+        "detail": "RSA-1024 (< 2048 bits)"
+      },
+      {
+        "endpoint": "192.168.2.55:8080",
+        "host": "192.168.2.55",
+        "detail": "RSA-1024 (< 2048 bits)"
+      },
+      {
+        "endpoint": "192.168.2.98:443",
+        "host": "192.168.2.98",
+        "detail": "RSA-1024 (< 2048 bits)"
+      }
+    ]
+  },
+  {
+    "finding_id": "FND-6212f16efb",
+    "rule_id": "CERT-WEAK-SIG",
+    "category": "certificate_hygiene",
+    "severity": "high",
+    "title": "Weak certificate signature algorithm (MD5 / SHA-1)",
+    "affected_endpoint_count": 1,
+    "affected_host_count": 1,
+    "affected_endpoints": [
+      "192.168.2.55:8080"
+    ],
+    "affected_hosts": [
+      "192.168.2.55"
+    ],
+    "evidence_refs": [
+      "cert:sha256:65d5551a2a8afc83"
+    ],
+    "details": [
+      {
+        "endpoint": "192.168.2.55:8080",
+        "host": "192.168.2.55",
+        "detail": "Weak signature algorithm: MD5-RSA"
+      }
+    ]
+  },
+  {
+    "finding_id": "FND-e2fd577d6d",
+    "rule_id": "QUANTUM-CLASSICAL-KEX",
+    "category": "quantum_vulnerability",
+    "severity": "medium",
+    "title": "No hybrid or post-quantum key exchange observed",
+    "affected_endpoint_count": 16,
+    "affected_host_count": 16,
+    "affected_endpoints": [
+      "192.168.2.100:443",
+      "192.168.2.105:443",
+      "192.168.2.108:8443",
+      "192.168.2.122:443",
+      "192.168.2.23:443",
+      "192.168.2.26:8443",
+      "192.168.2.2:443",
+      "192.168.2.36:443",
+      "192.168.2.3:8443",
+      "192.168.2.40:443",
+      "192.168.2.41:8443",
+      "192.168.2.45:443",
+      "192.168.2.55:8080",
+      "192.168.2.57:8443",
+      "192.168.2.98:443",
+      "192.168.2.9:8443"
+    ],
+    "affected_hosts": [
+      "192.168.2.100",
+      "192.168.2.105",
+      "192.168.2.108",
+      "192.168.2.122",
+      "192.168.2.2",
+      "192.168.2.23",
+      "192.168.2.26",
+      "192.168.2.3",
+      "192.168.2.36",
+      "192.168.2.40",
+      "192.168.2.41",
+      "192.168.2.45",
+      "192.168.2.55",
+      "192.168.2.57",
+      "192.168.2.9",
+      "192.168.2.98"
+    ],
+    "evidence_refs": [],
+    "details": [
+      {
+        "endpoint": "192.168.2.100:443",
+        "host": "192.168.2.100",
+        "detail": "No hybrid or post-quantum key exchange detected in tested set (openssl 3.5.9)"
+      },
+      {
+        "endpoint": "192.168.2.105:443",
+        "host": "192.168.2.105",
+        "detail": "No hybrid or post-quantum key exchange detected in tested set (openssl 3.5.9)"
+      },
+      {
+        "endpoint": "192.168.2.108:8443",
+        "host": "192.168.2.108",
+        "detail": "No hybrid or post-quantum key exchange detected in tested set (openssl 3.5.9)"
+      },
+      {
+        "endpoint": "192.168.2.122:443",
+        "host": "192.168.2.122",
+        "detail": "No hybrid or post-quantum key exchange detected in tested set (openssl 3.5.9)"
+      },
+      {
+        "endpoint": "192.168.2.2:443",
+        "host": "192.168.2.2",
+        "detail": "No hybrid or post-quantum key exchange detected in tested set (openssl 3.5.9)"
+      },
+      {
+        "endpoint": "192.168.2.23:443",
+        "host": "192.168.2.23",
+        "detail": "No hybrid or post-quantum key exchange detected in tested set (openssl 3.5.9)"
+      },
+      {
+        "endpoint": "192.168.2.26:8443",
+        "host": "192.168.2.26",
+        "detail": "No hybrid or post-quantum key exchange detected in tested set (openssl 3.5.9)"
+      },
+      {
+        "endpoint": "192.168.2.3:8443",
+        "host": "192.168.2.3",
+        "detail": "No hybrid or post-quantum key exchange detected in tested set (openssl 3.5.9)"
+      },
+      {
+        "endpoint": "192.168.2.36:443",
+        "host": "192.168.2.36",
+        "detail": "No hybrid or post-quantum key exchange detected in tested set (openssl 3.5.9)"
+      },
+      {
+        "endpoint": "192.168.2.40:443",
+        "host": "192.168.2.40",
+        "detail": "No hybrid or post-quantum key exchange detected in tested set (openssl 3.5.9)"
+      },
+      {
+        "endpoint": "192.168.2.41:8443",
+        "host": "192.168.2.41",
+        "detail": "No hybrid or post-quantum key exchange detected in tested set (openssl 3.5.9)"
+      },
+      {
+        "endpoint": "192.168.2.45:443",
+        "host": "192.168.2.45",
+        "detail": "No hybrid or post-quantum key exchange detected in tested set (openssl 3.5.9)"
+      },
+      {
+        "endpoint": "192.168.2.55:8080",
+        "host": "192.168.2.55",
+        "detail": "No hybrid or post-quantum key exchange detected in tested set (openssl 3.5.9)"
+      },
+      {
+        "endpoint": "192.168.2.57:8443",
+        "host": "192.168.2.57",
+        "detail": "No hybrid or post-quantum key exchange detected in tested set (openssl 3.5.9)"
+      },
+      {
+        "endpoint": "192.168.2.9:8443",
+        "host": "192.168.2.9",
+        "detail": "No hybrid or post-quantum key exchange detected in tested set (openssl 3.5.9)"
+      },
+      {
+        "endpoint": "192.168.2.98:443",
+        "host": "192.168.2.98",
+        "detail": "No hybrid or post-quantum key exchange detected in tested set (openssl 3.5.9)"
+      }
+    ]
+  },
+  {
+    "finding_id": "FND-a975c708af",
+    "rule_id": "SVC-NO-TLS-OBSERVED",
+    "category": "service_posture",
+    "severity": "medium",
+    "title": "No TLS observed on scanned ports",
+    "affected_endpoint_count": 3,
+    "affected_host_count": 3,
+    "affected_endpoints": [
+      "192.168.2.102:80",
+      "192.168.2.112:80",
+      "192.168.2.113:80"
+    ],
+    "affected_hosts": [
+      "192.168.2.102",
+      "192.168.2.112",
+      "192.168.2.113"
+    ],
+    "evidence_refs": [],
+    "details": [
+      {
+        "endpoint": "192.168.2.102:80",
+        "host": "192.168.2.102",
+        "detail": "no_tls_observed on scanned ports (22, 80, 443, 445, 1433, 3306, 5432, 8080, 8443); open port(s): 80."
+      },
+      {
+        "endpoint": "192.168.2.112:80",
+        "host": "192.168.2.112",
+        "detail": "no_tls_observed on scanned ports (22, 80, 443, 445, 1433, 3306, 5432, 8080, 8443); open port(s): 80."
+      },
+      {
+        "endpoint": "192.168.2.113:80",
+        "host": "192.168.2.113",
+        "detail": "no_tls_observed on scanned ports (22, 80, 443, 445, 1433, 3306, 5432, 8080, 8443); open port(s): 80."
+      }
+    ]
+  },
+  {
+    "finding_id": "FND-d3949e1074",
+    "rule_id": "TLS-DEPRECATED-PROTO",
+    "category": "classical_weakness",
+    "severity": "high",
+    "title": "Deprecated SSL/TLS protocol version enabled",
+    "affected_endpoint_count": 10,
+    "affected_host_count": 10,
+    "affected_endpoints": [
+      "192.168.2.100:443",
+      "192.168.2.105:443",
+      "192.168.2.108:8443",
+      "192.168.2.23:443",
+      "192.168.2.2:443",
+      "192.168.2.36:443",
+      "192.168.2.40:443",
+      "192.168.2.45:443",
+      "192.168.2.55:8080",
+      "192.168.2.98:443"
+    ],
+    "affected_hosts": [
+      "192.168.2.100",
+      "192.168.2.105",
+      "192.168.2.108",
+      "192.168.2.2",
+      "192.168.2.23",
+      "192.168.2.36",
+      "192.168.2.40",
+      "192.168.2.45",
+      "192.168.2.55",
+      "192.168.2.98"
+    ],
+    "evidence_refs": [],
+    "details": [
+      {
+        "endpoint": "192.168.2.100:443",
+        "host": "192.168.2.100",
+        "detail": "Deprecated protocol(s) enabled: TLS 1.1"
+      },
+      {
+        "endpoint": "192.168.2.105:443",
+        "host": "192.168.2.105",
+        "detail": "Deprecated protocol(s) enabled: TLS 1.1"
+      },
+      {
+        "endpoint": "192.168.2.108:8443",
+        "host": "192.168.2.108",
+        "detail": "Deprecated protocol(s) enabled: TLS 1.1"
+      },
+      {
+        "endpoint": "192.168.2.2:443",
+        "host": "192.168.2.2",
+        "detail": "Deprecated protocol(s) enabled: TLS 1.0, TLS 1.1"
+      },
+      {
+        "endpoint": "192.168.2.23:443",
+        "host": "192.168.2.23",
+        "detail": "Deprecated protocol(s) enabled: TLS 1.0, TLS 1.1"
+      },
+      {
+        "endpoint": "192.168.2.36:443",
+        "host": "192.168.2.36",
+        "detail": "Deprecated protocol(s) enabled: TLS 1.0, TLS 1.1"
+      },
+      {
+        "endpoint": "192.168.2.40:443",
+        "host": "192.168.2.40",
+        "detail": "Deprecated protocol(s) enabled: TLS 1.0, TLS 1.1"
+      },
+      {
+        "endpoint": "192.168.2.45:443",
+        "host": "192.168.2.45",
+        "detail": "Deprecated protocol(s) enabled: TLS 1.0, TLS 1.1"
+      },
+      {
+        "endpoint": "192.168.2.55:8080",
+        "host": "192.168.2.55",
+        "detail": "Deprecated protocol(s) enabled: TLS 1.0"
+      },
+      {
+        "endpoint": "192.168.2.98:443",
+        "host": "192.168.2.98",
+        "detail": "Deprecated protocol(s) enabled: TLS 1.1"
+      }
+    ]
+  },
+  {
+    "finding_id": "FND-486877b75f",
+    "rule_id": "TLS-WEAK-CIPHER",
+    "category": "classical_weakness",
+    "severity": "high",
+    "title": "Weak or broken TLS cipher suite enabled",
+    "affected_endpoint_count": 1,
+    "affected_host_count": 1,
+    "affected_endpoints": [
+      "192.168.2.55:8080"
+    ],
+    "affected_hosts": [
+      "192.168.2.55"
+    ],
+    "evidence_refs": [],
+    "details": [
+      {
+        "endpoint": "192.168.2.55:8080",
+        "host": "192.168.2.55",
+        "detail": "Weak cipher suite(s): TLS_DHE_RSA_WITH_3DES_EDE_CBC_SHA (3DES (Sweet32)), TLS_DHE_RSA_WITH_DES_CBC_SHA (DES 56-bit), TLS_RSA_WITH_3DES_EDE_CBC_SHA (3DES (Sweet32)), TLS_RSA_WITH_DES_CBC_SHA (DES 56-bit), TLS_RSA_WITH_IDEA_CBC_SHA (Legacy IDEA cipher), TLS_RSA_WITH_RC4_128_MD5 (RC4 + MD5), TLS_RSA_WITH_RC4_128_SHA (RC4 stream cipher)"
+      }
+    ]
+  }
+]

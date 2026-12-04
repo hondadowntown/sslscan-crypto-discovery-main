@@ -31,6 +31,7 @@ from .adapters import (
     run_sslscan_check,
     run_testssl_check,
 )
+from .cbom_builder import EndpointInput, build_canonical_cbom, utc_now_iso
 from .cbom_validator import validate_cbom_17
 from .config import AgentConfig, check_target_in_scope, load_targets_yaml
 from .profiles import PROFILE_DEFINITIONS
@@ -434,176 +435,87 @@ def build_cyclonedx_cbom(
     tools: dict[str, ToolCapability],
     *,
     request: ScanRequest | None = None,
+    scan_timestamp: str | None = None,
 ) -> dict[str, Any]:
     """Build a consolidated CycloneDX 1.7 CBOM from collected cryptographic evidence."""
-    components: list[dict[str, Any]] = []
-    seen_refs: set[str] = set()
+    ts = scan_timestamp or utc_now_iso()
+    network_id = (
+        request.location.location_id
+        if request is not None and request.location and request.location.location_id
+        else "default"
+    )
+    target_scope = (
+        request.engagement_id or request.client_id or f"scan-{job_id}"
+        if request is not None
+        else f"scan-{job_id}"
+    )
 
-    def add_component(ref: str, name: str, crypto_props: dict[str, Any], location: str) -> None:
-        if ref in seen_refs:
-            return
-        seen_refs.add(ref)
-        components.append({
-            "bom-ref": ref,
-            "type": "cryptographic-asset",
-            "name": name,
-            "cryptoProperties": crypto_props,
-            "evidence": {"occurrences": [{"location": location}]},
-        })
-
+    endpoints: list[EndpointInput] = []
     for ev in asset_evidences:
         if not ev.live:
             continue
-        loc = f"{ev.input_target}:{ev.port}" if ev.port > 0 else ev.input_target
+        ciphers: list[dict[str, Any]] = []
+        groups: list[dict[str, Any]] = []
+        certs: list[dict[str, Any]] = []
+        tool_name = "sslscan"
+        tool_ver = "unknown"
+        raw_file: str | None = None
+
         for chk in ev.checks:
             if chk.status != CheckStatus.OK:
                 continue
             p = chk.parsed
+            tcap = tools.get(chk.tool)
             if chk.tool == "sslscan":
-                for cert in p.get("certificates") or []:
-                    subj = cert.get("subject") or ev.input_target
-                    serial = cert.get("serial") or "unknown"
-                    ref = f"cert:{sha256_bytes(f'{loc}:{subj}:{serial}'.encode())[:12]}"
-                    cert_props: dict[str, Any] = {
-                        "subjectName": subj,
-                    }
-                    if cert.get("issuer"):
-                        cert_props["issuerName"] = cert["issuer"]
-                    add_component(
-                        ref,
-                        f"Certificate {subj}",
-                        {
-                            "assetType": "certificate",
-                            "certificateProperties": cert_props,
-                        },
-                        loc,
-                    )
-                for c in p.get("ciphers") or []:
-                    cname = c.get("cipher")
-                    if cname:
-                        ref = f"cipher:{sha256_bytes(f'{loc}:{cname}'.encode())[:12]}"
-                        alg_props: dict[str, Any] = {"primitive": "ae"}
-                        if c.get("bits"):
-                            alg_props["parameterSetIdentifier"] = str(c["bits"])
-                        add_component(
-                            ref,
-                            str(cname),
-                            {
-                                "assetType": "algorithm",
-                                "algorithmProperties": alg_props,
-                            },
-                            loc,
-                        )
-                for g in p.get("groups") or []:
-                    gname = g.get("name")
-                    if gname:
-                        ref = f"kex:{sha256_bytes(f'{loc}:{gname}'.encode())[:12]}"
-                        kex_props: dict[str, Any] = {"primitive": "key-agree"}
-                        if g.get("bits"):
-                            kex_props["parameterSetIdentifier"] = str(g["bits"])
-                        add_component(
-                            ref,
-                            str(gname),
-                            {
-                                "assetType": "algorithm",
-                                "algorithmProperties": kex_props,
-                            },
-                            loc,
-                        )
+                tool_name = "sslscan"
+                tool_ver = (tcap.version if tcap and tcap.version else "unknown")
+                raw_file = chk.raw_evidence_file
+                certs.extend(p.get("certificates") or [])
+                ciphers.extend(p.get("ciphers") or [])
+                groups.extend(p.get("groups") or [])
             elif chk.tool == "openssl" and p.get("negotiated_cipher"):
-                cname = str(p["negotiated_cipher"])
-                ref = f"openssl-cipher:{sha256_bytes(f'{loc}:{cname}'.encode())[:12]}"
-                proto_props: dict[str, Any] = {
-                    "type": "tls",
-                    "cipherSuites": [{"name": cname}],
-                }
-                if p.get("negotiated_protocol"):
-                    proto_props["version"] = str(p["negotiated_protocol"])
-                add_component(
-                    ref,
-                    cname,
-                    {
-                        "assetType": "protocol",
-                        "protocolProperties": proto_props,
-                    },
-                    loc,
-                )
-            elif chk.tool == "ssh-audit":
-                for alg in p.get("kex") or []:
-                    name = alg.get("algorithm") if isinstance(alg, dict) else str(alg)
-                    if name:
-                        ref = f"ssh-kex:{sha256_bytes(f'{loc}:{name}'.encode())[:12]}"
-                        add_component(
-                            ref,
-                            name,
-                            {"assetType": "algorithm", "algorithmProperties": {"primitive": "key-agree"}},
-                            loc,
-                        )
-            elif chk.tool == "cbomkit-theia":
-                for comp in p.get("components") or []:
-                    if isinstance(comp, dict) and comp.get("name"):
-                        cname_theia = str(comp["name"])
-                        ref = str(comp.get("bom-ref") or f"theia:{sha256_bytes(f'{loc}:{cname_theia}'.encode())[:12]}")
-                        add_component(
-                            ref,
-                            cname_theia,
-                            comp.get("cryptoProperties") or {},
-                            loc,
-                        )
+                ciphers.append({
+                    "cipher": str(p["negotiated_cipher"]),
+                    "sslversion": str(p.get("negotiated_protocol") or "TLSv1.2"),
+                    "status": "preferred",
+                })
 
-    tool_comps = [
-        {"type": "application", "name": "cryptoinv-agent", "version": __version__},
-        *[
-            {"type": "application", "name": t.name, "version": t.version or "installed"}
-            for t in tools.values()
-            if t.available
-        ],
+        endpoints.append(
+            EndpointInput(
+                address=ev.input_target,
+                port=ev.port if ev.port > 0 else 443,
+                protocol="ssh" if ev.asset_type == "ssh_server" else "tls",
+                hostname=ev.resolved_name or ev.input_target,
+                sni=ev.sni or None,
+                asset_category=ev.asset_type or "unknown",
+                asset_category_confidence=ev.asset_type_confidence,
+                asset_category_rule=getattr(ev, "asset_type_reason", None) or "port_protocol_map",
+                ciphers=ciphers,
+                groups=groups,
+                certificates=certs,
+                tool_name=tool_name,
+                tool_version=tool_ver,
+                raw_evidence_file=raw_file,
+            )
+        )
+
+    tool_list = [
+        {"name": t.name, "version": t.version or "installed"}
+        for t in tools.values()
+        if t.available
     ]
-    props: list[dict[str, str]] = [
-        {"name": "collector.job_id", "value": job_id},
-        {"name": "collector.schema_version", "value": SCHEMA_VERSION},
-    ]
-    if request is not None:
-        if request.authorisation_ref:
-            props.append({"name": "scope.authorisation_ref", "value": request.authorisation_ref})
-        if request.client_id:
-            props.append({"name": "scope.client_id", "value": request.client_id})
-        if request.engagement_id:
-            props.append({"name": "scope.engagement_id", "value": request.engagement_id})
-        if request.location and request.location.location_id:
-            props.append({"name": "scope.location_id", "value": request.location.location_id})
-    services: list[dict[str, Any]] = []
-    seen_services: set[str] = set()
-    for ev in asset_evidences:
-        if not ev.live:
-            continue
-        loc = f"{ev.input_target}:{ev.port}" if ev.port > 0 else ev.input_target
-        svc_ref = f"svc:{sha256_bytes(loc.encode())[:12]}"
-        if svc_ref not in seen_services:
-            seen_services.add(svc_ref)
-            scheme = "ssh" if ev.asset_type == "ssh_server" else "tls"
-            services.append({
-                "bom-ref": svc_ref,
-                "name": ev.resolved_name or ev.input_target,
-                "endpoints": [f"{scheme}://{loc}"],
-                "properties": [
-                    {"name": "asset_type", "value": ev.asset_type},
-                    {"name": "source_asset_id", "value": ev.source_asset_id or ev.input_target},
-                ],
-            })
-    return {
-        "bomFormat": "CycloneDX",
-        "specVersion": "1.7",
-        "serialNumber": f"urn:uuid:{uuid.uuid4()}",
-        "version": 1,
-        "metadata": {
-            "timestamp": utc_now(),
-            "tools": {"components": tool_comps},
-            "properties": props,
-        },
-        "components": components,
-        "services": services,
-    }
+    built = build_canonical_cbom(
+        job_id=job_id,
+        target_scope=target_scope,
+        endpoints=endpoints,
+        tools=tool_list,
+        scan_timestamp=ts,
+        scanner_id="cryptoinv-agent",
+        network_id=network_id,
+        authorisation_ref=(request.authorisation_ref if request is not None else ""),
+        scan_profile=(request.profile.value if request is not None else "standard"),
+    )
+    return built.cbom
 
 
 def _atomic_write_json(path: Path, data: Any) -> str:

@@ -5285,3 +5285,125 @@ summary { color: #17447e; font-weight: 650; padding: 4px 0; }
 .inv-bar-weak {
   background: linear-gradient(90deg, #dc2626, #f87171);
 }
+
+.cov-summary-stack {
+  display: grid;
+  gap: 12px;
+}
+
+.cov-info-card {
+  padding: 13px 15px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  border: 1px solid #dbe4ee;
+  border-left: 3px solid #7c3aed;
+}
+
+.cov-info-kicker {
+  display: block;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #5b21b6;
+  margin-bottom: 5px;
+}
+
+.cov-info-body {
+  margin: 0;
+  font-size: 13px;
+  color: #334155;
+  line-height: 1.5;
+}
+
+.cov-key-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.cov-key-box {
+  padding: 10px 13px;
+  border-radius: 9px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+
+.cov-key-box span {
+  display: block;
+  font-size: 11px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+  margin-bottom: 3px;
+}
+
+.cov-key-box strong {
+  font-size: 13px;
+  color: #0b1f3a;
+  word-break: break-word;
+}
+
+.cov-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.rr-state-pill {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 750;
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.rr-state-pill.state-open {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.rr-state-pill.state-progress {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #bae6fd;
+}
+
+.rr-state-pill.state-resolved {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+
+.rr-override-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #6d28d9;
+  background: #f3e8ff;
+  border: 1px solid #ddd6fe;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.qr-kpi-exec-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1200px) {
+  .qr-kpi-exec-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .qr-kpi-exec-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

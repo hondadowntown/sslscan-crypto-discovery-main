@@ -944,7 +944,9 @@ router.get('/scans/:id/cbom', async (req, res) => {
       ? (typeof row.result_json === 'string' ? JSON.parse(row.result_json) : row.result_json)
       : null;
 
-    const cbom = result?.cbom_document || buildCycloneDxCbom([row], version);
+    const cbom = version === '1.7' && result?.cbom_document
+      ? result.cbom_document
+      : buildCycloneDxCbom([row], version);
     if (req.query.download === '1') {
       res.setHeader('Content-Disposition', `attachment; filename="cbom-${row.id}-${version}.json"`);
     }

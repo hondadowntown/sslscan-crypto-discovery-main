@@ -753,7 +753,14 @@ export default function App() {
 
         {tab === 'inventory' && <CryptoInventoryPage assets={assets} inspectScan={inspectScan} />}
 
-        {tab === 'analytics' && <AnalyticsPage analytics={analytics} />}
+        {tab === 'analytics' && (
+          <AnalyticsPage
+            analytics={analytics}
+            assets={assets}
+            scans={scans}
+            inspectScan={inspectScan}
+          />
+        )}
 
         {tab === 'setup' && (
           <ScannerSetupPage

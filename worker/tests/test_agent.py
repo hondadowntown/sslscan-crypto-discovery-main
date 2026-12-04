@@ -135,7 +135,10 @@ def test_cbom_and_secret_sanitization() -> None:
     cbom = build_cyclonedx_cbom("job-cbom", [ev], detect_external_tools())
     assert cbom["bomFormat"] == "CycloneDX"
     assert cbom["specVersion"] == "1.7"
-    assert len(cbom["components"]) == 1
+    assert len(cbom["components"]) == 3
+    names = {c["name"] for c in cbom["components"]}
+    assert "AES-256-GCM" in names and "SHA-384" in names
+    assert any(c["cryptoProperties"]["assetType"] == "protocol" for c in cbom["components"])
     assert len(cbom["services"]) == 1
     assert validate_cbom_17(cbom) == []
 

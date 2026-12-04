@@ -263,79 +263,75 @@ def build_observations(scan_id: str, parsed: dict[str, Any], tools: dict[str, di
     return obs
 
 
-def build_cbom_17(scan_id: str, parsed: dict[str, Any]) -> dict[str, Any]:
-    """Generate a CycloneDX 1.7 CBOM JSON document from scan observations."""
+def build_cbom_17(scan_id: str, parsed: dict[str, Any], *, tools: dict[str, dict[str, Any]] | None = None, scan_timestamp: str | None = None, network_id: str = "default") -> dict[str, Any]:
+    """Generate a CycloneDX 1.7 CBOM JSON document from scan observations via canonical builder."""
+    from cryptoinv_agent.cbom_builder import EndpointInput, build_canonical_cbom, utc_now_iso
+
+    ts = scan_timestamp or utc_now_iso()
     target = parsed.get("target") or {}
-    host = target.get("host", "unknown")
-    port = int(target.get("port") or 0)
-    endpoint = f"{host}:{port}" if port > 0 else host
+    raw_host = str(target.get("host") or parsed.get("subnet") or "unknown")
+    raw_port = int(target.get("port") or 0)
+    discovered_hosts = parsed.get("discovered_hosts") or []
 
-    components: list[dict[str, Any]] = []
-    seen_refs: set[str] = set()
+    tool_list: list[dict[str, str]] = []
+    if tools:
+        for tname, tinfo in tools.items():
+            if tinfo.get("available"):
+                tool_list.append({"name": tname, "version": str(tinfo.get("version") or "installed")})
+    if not tool_list:
+        tool_list.append({"name": "sslscan", "version": "2.1.5"})
 
-    def add_comp(ref: str, name: str, crypto_props: dict[str, Any]) -> None:
-        if ref in seen_refs:
-            return
-        seen_refs.add(ref)
-        components.append({
-            "bom-ref": ref,
-            "type": "cryptographic-asset",
-            "name": name,
-            "cryptoProperties": crypto_props,
-            "evidence": {"occurrences": [{"location": endpoint}]},
-        })
+    sslscan_ver = next((t["version"] for t in tool_list if t["name"] == "sslscan"), "unknown")
 
-    for cert in parsed.get("certificates") or []:
-        subj = cert.get("subject")
-        serial = cert.get("serial")
-        cref = f"cert:{sha256_bytes(f'{endpoint}:{subj}:{serial}'.encode())[:16]}"
-        add_comp(cref, subj or f"Certificate ({endpoint})", {
-            "assetType": "certificate",
-            "certificateProperties": {
-                "subjectName": cert.get("subject"),
-                "issuerName": cert.get("issuer"),
-                "notValidBefore": cert.get("not_valid_before"),
-                "notValidAfter": cert.get("not_valid_after"),
-                "certificateFormat": "X.509",
-            },
-        })
+    endpoints: list[EndpointInput] = []
+    if discovered_hosts:
+        for h in discovered_hosts:
+            ip = str(h.get("host") or h.get("ip") or "")
+            if not ip or "/" in ip:
+                continue
+            tls_ports = h.get("tls_ports") or []
+            open_ports = h.get("open_ports") or []
+            ports_to_emit = tls_ports if tls_ports else (open_ports[:1] if open_ports else [0])
+            for idx, p in enumerate(ports_to_emit):
+                port_num = int(p.get("port") if isinstance(p, dict) else p)
+                endpoints.append(
+                    EndpointInput(
+                        address=ip,
+                        port=port_num,
+                        protocol="tls" if port_num in tls_ports else ("http" if port_num in (80, 8080) else "unknown"),
+                        hostname=h.get("hostname") or ip,
+                        ciphers=(h.get("ciphers") or []) if idx == 0 else [],
+                        groups=(h.get("groups") or []) if idx == 0 else [],
+                        certificates=(h.get("certificates") or []) if idx == 0 else [],
+                        tool_name="sslscan",
+                        tool_version=sslscan_ver,
+                    )
+                )
+    elif "/" not in raw_host:
+        endpoints.append(
+            EndpointInput(
+                address=raw_host,
+                port=raw_port if raw_port > 0 else 443,
+                protocol="tls",
+                hostname=raw_host,
+                ciphers=parsed.get("ciphers") or [],
+                groups=parsed.get("groups") or [],
+                certificates=parsed.get("certificates") or [],
+                tool_name="sslscan",
+                tool_version=sslscan_ver,
+            )
+        )
 
-    for g in parsed.get("groups") or []:
-        gname = g.get("name")
-        if not gname:
-            continue
-        gref = f"alg:{sha256_bytes(f'group:{gname}'.encode())[:16]}"
-        alg_props: dict[str, Any] = {"primitive": "kem" if "KEM" in gname.upper() else "key-agree"}
-        if "MLKEM" in gname.upper() or "ML-KEM" in gname.upper():
-            alg_props["algorithmFamily"] = "ML-KEM"
-        add_comp(gref, gname, {"assetType": "algorithm", "algorithmProperties": alg_props})
-
-    for c in parsed.get("ciphers") or []:
-        cname = c.get("cipher")
-        if not cname:
-            continue
-        sslver = c.get("sslversion")
-        cref = f"alg:{sha256_bytes(f'cipher:{sslver}:{cname}'.encode())[:16]}"
-        add_comp(cref, f"{cname} ({c.get('sslversion') or 'TLS'})", {
-            "assetType": "algorithm",
-            "algorithmProperties": {
-                "primitive": "ae" if ("GCM" in cname or "POLY1305" in cname) else "block-cipher",
-                "parameterSetIdentifier": str(c.get("bits")) if c.get("bits") else None,
-            },
-        })
-
-    return {
-        "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
-        "bomFormat": "CycloneDX",
-        "specVersion": "1.7",
-        "serialNumber": f"urn:uuid:{uuid.uuid4()}",
-        "version": 1,
-        "metadata": {
-            "timestamp": utc_now(),
-            "tools": {"components": [{"type": "application", "name": "cryptoinv-agent", "version": "2.0.0"}]},
-        },
-        "components": components,
-    }
+    built = build_canonical_cbom(
+        job_id=scan_id,
+        target_scope=raw_host,
+        endpoints=endpoints,
+        tools=tool_list,
+        scan_timestamp=ts,
+        scanner_id="cryptoinv-agent",
+        network_id=network_id,
+    )
+    return built.cbom
 
 
 def atomic_write_json(path: Path, data: Any) -> str:
