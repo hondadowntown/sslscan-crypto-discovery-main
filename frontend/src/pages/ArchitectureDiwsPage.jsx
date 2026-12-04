@@ -192,10 +192,7 @@ export default function ArchitectureDiwsPage({
               01 DEFINE · ARCHITECTURE &amp; DATA-IN-TRANSIT WORKFLOWS
             </span>
             <h2>Architecture &amp; DIW Topology</h2>
-            <p>
-              Visualize logical trust boundaries, hosting zones, cryptographic endpoints, and
-              Harvest-Now-Decrypt-Later (HNDL) exposure across your engagement scope.
-            </p>
+
           </div>
           <div className="diw-hero-actions">
             <div className="diw-hero-meta">

@@ -143,10 +143,7 @@ export default function BusinessPrioritiesPage({
               STAGE 02 · BUSINESS PRIORITIES &amp; RISK CONTEXT
             </span>
             <h2>Business Priorities &amp; Authorization</h2>
-            <p>
-              Attach business criticality, data sensitivity, and confidentiality horizon to your
-              saved scope, then confirm formal scan authorization.
-            </p>
+
           </div>
           <div className="eng-step-ribbon" aria-label="Engagement workflow">
             <div className="eng-step-item done">

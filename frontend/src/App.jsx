@@ -590,7 +590,11 @@ export default function App() {
             <div className="app-title-row">
               <h1>{currentTab.label}</h1>
               {(() => {
-                const onlineWorkers = workers.filter((w) => String(w.status || '').toLowerCase() === 'online').length;
+                const onlineWorkers = workers.filter((w) =>
+                  typeof w.connected === 'boolean'
+                    ? w.connected
+                    : String(w.status || '').toLowerCase() === 'online'
+                ).length;
                 return (
                   <span className={`app-worker-pill ${onlineWorkers > 0 ? 'online' : ''}`}>
                     <span className="app-worker-dot" />
@@ -599,11 +603,7 @@ export default function App() {
                 );
               })()}
             </div>
-            {tab === 'overview' && (
-              <p className="app-subtitle">
-                Scan activity, cryptographic exposure and priority actions.
-              </p>
-            )}
+
             {tab === 'assets' && (
               <p className="app-subtitle">
                 One inventory. Every source. Evidence you can trace.
@@ -677,28 +677,6 @@ export default function App() {
           <div id="message" className={message.type === 'error' ? 'error' : ''}>
             {message.text}
           </div>
-        )}
-
-        {tab === 'overview' && (
-          <section className="toolbar" aria-label="Assessment scope">
-            <label htmlFor="asset-select">Asset</label>
-            <select
-              id="asset-select"
-              value={assetFilter}
-              onChange={(e) => setAssetFilter(e.target.value)}
-            >
-              <option value="">All assets</option>
-              {assets.map((a) => (
-                <option key={a.id} value={a.id}>{a.id}</option>
-              ))}
-            </select>
-            <button onClick={loadAll}>Refresh</button>
-            <span id="assessment-status">
-              {overview?.assessed_assets
-                ? `${overview.assessed_assets} asset(s) assessed · ${overview.scans?.total_scans || 0} total scan(s)`
-                : 'No completed assessment · No assets scanned'}
-            </span>
-          </section>
         )}
 
         {tab === 'overview' && (
@@ -777,7 +755,13 @@ export default function App() {
 
         {tab === 'analytics' && <AnalyticsPage analytics={analytics} />}
 
-        {tab === 'setup' && <ScannerSetupPage workers={workers} />}
+        {tab === 'setup' && (
+          <ScannerSetupPage
+            workers={workers}
+            onRefresh={loadAll}
+            setMessage={setMessage}
+          />
+        )}
 
         {tab === 'logs' && <AuditLogsPage audit={audit} />}
 

@@ -54,10 +54,7 @@ export default function ScanHistoryPage({
               02 DISCOVER · SCAN EXECUTION LEDGER
             </span>
             <h2>Scan History &amp; Evidence Trail</h2>
-            <p>
-              Track every dispatched cryptographic discovery job, inspect full TLS/PQC telemetry
-              and CycloneDX CBOM evidence, or re-run scans in one click.
-            </p>
+
           </div>
           <div className="diw-hero-actions">
             <div className="diw-hero-meta">

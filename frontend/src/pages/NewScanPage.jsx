@@ -149,10 +149,7 @@ export default function NewScanPage({ scopeForm, setScopeForm, scopes, setScopes
               STAGE 01 · DEFINE ENGAGEMENT &amp; SCOPE
             </span>
             <h2>Cryptographic Asset Discovery</h2>
-            <p>
-              Define your application boundary, infrastructure zones, and authorized discovery targets.
-              Every target is validated before a single probe is sent.
-            </p>
+
           </div>
           <div className="eng-step-ribbon" aria-label="Engagement workflow">
             <div className="eng-step-item active">

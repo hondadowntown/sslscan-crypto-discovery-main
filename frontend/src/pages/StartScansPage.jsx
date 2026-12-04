@@ -130,10 +130,7 @@ export default function StartScansPage({
               02 DISCOVER · RUN SCAN / LAUNCH DISCOVERY
             </span>
             <h2>Launch Cryptographic Discovery</h2>
-            <p>
-              Click any saved scope to inspect its full configuration, risk context, and targets,
-              then dispatch scan jobs to your distributed worker fleet.
-            </p>
+
           </div>
           <div className="eng-step-ribbon" aria-label="Engagement workflow">
             <div className="eng-step-item done">

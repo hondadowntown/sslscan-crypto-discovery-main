@@ -132,8 +132,32 @@ router.get('/health', async (_req, res) => {
 
 router.get('/workers', async (_req, res) => {
   try {
-    const [rows] = await pool.query('SELECT * FROM workers ORDER BY last_seen DESC');
-    res.json(rows);
+    const [rows] = await pool.query(
+      `SELECT id, hostname, scanner_version, docker_available, status,
+              DATE_FORMAT(last_seen, '%Y-%m-%dT%H:%i:%sZ') AS last_seen_utc,
+              TIMESTAMPDIFF(SECOND, last_seen, UTC_TIMESTAMP()) AS seconds_ago,
+              metadata
+       FROM workers
+       ORDER BY last_seen DESC`
+    );
+    res.json(
+      rows.map((r) => {
+        const secs = r.seconds_ago != null ? Number(r.seconds_ago) : null;
+        const connected = secs !== null && secs >= -60 && secs <= 300;
+        const meta = typeof r.metadata === 'string' ? JSON.parse(r.metadata) : (r.metadata || {});
+        return {
+          id: r.id,
+          hostname: r.hostname,
+          scanner_version: r.scanner_version,
+          docker_available: r.docker_available,
+          status: connected ? 'online' : 'offline',
+          connected,
+          seconds_ago: secs,
+          last_seen: r.last_seen_utc || null,
+          metadata: meta,
+        };
+      })
+    );
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -952,6 +976,206 @@ router.get('/cbom', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+function resolvePublicSaasApiUrl(req) {
+  if (process.env.PUBLIC_API_URL && process.env.PUBLIC_API_URL.trim()) {
+    return process.env.PUBLIC_API_URL.trim().replace(/\/+$/, '');
+  }
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const proto = forwardedProto || req.protocol || 'http';
+  const host = req.get('host') || 'localhost:8010';
+  const base = (req.baseUrl || '/api').replace(/\/+$/, '');
+  return `${proto}://${host}${base}`;
+}
+
+router.get('/workers/setup-info', requireAdminAuth, (req, res) => {
+  res.json({
+    saas_api_url: resolvePublicSaasApiUrl(req),
+    token_configured: Boolean((process.env.WORKER_TOKEN || '').trim()),
+    poll_interval: 120,
+    default_windows_dir: 'C:\\ZenoWorker',
+    default_linux_dir: '/opt/zeno-worker',
+  });
+});
+
+router.get('/workers/download-installer', requireAdminAuth, async (req, res) => {
+  const osType = String(req.query.os || 'windows').toLowerCase() === 'linux' ? 'linux' : 'windows';
+  const rawWorkerId = String(req.query.worker_id || 'zeno-worker-01').trim();
+  const workerId = rawWorkerId.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 64) || 'zeno-worker-01';
+  const saasApiUrl = String(req.query.api_url || resolvePublicSaasApiUrl(req)).trim().replace(/\/+$/, '');
+  const workerToken = (process.env.WORKER_TOKEN || '').trim();
+  const defaultDir = osType === 'linux' ? '/opt/zeno-worker' : 'C:\\ZenoWorker';
+  const installDir = String(req.query.install_dir || defaultDir).trim().replace(/[;&|`$<>]/g, '') || defaultDir;
+  const heartbeatUrl = `${saasApiUrl}/worker/heartbeat`;
+
+  await recordAudit(
+    req.actor || 'admin',
+    'worker_installer_downloaded',
+    workerId,
+    `Downloaded ${osType} worker setup script for ${workerId} -> ${saasApiUrl}`
+  );
+
+  if (osType === 'linux') {
+    const sh = `#!/usr/bin/env bash
+set -euo pipefail
+
+# ==============================================================================
+# Zeno Quantum Clarity — Linux / Ubuntu Scanner Worker Setup
+# SaaS API Server: ${saasApiUrl}
+# Worker ID:       ${workerId}
+# Install Folder:  ${installDir}
+# ==============================================================================
+
+INSTALL_DIR="${installDir}"
+SAAS_API_URL="${saasApiUrl}"
+WORKER_TOKEN="${workerToken}"
+WORKER_ID="${workerId}"
+POLL_INTERVAL="120"
+
+echo "================================================================"
+echo "  Zeno Quantum Clarity — Distributed Scanner Worker Setup"
+echo "================================================================"
+echo "  SaaS API:       \${SAAS_API_URL}"
+echo "  Worker ID:      \${WORKER_ID}"
+echo "  Install Folder: \${INSTALL_DIR}"
+echo "================================================================"
+
+mkdir -p "\${INSTALL_DIR}/scans"
+cd "\${INSTALL_DIR}"
+
+cat > "\${INSTALL_DIR}/.env" <<EOF
+SSLSCAN_API_URL=\${SAAS_API_URL}
+WORKER_TOKEN=\${WORKER_TOKEN}
+WORKER_ID=\${WORKER_ID}
+POLL_INTERVAL=\${POLL_INTERVAL}
+EOF
+chmod 600 "\${INSTALL_DIR}/.env"
+
+cat > "\${INSTALL_DIR}/docker-compose.yml" <<EOF
+services:
+  sslscan-worker:
+    image: worker-sslscan-worker:latest
+    container_name: sslscan-worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./scans:/app/scans
+EOF
+
+echo "[1/3] Testing connection & registering worker with Zeno SaaS..."
+HOSTNAME_VAL="$(hostname)"
+DOCKER_OK="false"
+if command -v docker >/dev/null 2>&1; then
+  DOCKER_OK="true"
+fi
+
+curl -fsSL -X POST "${heartbeatUrl}" \\
+  -H "Authorization: Bearer \${WORKER_TOKEN}" \\
+  -H "Content-Type: application/json" \\
+  -d "{\\"worker_id\\":\\"\${WORKER_ID}\\",\\"hostname\\":\\"\${HOSTNAME_VAL}\\",\\"docker_available\\":\${DOCKER_OK},\\"scanner_version\\":\\"cryptoinv-agent-2.0.0\\",\\"metadata\\":{\\"install_dir\\":\\"\${INSTALL_DIR}\\",\\"os\\":\\"linux\\",\\"setup_connected\\":true}}" \\
+  && echo "" && echo "[OK] Worker '\${WORKER_ID}' is now CONNECTED to Zeno SaaS!" \\
+  || echo "[WARN] Could not reach \${SAAS_API_URL}. Check firewall/outbound HTTPS 443."
+
+echo "[2/3] Checking Docker / Python runtime..."
+if command -v docker >/dev/null 2>&1 && [ -f "\${INSTALL_DIR}/Dockerfile" ]; then
+  echo "[3/3] Starting Docker worker container..."
+  docker compose up -d --build
+  echo "[OK] Worker container running. View logs: docker logs -f sslscan-worker"
+elif [ -f "\${INSTALL_DIR}/worker.py" ] && command -v python3 >/dev/null 2>&1; then
+  echo "[3/3] Starting Python worker..."
+  python3 "\${INSTALL_DIR}/worker.py"
+else
+  echo "[INFO] Configuration saved to \${INSTALL_DIR}/.env"
+  echo "       Copy the worker/ files into \${INSTALL_DIR} and run: docker compose up -d --build"
+fi
+`;
+    res.setHeader('Content-Type', 'text/x-shellscript; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="zeno-worker-setup-${workerId}.sh"`);
+    return res.send(sh);
+  }
+
+  const bat = `@echo off
+setlocal enabledelayedexpansion
+title Zeno Quantum Clarity - Worker Setup (${workerId})
+
+REM ==============================================================================
+REM  Zeno Quantum Clarity — Windows Scanner Worker Setup Batch File
+REM  SaaS API Server: ${saasApiUrl}
+REM  Worker ID:       ${workerId}
+REM  Install Folder:  ${installDir}
+REM ==============================================================================
+
+set "INSTALL_DIR=${installDir}"
+set "SAAS_API_URL=${saasApiUrl}"
+set "WORKER_TOKEN=${workerToken}"
+set "WORKER_ID=${workerId}"
+set "POLL_INTERVAL=120"
+
+echo ====================================================================
+echo   Zeno Quantum Clarity - Distributed Scanner Worker Setup
+echo ====================================================================
+echo   SaaS API URL:   %SAAS_API_URL%
+echo   Worker ID:      %WORKER_ID%
+echo   Install Folder: %INSTALL_DIR%
+echo   Disk Needed:    ~5 GB free space recommended
+echo ====================================================================
+echo.
+
+echo [1/4] Creating install folder "%INSTALL_DIR%"...
+if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"
+if not exist "%INSTALL_DIR%\\scans" mkdir "%INSTALL_DIR%\\scans"
+
+echo [2/4] Writing worker configuration (.env)...
+(
+  echo SSLSCAN_API_URL=%SAAS_API_URL%
+  echo WORKER_TOKEN=%WORKER_TOKEN%
+  echo WORKER_ID=%WORKER_ID%
+  echo POLL_INTERVAL=%POLL_INTERVAL%
+) > "%INSTALL_DIR%\\.env"
+
+echo [3/4] Connecting worker "%WORKER_ID%" to Zeno SaaS server...
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$dockerOk = [bool](Get-Command docker -ErrorAction SilentlyContinue); " ^
+  "$body = @{ worker_id = '%WORKER_ID%'; hostname = $env:COMPUTERNAME; docker_available = $dockerOk; scanner_version = 'cryptoinv-agent-2.0.0'; metadata = @{ install_dir = '%INSTALL_DIR%'; os = 'windows'; setup_connected = $true } } | ConvertTo-Json -Depth 3; " ^
+  "try { " ^
+  "  $resp = Invoke-RestMethod -Method Post -Uri '${heartbeatUrl}' -Headers @{ Authorization = 'Bearer %WORKER_TOKEN%' } -ContentType 'application/json' -Body $body -TimeoutSec 20; " ^
+  "  Write-Host '[SUCCESS] Connected to Zeno SaaS! Refresh Collection Setup page to see Online status.' -ForegroundColor Green " ^
+  "} catch { " ^
+  "  Write-Host ('[ERROR] Could not connect to Zeno SaaS: ' + $_.Exception.Message) -ForegroundColor Red " ^
+  "}"
+
+echo.
+echo [4/4] Checking Docker & starting worker...
+where docker >nul 2>&1
+if %ERRORLEVEL% EQU 0 (
+  if exist "%INSTALL_DIR%\\docker-compose.yml" (
+    cd /d "%INSTALL_DIR%"
+    docker compose up -d --build
+    echo [OK] Worker container started! View live logs: docker logs -f sslscan-worker
+  ) else if exist "%~dp0docker-compose.yml" (
+    copy /Y "%INSTALL_DIR%\\.env" "%~dp0.env" >nul
+    cd /d "%~dp0"
+    docker compose up -d --build
+    echo [OK] Worker container started from current worker folder!
+  ) else (
+    echo [INFO] .env saved in "%INSTALL_DIR%\\.env" and worker registered with SaaS.
+    echo        Place worker files (Dockerfile, worker.py, docker-compose.yml) in "%INSTALL_DIR%"
+    echo        and run:  docker compose up -d --build
+  )
+) else (
+  echo [WARN] Docker Desktop not found in PATH.
+  echo        Install Docker Desktop for Windows, then run "docker compose up -d --build" in "%INSTALL_DIR%".
+)
+
+echo.
+pause
+endlocal
+`;
+  res.setHeader('Content-Type', 'application/x-bat; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="zeno-worker-setup-${workerId}.bat"`);
+  return res.send(bat);
 });
 
 router.get('/worker-logs', async (_req, res) => {
