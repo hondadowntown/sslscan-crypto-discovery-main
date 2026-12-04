@@ -1093,7 +1093,50 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
             merged_context,
             int(job.get("context_revision") or 0),
         )
-        discovery_status = "Completed with Warnings" if parsed.get("findings") else "Completed"
+        scan_warnings: list[dict[str, str]] = []
+        non_raw_tls_ports = {445: "SMB", 3306: "MySQL", 5432: "PostgreSQL", 1433: "MSSQL", 1521: "Oracle"}
+        if exit_code != 0:
+            scan_warnings.append({
+                "code": "SSLSCAN_NONZERO_EXIT",
+                "target": host,
+                "stage": "collect",
+                "message": f"sslscan exited with code {exit_code}; partial TLS telemetry may have been collected.",
+            })
+        if parsed.get("discovered_hosts"):
+            for dh in parsed["discovered_hosts"]:
+                dh_ip = str(dh.get("host") or "")
+                dh_open = [int(p) for p in (dh.get("open_ports") or [])]
+                dh_has_tls = bool((dh.get("ciphers") or []) or (dh.get("certificates") or []))
+                unsup = [f"{non_raw_tls_ports[p]}:{p}" for p in dh_open if p in non_raw_tls_ports]
+                if unsup and not dh_has_tls:
+                    scan_warnings.append({
+                        "code": "TLS_PROBE_UNSUPPORTED",
+                        "target": dh_ip,
+                        "stage": "collect",
+                        "message": f"Raw TLS probe unsupported for {', '.join(unsup)}; protocol-specific STARTTLS/encryption probe was not run.",
+                    })
+        else:
+            open_p = [int(p) for p in (parsed.get("discovered_open_ports") or [])]
+            has_tls = bool((parsed.get("ciphers") or []) or (parsed.get("certificates") or []))
+            unsup = [f"{non_raw_tls_ports[p]}:{p}" for p in open_p if p in non_raw_tls_ports]
+            if unsup and not has_tls:
+                scan_warnings.append({
+                    "code": "TLS_PROBE_UNSUPPORTED",
+                    "target": host,
+                    "stage": "collect",
+                    "message": f"Raw TLS probe unsupported for {', '.join(unsup)}; protocol-specific STARTTLS/encryption probe was not run.",
+                })
+            elif not open_p and not has_tls:
+                scan_warnings.append({
+                    "code": "NO_OPEN_PORTS",
+                    "target": host,
+                    "stage": "discover",
+                    "message": "No open TCP/TLS ports responded on target within timeout.",
+                })
+
+        parsed["warnings"] = scan_warnings
+        discovery_status = "Completed with Warnings" if scan_warnings else "Completed"
+        warn_suffix = f", {len(scan_warnings)} warning(s)" if scan_warnings else ""
         result_payload = {
             "schema_version": SCHEMA_VERSION,
             "scan_id": scan_id,
@@ -1105,7 +1148,7 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
             "duration_seconds": duration,
             "started_at": started_at,
             "completed_at": now_iso(),
-            "message": f"Scan completed ({len(assessment['risks'])} risk finding(s), {len(observations)} observation(s)).",
+            "message": f"Scan completed ({len(assessment['risks'])} risk finding(s), {len(observations)} observation(s){warn_suffix}).",
             "request": request,
             "result": parsed,
             "raw_xml": raw_xml,

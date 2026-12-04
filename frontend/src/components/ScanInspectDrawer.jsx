@@ -199,6 +199,31 @@ export default function ScanInspectDrawer({
   const allCerts = res?.certificates || [];
   const allFindings = res?.findings || [];
   const hybridGroups = res?.hybrid_groups || [];
+  const scanWarnings = useMemo(() => {
+    if (Array.isArray(selectedScan?.warnings) && selectedScan.warnings.length > 0) return selectedScan.warnings;
+    if (Array.isArray(res?.warnings) && res.warnings.length > 0) return res.warnings;
+    const derived = [];
+    const portLabels = { 445: 'SMB', 3306: 'MySQL', 5432: 'PostgreSQL', 1433: 'MSSQL', 1521: 'Oracle' };
+    for (const h of discoveredAssets) {
+      const open = (h.open_ports || []).map(Number);
+      const hasTls = Boolean((h.ciphers && h.ciphers.length) || (h.certificates && h.certificates.length));
+      const unsup = open.filter((p) => portLabels[p]).map((p) => `${portLabels[p]}:${p}`);
+      if (unsup.length > 0 && !hasTls) {
+        derived.push({
+          code: 'TLS_PROBE_UNSUPPORTED',
+          target: h.host,
+          stage: 'collect',
+          message: `Raw TLS probe unsupported for ${unsup.join(', ')}; protocol-specific STARTTLS/encryption probe was not run.`,
+        });
+      }
+    }
+    return derived;
+  }, [selectedScan, res, discoveredAssets]);
+
+  const effectiveStatus =
+    selectedScan.status === 'Completed with Warnings' && scanWarnings.length === 0
+      ? 'Completed'
+      : selectedScan.status;
 
   return (
     <div className="drawer-backdrop" onClick={onClose}>
@@ -208,7 +233,7 @@ export default function ScanInspectDrawer({
           <div className="insp-header-top">
             <div>
               <div className="insp-header-badges">
-                <span className={sevBadge(selectedScan.status)}>{selectedScan.status}</span>
+                <span className={sevBadge(effectiveStatus)}>{effectiveStatus}</span>
                 {res?.subnet && <span className="insp-subnet-pill">Subnet Scan · {res.subnet}</span>}
                 <code className="insp-id-pill">{selectedScan.id}</code>
               </div>
@@ -282,6 +307,7 @@ export default function ScanInspectDrawer({
         <div className="insp-tabs">
           {[
             ['assets', `Discovered Assets (${discoveredAssets.length})`],
+            ...(scanWarnings.length > 0 ? [['warnings', `Warnings (${scanWarnings.length})`]] : []),
             ['quantum', 'Quantum Assessment'],
             ['crypto', 'Cryptographic Config (20)'],
             ['protocols', `Protocols, Certs & Ciphers`],
@@ -300,6 +326,46 @@ export default function ScanInspectDrawer({
 
         {/* Drawer Scrollable Body */}
         <div className="insp-body">
+          {scanWarnings.length > 0 && activeTab !== 'warnings' && (
+            <div className="insp-warn-banner">
+              <div>
+                <strong>⚠ {scanWarnings.length} Operational Scan Warning{scanWarnings.length > 1 ? 's' : ''}</strong>
+                <span>{scanWarnings[0].target}: {scanWarnings[0].message}</span>
+              </div>
+              <button type="button" className="cbom-act-btn" onClick={() => setActiveTab('warnings')}>
+                View Warnings →
+              </button>
+            </div>
+          )}
+
+          {activeTab === 'warnings' && (
+            <div className="insp-detail-block">
+              <h4>Operational Scan Warnings ({scanWarnings.length})</h4>
+              <div className="table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Code</th>
+                      <th>Stage</th>
+                      <th>Target</th>
+                      <th>Warning Details</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {scanWarnings.map((w, idx) => (
+                      <tr key={idx}>
+                        <td><code className="hist-id-chip">{w.code || 'WARNING'}</code></td>
+                        <td><span className="cbom-app-tag">{w.stage || 'collect'}</span></td>
+                        <td><strong className="ov-cell-strong">{w.target || '—'}</strong></td>
+                        <td className="ov-cell-muted">{w.message}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {/* TAB 1: Discovered Assets Grouped by Network / Database / Server / Endpoint */}
           {activeTab === 'assets' && (
             <>

@@ -163,11 +163,66 @@ router.get('/workers', async (_req, res) => {
   }
 });
 
+const NON_RAW_TLS_PORT_LABELS = { 445: 'SMB', 3306: 'MySQL', 5432: 'PostgreSQL', 1433: 'MSSQL', 1521: 'Oracle' };
+
+function deriveScanWarnings(result, exitCode, host) {
+  if (!result) return [];
+  if (Array.isArray(result.warnings)) return result.warnings;
+  const warnings = [];
+  if (exitCode != null && Number(exitCode) !== 0) {
+    warnings.push({
+      code: 'SSLSCAN_NONZERO_EXIT',
+      target: host || 'target',
+      stage: 'collect',
+      message: `Scanner exited with code ${exitCode}; partial TLS telemetry may have been collected.`,
+    });
+  }
+  const dHosts = Array.isArray(result.discovered_hosts) ? result.discovered_hosts : [];
+  if (dHosts.length > 0) {
+    for (const dh of dHosts) {
+      const open = (dh.open_ports || []).map(Number);
+      const hasTls = Boolean((dh.ciphers && dh.ciphers.length) || (dh.certificates && dh.certificates.length));
+      const unsup = open.filter((p) => NON_RAW_TLS_PORT_LABELS[p]).map((p) => `${NON_RAW_TLS_PORT_LABELS[p]}:${p}`);
+      if (unsup.length > 0 && !hasTls) {
+        warnings.push({
+          code: 'TLS_PROBE_UNSUPPORTED',
+          target: dh.host || dh.ip || host,
+          stage: 'collect',
+          message: `Raw TLS probe unsupported for ${unsup.join(', ')}; protocol-specific STARTTLS/encryption probe was not run.`,
+        });
+      }
+    }
+  } else {
+    const open = (result.discovered_open_ports || []).map(Number);
+    const hasTls = Boolean((result.ciphers && result.ciphers.length) || (result.certificates && result.certificates.length));
+    const unsup = open.filter((p) => NON_RAW_TLS_PORT_LABELS[p]).map((p) => `${NON_RAW_TLS_PORT_LABELS[p]}:${p}`);
+    if (unsup.length > 0 && !hasTls) {
+      warnings.push({
+        code: 'TLS_PROBE_UNSUPPORTED',
+        target: host || 'target',
+        stage: 'collect',
+        message: `Raw TLS probe unsupported for ${unsup.join(', ')}; protocol-specific STARTTLS/encryption probe was not run.`,
+      });
+    }
+  }
+  return warnings;
+}
+
+function normalizeScanStatus(rawStatus, warnings) {
+  if (rawStatus === 'Completed with Warnings' && (!warnings || warnings.length === 0)) {
+    return 'Completed';
+  }
+  if (rawStatus === 'Completed' && warnings && warnings.length > 0) {
+    return 'Completed with Warnings';
+  }
+  return rawStatus;
+}
+
 router.get('/scans', async (_req, res) => {
   try {
     const [rows] = await pool.query(
       `SELECT id, host, port, status, discovery_status, assessment_status, worker_id,
-              request_json, message, exit_code, duration_seconds, created_at, started_at, completed_at
+              request_json, result_json, message, exit_code, duration_seconds, created_at, started_at, completed_at
        FROM scans
        ORDER BY created_at DESC
        LIMIT 100`
@@ -175,9 +230,16 @@ router.get('/scans', async (_req, res) => {
     res.json(
       rows.map((r) => {
         const reqObj = typeof r.request_json === 'string' ? JSON.parse(r.request_json) : (r.request_json || {});
-        const { request_json: _ignored, ...rest } = r;
+        const resObj = r.result_json ? (typeof r.result_json === 'string' ? JSON.parse(r.result_json) : r.result_json) : null;
+        const warnings = deriveScanWarnings(resObj, r.exit_code, r.host);
+        const normStatus = normalizeScanStatus(r.status, warnings);
+        const { request_json: _ignored, result_json: _ignoredRes, ...rest } = r;
         return {
           ...rest,
+          status: normStatus,
+          discovery_status: normalizeScanStatus(r.discovery_status, warnings),
+          warnings_count: warnings.length,
+          warnings,
           asset_metadata: reqObj.asset_metadata || null,
           request_options: {
             timeout: reqObj.timeout ?? 10,
@@ -198,10 +260,20 @@ router.get('/scans/:id', async (req, res) => {
     const [rows] = await pool.execute('SELECT * FROM scans WHERE id = ?', [req.params.id]);
     if (!rows.length) return res.status(404).json({ error: 'Scan not found.' });
     const scan = rows[0];
+    const parsedRes = scan.result_json ? JSON.parse(scan.result_json) : null;
+    const warnings = deriveScanWarnings(parsedRes, scan.exit_code, scan.host);
+    if (parsedRes && !Array.isArray(parsedRes.warnings)) {
+      parsedRes.warnings = warnings;
+    }
+    const normStatus = normalizeScanStatus(scan.status, warnings);
     res.json({
       ...scan,
+      status: normStatus,
+      discovery_status: normalizeScanStatus(scan.discovery_status, warnings),
+      warnings_count: warnings.length,
+      warnings,
       request: typeof scan.request_json === 'string' ? JSON.parse(scan.request_json) : scan.request_json,
-      result: scan.result_json ? JSON.parse(scan.result_json) : null,
+      result: parsedRes,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -801,9 +873,15 @@ router.get('/risk/overview', async (req, res) => {
         ? 'Unavailable'
         : `${readyCount}/${filteredAssets.length} Ready`;
 
-    const [recentScans] = await pool.query(
-      'SELECT id, host, port, status, worker_id, duration_seconds, created_at FROM scans ORDER BY created_at DESC LIMIT 8'
+    const [recentScanRows] = await pool.query(
+      'SELECT id, host, port, status, exit_code, result_json, worker_id, duration_seconds, created_at FROM scans ORDER BY created_at DESC LIMIT 8'
     );
+    const recentScans = recentScanRows.map((s) => {
+      const rObj = s.result_json ? (typeof s.result_json === 'string' ? JSON.parse(s.result_json) : s.result_json) : null;
+      const w = deriveScanWarnings(rObj, s.exit_code, s.host);
+      const { result_json: _r, exit_code: _e, ...keep } = s;
+      return { ...keep, status: normalizeScanStatus(s.status, w), warnings_count: w.length };
+    });
 
     res.json({
       scans: scanStats,

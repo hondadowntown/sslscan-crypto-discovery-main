@@ -129,7 +129,10 @@ router.post('/results', async (req, res) => {
   const assetId = port > 0 ? `${host}:${port}` : host;
   const completedAt = toMysqlDate(body.completed_at);
   const startedAt = toMysqlDate(body.started_at || body.completed_at);
-  const discoveryStatus = body.discovery_status || (result.findings?.length ? 'Completed with Warnings' : 'Completed');
+  const hasWarnings = Array.isArray(result.warnings) && result.warnings.length > 0;
+  const discoveryStatus = hasWarnings
+    ? 'Completed with Warnings'
+    : (body.discovery_status && body.discovery_status !== 'Completed with Warnings' ? body.discovery_status : 'Completed');
   const assessment = body.assessment || null;
 
   const conn = await pool.getConnection();
