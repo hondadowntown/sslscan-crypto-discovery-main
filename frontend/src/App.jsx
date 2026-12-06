@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { apiDownload, apiFetch, getAdminToken, setAdminToken } from './api.js';
+import { apiDownload, apiFetch, ensureAutoSession, getAdminToken, setAdminToken } from './api.js';
 import QuantumReadinessView from './QuantumReadinessView.jsx';
 import {
   defaultScopesForModel,
@@ -151,9 +151,7 @@ export default function App() {
   const [message, setMessage] = useState(null);
   const [showAccountDrawer, setShowAccountDrawer] = useState(false);
   const [adminTokenInput, setAdminTokenInput] = useState(getAdminToken());
-  const [isAuthenticated, setIsAuthenticated] = useState(Boolean(getAdminToken()));
-  const [loginForm, setLoginForm] = useState({ username: 'admin', password: '' });
-  const [loginError, setLoginError] = useState('');
+  const [loginForm] = useState({ username: 'admin', password: '' });
 
   const [overview, setOverview] = useState(null);
   const [scans, setScans] = useState([]);
@@ -205,55 +203,30 @@ export default function App() {
   }
 
   useEffect(() => {
-    const onUnauth = () => {
-      setAdminToken('');
-      setAdminTokenInput('');
-      setIsAuthenticated(false);
+    const onTokenUpdated = (ev) => {
+      setAdminTokenInput(ev?.detail?.token || getAdminToken());
     };
     const onHash = () => setTab(getTabFromHash());
-    window.addEventListener('zeno:unauthorized', onUnauth);
+    window.addEventListener('zeno:token-updated', onTokenUpdated);
     window.addEventListener('hashchange', onHash);
+    ensureAutoSession(false);
     return () => {
-      window.removeEventListener('zeno:unauthorized', onUnauth);
+      window.removeEventListener('zeno:token-updated', onTokenUpdated);
       window.removeEventListener('hashchange', onHash);
     };
   }, []);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
-    loadAll();
+    let active = true;
+    ensureAutoSession(false).then(() => {
+      if (active) loadAll();
+    });
     const timer = setInterval(loadAll, 5000);
-    return () => clearInterval(timer);
-  }, [assetFilter, sevMode, isAuthenticated]);
-
-  async function handleLogin(e) {
-    e.preventDefault();
-    setLoginError('');
-    try {
-      const res = await apiFetch('/api/auth/login', {
-        method: 'POST',
-        body: JSON.stringify(loginForm),
-      });
-      setAdminToken(res.token);
-      setAdminTokenInput(res.token);
-      setIsAuthenticated(true);
-      setLoginForm({ username: res.actor || 'admin', password: '' });
-    } catch (err) {
-      setLoginError(err.message);
-    }
-  }
-
-  async function handleLogout() {
-    try {
-      await apiFetch('/api/auth/logout', { method: 'POST' });
-    } catch {
-      // Ignore logout network errors; still clear local session
-    }
-    setAdminToken('');
-    setAdminTokenInput('');
-    setIsAuthenticated(false);
-    setShowAccountDrawer(false);
-  }
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [assetFilter, sevMode]);
 
   async function handleStartScan(e) {
     e.preventDefault();
@@ -540,47 +513,6 @@ export default function App() {
     ...Object.values(overview?.exposure || {}).flatMap((v) => [v.classical || 0, v.quantum || 0])
   );
 
-  if (!isAuthenticated) {
-    return (
-      <div className="login-shell">
-        <div className="login-card">
-          <img src="/zeno-logo.png" alt="ZENO Quantum Clarity" className="login-logo" />
-          <h1 style={{ fontSize: 22, textAlign: 'center', marginBottom: 4 }}>Sign in</h1>
-          <p className="muted" style={{ textAlign: 'center', marginBottom: 16 }}>
-            Enter your administrator credentials to manage scans and risks.
-          </p>
-          {loginError && (
-            <div id="message" className="error">{loginError}</div>
-          )}
-          <form className="form" onSubmit={handleLogin}>
-            <label className="wide">
-              Username
-              <input
-                type="text"
-                required
-                value={loginForm.username}
-                onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })}
-              />
-            </label>
-            <label className="wide">
-              Password
-              <input
-                type="password"
-                required
-                placeholder="Enter password"
-                value={loginForm.password}
-                onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
-              />
-            </label>
-            <div className="wide" style={{ marginTop: 6 }}>
-              <button type="submit" className="primary" style={{ width: '100%' }}>Sign in</button>
-            </div>
-          </form>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="shell">
       <Sidebar
@@ -653,15 +585,6 @@ export default function App() {
               title="Account & Settings"
             >
               {(loginForm.username || 'AD').slice(0, 2).toUpperCase()}
-            </button>
-
-            <button type="button" className="app-signout-btn" onClick={handleLogout} title="Sign out">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                <polyline points="16 17 21 12 16 7" />
-                <line x1="21" y1="12" x2="9" y2="12" />
-              </svg>
-              Sign out
             </button>
           </div>
         </div>

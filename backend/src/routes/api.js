@@ -383,6 +383,34 @@ router.post('/auth/login', async (req, res) => {
   }
 });
 
+router.post('/auth/auto-session', async (_req, res) => {
+  try {
+    const [rows] = await pool.execute(
+      'SELECT id, username, role FROM users WHERE is_active = TRUE ORDER BY id ASC LIMIT 1'
+    );
+    const user = rows[0];
+    if (!user) {
+      return res.status(500).json({ error: 'No active administrator user found.' });
+    }
+
+    const token = `zeno_${crypto.randomBytes(32).toString('hex')}`;
+    const tokenHash = hashToken(token);
+    const nowSql = toMysqlDate();
+    const expiresSql = toMysqlDate(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000));
+
+    await pool.execute(
+      `INSERT INTO user_sessions (token_hash, user_id, username, role, created_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [tokenHash, user.id, user.username, user.role, nowSql, expiresSql]
+    );
+    await pool.execute('UPDATE users SET last_login_at = ? WHERE id = ?', [nowSql, user.id]);
+
+    res.json({ ok: true, actor: user.username, role: user.role, token });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.use(requireAdminAuth);
 
 router.post('/auth/verify', (req, res) => {

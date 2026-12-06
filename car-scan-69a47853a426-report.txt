@@ -1,0 +1,123 @@
+========================================================================
+ZENO QUANTUM CLARITY — CRYPTOGRAPHIC DISCOVERY REPORT (TEXT FORMAT)
+========================================================================
+Scan ID               : 69a47853a426
+Run ID                : RUN-20261204T151043Z-69a47853a426
+Application Name      : car
+Asset Name            : car (192.168.2.0/24)
+Environment           : Development
+Deployment / Hosting  : On-premises
+Application Crit.     : Critical
+Discovery Method      : subnet (192.168.2.0/24)
+Worker                : docker-sslscan-worker
+Started (UTC)         : 2026-12-04T15:10:43Z
+Completed (UTC)       : 2026-12-04T15:15:52Z
+Execution Duration    : 308.55 seconds (subnet liveness probe: 10.13s across 14 ports)
+Evidence Source       : worker/scans/worker.log (DB record removed during reset)
+
+------------------------------------------------------------------------
+SUMMARY COUNTS
+------------------------------------------------------------------------
+Live Hosts            : 19 hosts / 254 addresses
+TLS-Confirmed Hosts   : 13 TLS hosts (14 TLS endpoints)
+Non-TLS / Unassessed  : 6 hosts (2 database/SMB not_assessed, 2 HTTP-only, 2 TLS connect timeout)
+Open Ports Observed   : 22, 80, 443, 445, 3306, 8443
+Observations Recorded : 236 observations
+Operational Warnings  : 4 warnings (2 protocol-probe unsupported, 2 TLS connect timeouts)
+
+------------------------------------------------------------------------
+OPERATIONAL WARNINGS (4 WARNINGS)
+------------------------------------------------------------------------
+- [TLS_PROBE_UNSUPPORTED] (collect) 192.168.2.15: Open ports 445 (SMB), 3306 (MySQL) — raw TLS probe returned 0 certs / 0 ciphers; protocol-specific STARTTLS/encryption probe not executed.
+- [TLS_PROBE_UNSUPPORTED] (collect) 192.168.2.4: Open ports 22, 80, 445 (SMB), 3306 (MySQL) — raw TLS probe on 3306 returned 0 certs / 0 ciphers; protocol-specific MySQL/SMB encryption probe not executed.
+- [TLS_CONNECT_TIMEOUT]   (collect) 192.168.2.104:443: TCP port 443 open during liveness probe, but SSLScan handshake timed out (5.05s).
+- [TLS_CONNECT_TIMEOUT]   (collect) 192.168.2.105:8443: TCP port 8443 open during liveness probe, but SSLScan handshake timed out (5.07s).
+
+------------------------------------------------------------------------
+DISCOVERED ASSETS BY CATEGORY (19 LIVE HOSTS)
+------------------------------------------------------------------------
+
+[A] NETWORK DEVICES (5 Hosts)
+------------------------------------------------------------------------
+ 1. 192.168.2.2   | Detected Name: www.routerlogin.net | Type: Network
+    Open Ports    : 80, 443 (TLS assessed: 443)
+    TLS Telemetry : 2 certificate entries, 8 cipher suites (19.95s)
+
+ 2. 192.168.2.23  | Detected Name: www.routerlogin.net | Type: Network
+    Open Ports    : 80, 443 (TLS assessed: 443)
+    TLS Telemetry : 2 certificate entries, 8 cipher suites (21.53s)
+
+ 3. 192.168.2.36  | Detected Name: www.routerlogin.net | Type: Network
+    Open Ports    : 80, 443 (TLS assessed: 443)
+    TLS Telemetry : 2 certificate entries, 8 cipher suites (20.87s)
+
+ 4. 192.168.2.40  | Detected Name: www.routerlogin.net | Type: Network
+    Open Ports    : 80, 443 (TLS assessed: 443)
+    TLS Telemetry : 2 certificate entries, 8 cipher suites (19.34s)
+
+ 5. 192.168.2.45  | Detected Name: www.routerlogin.net | Type: Network
+    Open Ports    : 80, 443 (TLS assessed: 443)
+    TLS Telemetry : 2 certificate entries, 8 cipher suites (19.39s)
+
+[B] DATABASE & MULTI-SERVICE SERVERS (2 Hosts)
+------------------------------------------------------------------------
+ 6. 192.168.2.4   | Detected Name: 192.168.2.4 | Type: Database
+    Open Ports    : 22, 80, 445, 3306 (probed: 3306)
+    TLS Status    : not_assessed: TLS probe unsupported for MySQL:3306 / SMB:445 (0 certs, 0 ciphers)
+
+ 7. 192.168.2.15  | Detected Name: 192.168.2.15 | Type: Database
+    Open Ports    : 445, 3306 (probed: 3306)
+    TLS Status    : not_assessed: TLS probe unsupported for MySQL:3306 / SMB:445 (0 certs, 0 ciphers)
+
+[C] TLS WEB / EMBEDDED & MEDIA SERVERS (8 Hosts)
+------------------------------------------------------------------------
+ 8. 192.168.2.3   | Certificate CN: 3214535988288345279 | Type: Web / Media Device
+    Open Ports    : 8443 (TLS assessed: 8443)
+    TLS Telemetry : 2 certificate entries, 4 cipher suites (2.76s)
+
+ 9. 192.168.2.26  | Certificate CN: 2954809833040316208 | Type: Web / Media Device
+    Open Ports    : 8443 (TLS assessed: 8443)
+    TLS Telemetry : 2 certificate entries, 5 cipher suites (3.28s)
+
+10. 192.168.2.41  | Certificate CN: -1390690766539221580 | Type: Web / Media Device
+    Open Ports    : 8443 (TLS assessed: 8443)
+    TLS Telemetry : 2 certificate entries, 5 cipher suites (4.01s)
+
+11. 192.168.2.57  | Certificate CN: 4792181164789387498 | Type: Web / Media Device
+    Open Ports    : 8443 (TLS assessed: 8443)
+    TLS Telemetry : 2 certificate entries, 5 cipher suites (2.33s)
+
+12. 192.168.2.95  | Certificate CN: 4afe92a090b140d22f1afa41085d6a45 | Type: Embedded / TLS Appliance
+    Open Ports    : 80, 443 (TLS assessed: 443)
+    TLS Telemetry : 2 certificate entries, 16 cipher suites (36.38s)
+
+13. 192.168.2.96  | Certificate CN: eb51665a91a5e8f930940bb7605a1c69 | Type: Embedded / TLS Appliance
+    Open Ports    : 80, 443 (TLS assessed: 443)
+    TLS Telemetry : 2 certificate entries, 16 cipher suites (35.93s)
+
+14. 192.168.2.108 | Certificate CN: 299806ddb49a9a37fb545a68fc32b862 | Type: Embedded / TLS Appliance
+    Open Ports    : 80, 443, 8443 (TLS assessed: 443, 8443)
+    TLS Telemetry : 443 -> 2 certs, 16 ciphers (44.53s) | 8443 -> 2 certs, 8 ciphers (13.77s)
+
+15. 192.168.2.113 | Certificate CN: 76cb69a50fdcb1fc8a33c7ba28782def | Type: Embedded / TLS Appliance
+    Open Ports    : 80, 443 (TLS assessed: 443)
+    TLS Telemetry : 2 certificate entries, 16 cipher suites (37.41s)
+
+[D] PLAINTEXT HTTP / TLS HANDSHAKE TIMEOUT HOSTS (4 Hosts)
+------------------------------------------------------------------------
+16. 192.168.2.31  | Host: 192.168.2.31 | Type: HTTP Service
+    Open Ports    : 80
+    TLS Status    : no_tls_observed on scanned ports (port 80 plaintext HTTP only)
+
+17. 192.168.2.114 | Host: 192.168.2.114 | Type: HTTP Service
+    Open Ports    : 80
+    TLS Status    : no_tls_observed on scanned ports (port 80 plaintext HTTP only)
+
+18. 192.168.2.104 | Host: 192.168.2.104 | Type: Endpoint / Web Host
+    Open Ports    : 80, 443
+    TLS Status    : TLS handshake timed out on 192.168.2.104:443
+
+19. 192.168.2.105 | Host: 192.168.2.105 | Type: Endpoint / Web Host
+    Open Ports    : 8443
+    TLS Status    : TLS handshake timed out on 192.168.2.105:8443
+========================================================================
