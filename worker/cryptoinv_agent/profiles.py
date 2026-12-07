@@ -112,4 +112,10 @@ PROFILE_DEFINITIONS: dict[ScanProfile, ProfileSpec] = {
         expected_coverage_statement="Covers all matching TLS/STARTTLS, SSH, PQC hybrid, and optional artifact CBOM checks across all live in-scope targets.",
         checks=TLS_CORE_CHECKS + SSH_CORE_CHECKS,
     ),
+    ScanProfile.CONSERVATIVE_OT: ProfileSpec(
+        name=ScanProfile.CONSERVATIVE_OT,
+        description="Ultra-low-rate, strictly read-only, non-intrusive profile for OT, CCTV, IoT, and critical infrastructure within customer-approved maintenance windows.",
+        expected_coverage_statement="Covers passive/read-only TLS handshake or authorized configuration metadata only; zero aggressive probes, zero exploitation, zero config modification.",
+        checks=(TLS_CORE_CHECKS[1],),
+    ),
 }

@@ -114,6 +114,56 @@ class DeploymentModel(StrEnum):
     HYBRID = "hybrid"
 
 
+class InfrastructureCategory(StrEnum):
+    PHYSICAL_SERVER = "physical_server"
+    VIRTUAL_SERVER = "virtual_server"
+    ENDPOINT = "endpoint"
+    FIREWALL = "firewall"
+    ROUTER = "router"
+    SWITCH = "switch"
+    WIRELESS_AP = "wireless_ap"
+    LOAD_BALANCER = "load_balancer"
+    WAF = "waf"
+    DATABASE_SERVER = "database_server"
+    WEB_SERVER = "web_server"
+    APPLICATION_SERVER = "application_server"
+    STORAGE = "storage"
+    BACKUP = "backup"
+    HYPERVISOR = "hypervisor"
+    CCTV = "cctv"
+    IOT = "iot"
+    OT = "ot"
+    PKI = "pki"
+    HSM = "hsm"
+    KMS = "kms"
+    CONTAINER = "container"
+    KUBERNETES = "kubernetes"
+    CLOUD_MANAGED_RESOURCE = "cloud_managed_resource"
+    UNKNOWN = "unknown"
+
+
+class InfrastructureProfile(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    ip: str = ""
+    hostname: str = ""
+    fqdn: str = ""
+    mac_address: str | None = None
+    manufacturer: str | None = None
+    product: str | None = None
+    model: str | None = None
+    os_name: str | None = None
+    os_version: str | None = None
+    firmware_version: str | None = None
+    infrastructure_category: InfrastructureCategory = InfrastructureCategory.UNKNOWN
+    infrastructure_subtype: str = "unknown"
+    deployment_type: str = "on_premises"
+    classification_basis: str = "unknown"  # observed | inferred | unknown
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    evidence: list[dict[str, Any]] = Field(default_factory=list)
+    service_types: list[str] = Field(default_factory=list)
+
+
 class OutputSink(StrEnum):
     FILE = "file"
     API = "api"
@@ -136,6 +186,7 @@ class ScanProfile(StrEnum):
     SSH = "ssh"
     STANDARD = "standard"
     FULL = "full"
+    CONSERVATIVE_OT = "conservative_ot"
 
 
 class CheckStatus(StrEnum):
@@ -150,10 +201,17 @@ class ToolCapability(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     name: str
+    category: str = "network_tls"
     available: bool
-    status: str
+    status: str  # available | unsupported | version_unqualified | license_restricted
     path: str | None = None
     version: str | None = None
+    min_version_required: str | None = None
+    version_qualified: bool = True
+    license_spdx: str = "Unknown"
+    commercial_redistribution: str = "external_process_only"
+    dependencies: list[str] = Field(default_factory=list)
+    qualification_notes: str = ""
 
 
 class AssetInput(BaseModel):
@@ -214,6 +272,7 @@ class ToolCheckResult(BaseModel):
 
     check: str
     tool: str
+    tool_version: str | None = None
     status: CheckStatus
     exit_code: int | None = None
     duration_seconds: float = 0.0
@@ -232,17 +291,54 @@ class LivenessProbeResult(BaseModel):
     probed_at: str = ""
 
 
+class ObservationClaimType(StrEnum):
+    OFFERED = "offered"
+    NEGOTIATED = "negotiated"
+    CERTIFICATE_PRESENT = "certificate_present"
+    CONFIGURED = "configured"
+    INFERRED = "inferred"
+    UNVERIFIED = "unverified"
+
+
 class ObservationRecord(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     observation_id: str
     source_asset_id: str
+    logical_endpoint_id: str = ""
     endpoint: dict[str, Any]
-    function: str  # key_exchange, host_authentication, certificate_public_key, certificate_signature, cipher, mac, hash, other
-    claim_type: str  # advertised, negotiated, present_in_certificate
+    protocol_version: str | None = None
+    handshake_id: str | None = None
+    function: str  # protocol_version, key_exchange, host_authentication, signature, certificate_public_key, certificate_signature, cipher, symmetric, mac, hash, named_group, extension, other
+    claim_type: str  # offered, negotiated, certificate_present, configured, inferred, unverified
     algorithm: str
     parameters: dict[str, Any] = Field(default_factory=dict)
     evidence: dict[str, Any] = Field(default_factory=dict)
+    limitations: str = ""
+
+
+class ServiceDiscoveryState(StrEnum):
+    OPEN_PORT = "open_port"
+    IDENTIFIED_SERVICE = "identified_service"
+    CONFIRMED_CRYPTOGRAPHIC_SERVICE = "confirmed_cryptographic_service"
+    UNASSESSED_SERVICE = "unassessed_service"
+
+
+class ServiceInstanceRecord(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    port: int = Field(..., ge=0, le=65535)
+    transport: str = "tcp"
+    assumed_protocol_hint: str = "unknown"
+    verified_protocol: str = "unknown"
+    verification_method: str = "unverified"
+    service_state: ServiceDiscoveryState = ServiceDiscoveryState.OPEN_PORT
+    crypto_mode: str = "unknown"
+    generic_tls_allowed: bool = False
+    starttls_flag: str | None = None
+    collectors_planned: list[str] = Field(default_factory=list)
+    collectors_executed: list[str] = Field(default_factory=list)
+    banner_excerpt: str = ""
     limitations: str = ""
 
 
@@ -269,6 +365,8 @@ class AssetEvidence(BaseModel):
     asset_type_confidence: float = 0.0
     asset_type_evidence: str = ""
     open_ports: list[int] = Field(default_factory=list)
+    services: list[ServiceInstanceRecord] = Field(default_factory=list)
+    infrastructure_profile: InfrastructureProfile | None = None
     checks: list[ToolCheckResult] = Field(default_factory=list)
     status: str = "pending"
     error: str | None = None

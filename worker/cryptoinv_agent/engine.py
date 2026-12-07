@@ -241,7 +241,10 @@ def build_observations(
     evidences: list[AssetEvidence],
     tools: dict[str, ToolCapability],
 ) -> list[ObservationRecord]:
-    """Convert parsed tool outputs into typed ObservationRecord sidecar entries."""
+    """Convert parsed tool outputs into typed ObservationRecord entries per endpoint, protocol version & handshake."""
+    from .parsers import decompose_tls_cipher_suite, make_logical_endpoint_id
+    from .models import ObservationClaimType
+
     obs: list[ObservationRecord] = []
     ts = utc_now()
 
@@ -253,26 +256,36 @@ def build_observations(
         algorithm: str,
         params: dict[str, Any],
         locator: str,
+        *,
+        protocol_version: str | None = None,
+        handshake_id: str | None = None,
     ) -> None:
         tcap = tools.get(chk.tool)
-        oid = sha256_bytes(f"{job_id}:{ev.input_target}:{ev.port}:{chk.tool}:{fn}:{claim_type}:{algorithm}:{locator}".encode())[:16]
+        logical_ep = make_logical_endpoint_id(ev.input_target, ev.port, ev.sni)
+        oid = sha256_bytes(
+            f"{job_id}:{logical_ep}:{protocol_version or ''}:{handshake_id or ''}:{chk.tool}:{fn}:{claim_type}:{algorithm}:{locator}".encode()
+        )[:16]
         obs.append(
             ObservationRecord(
                 observation_id=f"OBS-{oid}",
-                source_asset_id=ev.source_asset_id or ev.resolved_name or ev.input_target,
+                source_asset_id=ev.source_asset_id or ev.zone_scoped_asset_id or ev.resolved_name or ev.input_target,
+                logical_endpoint_id=logical_ep,
                 endpoint={
                     "address": ev.input_target,
                     "port": ev.port,
                     "protocol": "ssh" if ev.asset_type == "ssh_server" else "tls",
                     "sni": ev.sni or ev.input_target,
+                    "network_zone": ev.network_zone,
                 },
+                protocol_version=protocol_version,
+                handshake_id=handshake_id,
                 function=fn,
                 claim_type=claim_type,
                 algorithm=algorithm,
                 parameters=params,
                 evidence={
                     "tool": chk.tool,
-                    "version": tcap.version if tcap else None,
+                    "version": chk.tool_version or (tcap.version if tcap else None),
                     "file": chk.raw_evidence_file,
                     "locator": locator,
                     "source_timestamp": ts,
@@ -284,38 +297,162 @@ def build_observations(
     for ev in evidences:
         if not ev.live:
             continue
-        for chk in ev.checks:
+        for chk_idx, chk in enumerate(ev.checks, start=1):
             if chk.status != CheckStatus.OK:
                 continue
             p = chk.parsed
+            hs_id = f"{job_id}:{ev.input_target}:{ev.port}:{chk.tool}:{chk_idx}"
             if chk.tool == "sslscan":
+                seen_protos: set[str] = set()
                 for c in p.get("ciphers") or []:
-                    if c.get("cipher"):
-                        _add(ev, chk, "cipher", "advertised", str(c["cipher"]), {"tls_version": c.get("sslversion"), "bits": c.get("bits")}, f"cipher:{c.get('cipher')}")
+                    cname = c.get("cipher")
+                    sslver = str(c.get("sslversion") or "").strip() or None
+                    if sslver and sslver not in seen_protos:
+                        seen_protos.add(sslver)
+                        _add(ev, chk, "protocol_version", ObservationClaimType.OFFERED.value, sslver, {}, f"protocol:{sslver}", protocol_version=sslver, handshake_id=hs_id)
+                    if cname:
+                        for part in decompose_tls_cipher_suite(str(cname), protocol_version=sslver, claim_type=ObservationClaimType.OFFERED):
+                            _add(
+                                ev,
+                                chk,
+                                part["function"],
+                                part["claim_type"],
+                                part["algorithm"],
+                                {**part.get("parameters", {}), "bits": c.get("bits"), "status": c.get("status")},
+                                f"cipher:{cname}:{part['function']}",
+                                protocol_version=sslver,
+                                handshake_id=hs_id,
+                            )
                 for g in p.get("groups") or []:
                     if g.get("name"):
-                        _add(ev, chk, "key_exchange", "advertised", str(g["name"]), {"bits": g.get("bits")}, f"group:{g.get('name')}")
-                for cert in p.get("certificates") or []:
+                        _add(
+                            ev,
+                            chk,
+                            "key_exchange",
+                            ObservationClaimType.OFFERED.value,
+                            str(g["name"]),
+                            {"bits": g.get("bits"), "type": "named_group"},
+                            f"group:{g.get('name')}",
+                            protocol_version=g.get("sslversion"),
+                            handshake_id=hs_id,
+                        )
+                for sig in p.get("signatures") or []:
+                    sig_name = sig.get("name") if isinstance(sig, dict) else str(sig)
+                    if sig_name:
+                        _add(ev, chk, "signature", ObservationClaimType.OFFERED.value, sig_name, {}, f"signature:{sig_name}", handshake_id=hs_id)
+                for ext in p.get("extensions") or []:
+                    ext_name = ext.get("name") if isinstance(ext, dict) else str(ext)
+                    if ext_name:
+                        _add(ev, chk, "extension", ObservationClaimType.OFFERED.value, ext_name, ext if isinstance(ext, dict) else {}, f"extension:{ext_name}", handshake_id=hs_id)
+                for cert_idx, cert in enumerate(p.get("certificates") or []):
+                    chain_pos = "leaf" if cert_idx == 0 else f"chain_{cert_idx}"
                     if cert.get("pk_algorithm"):
-                        _add(ev, chk, "certificate_public_key", "present_in_certificate", str(cert["pk_algorithm"]), {"bits": cert.get("pk_bits"), "subject": cert.get("subject")}, "certificate.public_key")
+                        _add(
+                            ev,
+                            chk,
+                            "certificate_public_key",
+                            ObservationClaimType.CERTIFICATE_PRESENT.value,
+                            str(cert["pk_algorithm"]),
+                            {
+                                "bits": cert.get("pk_bits"),
+                                "curve": cert.get("pk_curve"),
+                                "subject": cert.get("subject"),
+                                "issuer": cert.get("issuer"),
+                                "chain_position": chain_pos,
+                            },
+                            f"certificate[{cert_idx}].public_key",
+                            handshake_id=hs_id,
+                        )
                     if cert.get("signature_algorithm"):
-                        _add(ev, chk, "certificate_signature", "present_in_certificate", str(cert["signature_algorithm"]), {"issuer": cert.get("issuer")}, "certificate.signature")
+                        _add(
+                            ev,
+                            chk,
+                            "certificate_signature",
+                            ObservationClaimType.CERTIFICATE_PRESENT.value,
+                            str(cert["signature_algorithm"]),
+                            {"issuer": cert.get("issuer"), "chain_position": chain_pos},
+                            f"certificate[{cert_idx}].signature",
+                            handshake_id=hs_id,
+                        )
             elif chk.tool == "openssl":
+                neg_proto = str(p.get("negotiated_protocol") or "").strip() or None
+                if neg_proto:
+                    _add(ev, chk, "protocol_version", ObservationClaimType.NEGOTIATED.value, neg_proto, {}, "openssl.protocol", protocol_version=neg_proto, handshake_id=hs_id)
                 if p.get("negotiated_cipher"):
-                    _add(ev, chk, "cipher", "negotiated", str(p["negotiated_cipher"]), {"protocol": p.get("negotiated_protocol")}, "openssl.ciphersuite")
+                    for part in decompose_tls_cipher_suite(str(p["negotiated_cipher"]), protocol_version=neg_proto, claim_type=ObservationClaimType.NEGOTIATED):
+                        _add(
+                            ev,
+                            chk,
+                            part["function"],
+                            part["claim_type"],
+                            part["algorithm"],
+                            part.get("parameters", {}),
+                            f"openssl.ciphersuite:{part['function']}",
+                            protocol_version=neg_proto,
+                            handshake_id=hs_id,
+                        )
                 if p.get("server_temp_key"):
-                    _add(ev, chk, "key_exchange", "negotiated", str(p["server_temp_key"]), {}, "openssl.server_temp_key")
+                    _add(ev, chk, "key_exchange", ObservationClaimType.NEGOTIATED.value, str(p["server_temp_key"]), {}, "openssl.server_temp_key", protocol_version=neg_proto, handshake_id=hs_id)
                 if p.get("peer_signature_type"):
-                    _add(ev, chk, "host_authentication", "negotiated", str(p["peer_signature_type"]), {}, "openssl.peer_signature")
+                    _add(ev, chk, "host_authentication", ObservationClaimType.NEGOTIATED.value, str(p["peer_signature_type"]), {}, "openssl.peer_signature", protocol_version=neg_proto, handshake_id=hs_id)
+                if p.get("alpn"):
+                    _add(ev, chk, "extension", ObservationClaimType.NEGOTIATED.value, f"ALPN:{p['alpn']}", {"alpn": p["alpn"]}, "openssl.alpn", protocol_version=neg_proto, handshake_id=hs_id)
             elif chk.tool == "ssh-audit":
+                ssh_ver = str(p.get("protocol_version") or "SSH-2.0")
+                _add(
+                    ev, chk, "protocol_version", ObservationClaimType.OFFERED.value, ssh_ver,
+                    {"banner": p.get("banner"), "authentication_attempted": False, "user_keys_inferred_from_host_keys": False},
+                    "ssh.protocol", protocol_version=ssh_ver, handshake_id=hs_id,
+                )
+                fp_list = p.get("fingerprints") or []
+                fp_by_alg = {
+                    str(f.get("hostkey") or ""): f.get("hash")
+                    for f in fp_list if isinstance(f, dict) and f.get("hostkey")
+                }
                 for kex in p.get("kex") or []:
                     name = kex.get("algorithm") if isinstance(kex, dict) else str(kex)
                     if name:
-                        _add(ev, chk, "key_exchange", "advertised", name, {}, f"ssh.kex:{name}")
+                        is_hybrid = any(tok in name.lower() for tok in ("mlkem", "sntrup", "kyber", "frodo", "ntru"))
+                        _add(
+                            ev, chk, "key_exchange", ObservationClaimType.OFFERED.value, name,
+                            {"mechanism_class": "hybrid_pqc" if is_hybrid else "classical"},
+                            f"ssh.kex:{name}", protocol_version=ssh_ver, handshake_id=hs_id,
+                        )
+                neg = p.get("negotiated") or {}
+                if isinstance(neg, dict) and neg.get("kex"):
+                    nk = str(neg["kex"])
+                    is_hybrid = any(tok in nk.lower() for tok in ("mlkem", "sntrup", "kyber", "frodo", "ntru"))
+                    _add(
+                        ev, chk, "key_exchange", ObservationClaimType.NEGOTIATED.value, nk,
+                        {"mechanism_class": "hybrid_pqc" if is_hybrid else "classical"},
+                        f"ssh.negotiated_kex:{nk}", protocol_version=ssh_ver, handshake_id=hs_id,
+                    )
                 for hk in p.get("key") or []:
-                    name = hk.get("algorithm") if isinstance(hk, dict) else str(hk)
+                    if isinstance(hk, dict):
+                        name = str(hk.get("algorithm") or "")
+                        keysize = hk.get("keysize")
+                    else:
+                        name = str(hk)
+                        keysize = None
                     if name:
-                        _add(ev, chk, "host_authentication", "advertised", name, {}, f"ssh.key:{name}")
+                        _add(
+                            ev, chk, "host_authentication", ObservationClaimType.OFFERED.value, name,
+                            {
+                                "key_size_bits": keysize,
+                                "fingerprint": fp_by_alg.get(name),
+                                "key_scope": "host_key_only",
+                                "user_keys_inferred": False,
+                            },
+                            f"ssh.key:{name}", protocol_version=ssh_ver, handshake_id=hs_id,
+                        )
+                for enc in p.get("enc") or []:
+                    name = enc.get("algorithm") if isinstance(enc, dict) else str(enc)
+                    if name:
+                        _add(ev, chk, "symmetric", ObservationClaimType.OFFERED.value, name, {}, f"ssh.enc:{name}", protocol_version=ssh_ver, handshake_id=hs_id)
+                for mac in p.get("mac") or []:
+                    name = mac.get("algorithm") if isinstance(mac, dict) else str(mac)
+                    if name:
+                        _add(ev, chk, "mac", ObservationClaimType.OFFERED.value, name, {}, f"ssh.mac:{name}", protocol_version=ssh_ver, handshake_id=hs_id)
     return obs
 
 
@@ -1074,12 +1211,61 @@ def execute_scan_job(
                 coverage.failed_assets += 1
             _log_json("target_completed", target_id=asset.source_asset_id or f"{asset.target}:{target_port}", asset_type=asset_type, checks=len(checks), ok=any_ok)
 
+            for c in checks:
+                if not c.tool_version:
+                    tcap = tools.get(c.tool)
+                    c.tool_version = tcap.version if (tcap and tcap.version) else None
+
             has_crypto = any(
                 c.status == CheckStatus.OK and c.tool in ("sslscan", "openssl", "testssl.sh", "ssh-audit", "pqcscan", "cbomkit-theia")
                 for c in checks
             )
             if not has_crypto:
                 coverage.assets_without_crypto_services += 1
+
+            from .fingerprint import build_infrastructure_profile
+            from .protocol_matrix import get_protocol_matrix, verify_service_protocol
+
+            proto_matrix = get_protocol_matrix(cfg.protocol_collector_matrix_overrides)
+            nmap_svcs = {}
+            for c in checks:
+                if c.tool == "nmap" and c.status == CheckStatus.OK:
+                    for s in (c.parsed or {}).get("services") or []:
+                        if s.get("port"):
+                            nmap_svcs[int(s["port"])] = str(s.get("name") or "")
+            ssh_banner = next(
+                (str((c.parsed or {}).get("banner") or "") for c in checks if c.tool == "ssh-audit" and c.status == CheckStatus.OK),
+                "",
+            )
+            tls_ok = any(
+                c.tool in ("sslscan", "openssl", "testssl.sh") and c.status == CheckStatus.OK
+                for c in checks
+            )
+            service_records = []
+            for p in open_ports:
+                is_primary = p == target_port
+                svc_rec = verify_service_protocol(
+                    p,
+                    banner=ssh_banner if is_primary else "",
+                    tls_handshake_verified=(tls_ok and is_primary and asset_type in ("tls_endpoint", "mq_tls")),
+                    nmap_service_name=nmap_svcs.get(p, ""),
+                    crypto_evidence_observed=(has_crypto and is_primary),
+                    matrix=proto_matrix,
+                )
+                if is_primary:
+                    svc_rec.collectors_executed = [c.tool for c in checks if c.status == CheckStatus.OK]
+                service_records.append(svc_rec)
+
+            infra_profile = build_infrastructure_profile(
+                input_target=asset.target,
+                resolved_ips=resolved_ips,
+                resolved_name=resolved,
+                open_ports=open_ports,
+                checks=checks,
+                deployment_model=dep_model,
+                cloud_provider=cloud_prov,
+                port_protocol_map=cfg.port_protocol_map,
+            )
 
             evidences.append(
                 AssetEvidence(
@@ -1103,6 +1289,8 @@ def execute_scan_job(
                     asset_type_confidence=confidence,
                     asset_type_evidence=type_evidence,
                     open_ports=open_ports,
+                    services=service_records,
+                    infrastructure_profile=infra_profile,
                     checks=checks,
                     status="no_supported_check" if no_supported else ("scanned" if any_ok else "no_crypto_captured"),
                 )

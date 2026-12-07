@@ -348,12 +348,37 @@ def run_ssh_audit_check(
     try:
         data = json.loads(res.stdout)
         if isinstance(data, dict):
+            banner_obj = data.get("banner")
+            raw_banner = banner_obj.get("raw", "") if isinstance(banner_obj, dict) else str(banner_obj or "")
+            proto_ver = ""
+            if isinstance(banner_obj, dict) and banner_obj.get("protocol"):
+                proto_ver = f"SSH-{banner_obj['protocol'][0]}.{banner_obj['protocol'][1]}" if isinstance(banner_obj["protocol"], list) and len(banner_obj["protocol"]) >= 2 else str(banner_obj["protocol"])
+            elif raw_banner.startswith("SSH-"):
+                proto_ver = raw_banner.split("-", 2)[0] + "-" + raw_banner.split("-", 2)[1] if raw_banner.count("-") >= 2 else raw_banner[:7]
+
+            kex_list = data.get("kex") or []
+            hybrid_kex = []
+            classical_kex = []
+            for k in kex_list:
+                kname = k.get("algorithm") if isinstance(k, dict) else str(k)
+                if any(tok in kname.lower() for tok in ("mlkem", "sntrup", "kyber", "frodo", "ntru")):
+                    hybrid_kex.append(kname)
+                else:
+                    classical_kex.append(kname)
+
             parsed = {
-                "banner": data.get("banner"),
-                "kex": data.get("kex") or [],
+                "banner": raw_banner or banner_obj,
+                "protocol_version": proto_ver or "SSH-2.0",
+                "kex": kex_list,
+                "classical_kex": classical_kex,
+                "hybrid_kex": hybrid_kex,
                 "key": data.get("key") or [],
+                "fingerprints": data.get("fingerprints") or [],
                 "enc": data.get("enc") or [],
                 "mac": data.get("mac") or [],
+                "negotiated": data.get("negotiated") or {},
+                "authentication_attempted": False,
+                "user_keys_inferred_from_host_keys": False,
             }
     except json.JSONDecodeError:
         pass

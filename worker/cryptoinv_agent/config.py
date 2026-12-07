@@ -123,6 +123,7 @@ class AgentConfig(BaseModel):
     redaction_patterns: list[str] = Field(default_factory=list)
     log_level: str = "INFO"
     port_protocol_map: dict[int, str] = Field(default_factory=lambda: dict(DEFAULT_PORT_PROTOCOL_MAP))
+    protocol_collector_matrix_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)
     limits: ScopeLimitsConfig = Field(default_factory=ScopeLimitsConfig)
     file_sink: FileSinkConfig = Field(default_factory=FileSinkConfig)
     api_sink: ApiSinkConfig = Field(default_factory=ApiSinkConfig)
