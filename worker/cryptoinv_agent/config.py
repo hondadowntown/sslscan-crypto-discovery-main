@@ -37,7 +37,12 @@ class ScopeLimitsConfig(BaseModel):
     rate_per_second: float = Field(default=5.0, gt=0.0, le=25.0)
     per_check_timeout: int = Field(default=60, ge=2, le=180)
     per_target_timeout: int = Field(default=600, ge=10, le=1800)
-    max_targets_per_job: int = Field(default=500, ge=1, le=500)
+    max_job_duration_seconds: int = Field(default=3600, ge=10, le=86400)
+    max_targets_per_job: int = Field(default=500, ge=1, le=5000)
+    max_addresses_per_job: int = Field(default=1024, ge=1, le=65536)
+    max_ipv6_addresses_per_cidr: int = Field(default=64, ge=1, le=1024)
+    max_assets_per_job: int = Field(default=500, ge=1, le=5000)
+    max_services_per_asset: int = Field(default=32, ge=1, le=256)
 
 
 DEFAULT_PORT_PROTOCOL_MAP: dict[int, str] = {

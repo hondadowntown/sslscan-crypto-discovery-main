@@ -24,6 +24,16 @@ app.use(
 );
 app.use(express.json({ limit: '15mb' }));
 
+// Section 28: Strict HTTP Security Headers (Encryption-in-Transit / CSP / Anti-Clickjacking)
+app.use((_req, res, next) => {
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Content-Security-Policy', "default-src 'self' 'unsafe-inline' data: blob: https://vestoncore.com https://zeno.vestoncore.com;");
+  next();
+});
+
 // Support both root (/api/...), cPanel subpath (/zeno/api/...), and stripped Passenger base path (/...)
 app.use(['/api/worker', '/zeno/api/worker', '/ssl/api/worker', '/worker'], workerRoutes);
 app.use(['/api', '/zeno/api', '/ssl/api'], apiRoutes);

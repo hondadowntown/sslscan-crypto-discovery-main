@@ -40,6 +40,7 @@ from .models import (
     AssetInput,
     CheckStatus,
     CoverageSummary,
+    HostReachabilityState,
     JobRecord,
     JobStatus,
     LivenessProbeResult,
@@ -49,6 +50,7 @@ from .models import (
     ScanRequest,
     ToolCapability,
     ToolCheckResult,
+    parse_ip_range,
 )
 from .runner import detect_external_tools
 from .storage import SQLiteJobStore, utc_now
@@ -128,11 +130,25 @@ def sanitize_json(obj: Any) -> Any:
     return json.loads(out)
 
 
+def compute_zone_scoped_asset_id(organization_id: str, network_zone: str, target: str) -> str:
+    """Deterministic tenant + network-zone scoped asset identity (prevents overlapping RFC1918 collisions)."""
+    key = f"{(organization_id or 'org-default').strip().lower()}::{(network_zone or 'default').strip().lower()}::{target.strip().lower()}"
+    return f"ast-{sha256_bytes(key.encode('utf-8'))[:16]}"
+
+
 def parse_asset_string(raw: str) -> AssetInput:
     text = raw.strip()
-    if "/" not in text and ":" in text and text.count(":") == 1:
+    # Bracketed IPv6 with optional port: [2001:db8::1]:443 or [2001:db8::1]
+    if text.startswith("[") and "]" in text:
+        host_part, rest = text[1:].split("]", 1)
+        if rest.startswith(":") and rest[1:].isdigit():
+            return AssetInput(target=host_part, port=int(rest[1:]))
+        return AssetInput(target=host_part, port=0)
+    # Single host:port (not CIDR, not IPv6 with multiple colons)
+    if "/" not in text and "," not in text and ";" not in text and text.count(":") == 1:
         host, port_s = text.rsplit(":", 1)
-        return AssetInput(target=host, port=int(port_s))
+        if port_s.isdigit():
+            return AssetInput(target=host, port=int(port_s))
     return AssetInput(target=text, port=0)
 
 
@@ -303,24 +319,119 @@ def build_observations(
     return obs
 
 
-def expand_targets(assets: list[AssetInput], max_subnet_hosts: int = 256) -> list[AssetInput]:
+def classify_host_and_service_reachability(
+    probes: list[LivenessProbeResult],
+    resolved_ips: list[str],
+    *,
+    explicit_port: int = 0,
+    is_ip_literal: bool = False,
+) -> tuple[HostReachabilityState, str, bool]:
+    """Strictly separate host reachability from service availability.
+
+    Returns (host_reachability, service_availability, host_is_live).
+    A TCP RST (`closed`) proves the host IS reachable; a failed port connection must NEVER
+    classify the entire host as offline.
+    """
+    if not probes:
+        if not is_ip_literal and not resolved_ips:
+            return HostReachabilityState.DNS_FAILED, "dns_failed", False
+        return HostReachabilityState.NOT_ASSESSED, "not_assessed", False
+
+    statuses = {p.status for p in probes}
+    if statuses == {"dns_failed"} or (not is_ip_literal and not resolved_ips and "dns_failed" in statuses):
+        return HostReachabilityState.DNS_FAILED, "dns_failed", False
+
+    if "live" in statuses:
+        return HostReachabilityState.LIVE, "available", True
+
+    # TCP RST (ConnectionRefusedError) means host IP stack actively responded -> host IS live!
+    if "closed" in statuses:
+        svc_state = "port_closed" if explicit_port > 0 else "no_open_probed_ports"
+        return HostReachabilityState.LIVE, svc_state, True
+
+    if statuses == {"filtered"}:
+        return HostReachabilityState.FILTERED, "filtered", False
+
+    if "unreachable" in statuses:
+        return HostReachabilityState.UNREACHABLE, "unreachable", False
+
+    return HostReachabilityState.NOT_RESPONDING, "not_responding", False
+
+
+def expand_targets(
+    assets: list[AssetInput],
+    max_subnet_hosts: int = 256,
+    *,
+    max_ipv6_hosts: int = 64,
+    max_addresses: int = 1024,
+) -> list[AssetInput]:
+    """Expand individual IPs, FQDNs, IPv4/IPv6 ranges, IPv4 subnets, bounded IPv6 subnets, and combined targets.
+
+    Deduplicates per (organization_id, network_zone, target, port) so overlapping private IPs
+    across different network zones or clouds are preserved as distinct assets.
+    """
     expanded: list[AssetInput] = []
+    seen: set[tuple[str, str, str, int]] = set()
+
+    def _emit(base: AssetInput, resolved_target: str) -> bool:
+        if len(expanded) >= max_addresses:
+            return False
+        key = (
+            (base.organization_id or "org-default").lower(),
+            (base.network_zone or "default").lower(),
+            resolved_target.lower(),
+            base.port,
+        )
+        if key in seen:
+            return True
+        seen.add(key)
+        expanded.append(
+            base.model_copy(
+                update={
+                    "target": resolved_target,
+                    "asset_name": base.asset_name or resolved_target,
+                }
+            )
+        )
+        return True
+
     for item in assets:
-        if "/" in item.target:
-            net = ipaddress.ip_network(item.target, strict=False)
-            for idx, ip in enumerate(net.hosts()):
-                if idx >= max_subnet_hosts:
-                    break
-                expanded.append(
-                    AssetInput(
-                        target=str(ip),
-                        port=item.port,
-                        asset_name=item.asset_name or str(ip),
-                        asset_type_hint=item.asset_type_hint,
-                    )
-                )
-        else:
-            expanded.append(item)
+        if len(expanded) >= max_addresses:
+            break
+        parts = [p.strip() for p in re.split(r"[,;]+", item.target) if p.strip()]
+        for part in parts:
+            if len(expanded) >= max_addresses:
+                break
+            bare = part[1:-1] if (part.startswith("[") and part.endswith("]")) else part
+            # CIDR expansion (IPv4 or bounded IPv6)
+            if "/" in bare:
+                net = ipaddress.ip_network(bare, strict=False)
+                cap = max_ipv6_hosts if net.version == 6 else max_subnet_hosts
+                # Single-host CIDR (/32 or /128)
+                if net.num_addresses == 1:
+                    _emit(item, str(net.network_address))
+                    continue
+                for idx, ip in enumerate(net.hosts()):
+                    if idx >= cap or not _emit(item, str(ip)):
+                        break
+                continue
+            # IP range expansion (IPv4 or bounded IPv6)
+            rng = parse_ip_range(bare)
+            if rng is not None:
+                start_ip, end_ip = rng
+                cap = max_ipv6_hosts if start_ip.version == 6 else max_subnet_hosts
+                cur = int(start_ip)
+                end_int = int(end_ip)
+                count = 0
+                while cur <= end_int and count < cap:
+                    addr = ipaddress.ip_address(cur)
+                    if not _emit(item, str(addr)):
+                        break
+                    cur += 1
+                    count += 1
+                continue
+            # Single IP or FQDN
+            _emit(item, bare)
     return expanded
 
 
@@ -675,20 +786,61 @@ def execute_scan_job(
 
     _log_json("run_started", profile=request.profile.value, dry_run=request.dry_run, assets=len(request.assets))
 
-    expanded = expand_targets(request.assets)[: cfg.limits.max_targets_per_job]
+    raw_expanded = expand_targets(
+        request.assets,
+        max_subnet_hosts=min(cfg.limits.max_addresses_per_job, 1024),
+        max_ipv6_hosts=cfg.limits.max_ipv6_addresses_per_cidr,
+        max_addresses=cfg.limits.max_addresses_per_job,
+    )
+    asset_cap = min(cfg.limits.max_targets_per_job, cfg.limits.max_assets_per_job)
+    expanded = raw_expanded[:asset_cap]
     evidences: list[AssetEvidence] = []
-    coverage = CoverageSummary(total_input_assets=len(expanded))
+    coverage = CoverageSummary(
+        total_input_assets=len(expanded),
+        limit_truncated_addresses=max(0, len(raw_expanded) - len(expanded)),
+    )
     cancel_ev = _get_cancel_event(job_id)
     limiter = ConnectionRateLimiter(cfg.limits.rate_per_second)
     check_timeout = float(min(request.timeout, cfg.limits.per_check_timeout))
     target_budget = float(cfg.limits.per_target_timeout)
+    job_t0 = time.monotonic()
+    job_duration_limit = float(cfg.limits.max_job_duration_seconds)
     was_cancelled = False
 
     try:
         for idx, asset in enumerate(expanded, start=1):
+            net_zone = asset.network_zone or (request.location.network_zone if request.location else "") or (request.location.zone if request.location else "") or "default"
+            dep_model = asset.deployment_model or (request.location.deployment_model if request.location else "on_premises")
+            cloud_prov = asset.cloud_provider or (request.location.cloud_provider if request.location else "")
+            zone_asset_id = compute_zone_scoped_asset_id(asset.organization_id, net_zone, asset.target)
+
             if cancel_ev.is_set():
                 was_cancelled = True
                 break
+
+            if (time.monotonic() - job_t0) >= job_duration_limit:
+                coverage.not_assessed += 1
+                _log_json("target_duration_limit_exceeded", target_id=zone_asset_id, status="not_assessed")
+                evidences.append(
+                    AssetEvidence(
+                        input_target=asset.target,
+                        source_asset_id=asset.source_asset_id,
+                        zone_scoped_asset_id=zone_asset_id,
+                        organization_id=asset.organization_id,
+                        network_zone=net_zone,
+                        deployment_model=dep_model,
+                        cloud_provider=cloud_prov,
+                        port=asset.port,
+                        live=False,
+                        host_reachability=HostReachabilityState.NOT_ASSESSED,
+                        service_availability="not_assessed",
+                        resolved_name=asset.target,
+                        asset_type="NotAssessed",
+                        status="not_assessed",
+                        error=f"Exceeded max_job_duration_seconds ({cfg.limits.max_job_duration_seconds}s)",
+                    )
+                )
+                continue
 
             resolved_ips = resolve_target_ips(asset.target) if not request.dry_run else []
             scope_status, scope_reason = check_target_in_scope(
@@ -701,14 +853,25 @@ def execute_scan_job(
             if scope_status in ("excluded", "out_of_scope"):
                 if scope_status == "excluded":
                     coverage.excluded += 1
+                    reach_state = HostReachabilityState.EXCLUDED
                 else:
                     coverage.out_of_scope += 1
-                _log_json("target_skipped", target_id=asset.source_asset_id or asset.target, status=scope_status, reason=scope_reason)
+                    reach_state = HostReachabilityState.OUT_OF_SCOPE
+                _log_json("target_skipped", target_id=asset.source_asset_id or zone_asset_id, status=scope_status, reason=scope_reason)
                 evidences.append(
                     AssetEvidence(
                         input_target=asset.target,
+                        source_asset_id=asset.source_asset_id,
+                        zone_scoped_asset_id=zone_asset_id,
+                        organization_id=asset.organization_id,
+                        network_zone=net_zone,
+                        deployment_model=dep_model,
+                        cloud_provider=cloud_prov,
                         port=asset.port,
                         live=False,
+                        host_reachability=reach_state,
+                        service_availability=scope_status,
+                        resolved_ips=resolved_ips,
                         resolved_name=asset.target,
                         asset_type="Excluded" if scope_status == "excluded" else "OutOfScope",
                         status=scope_status,
@@ -722,8 +885,16 @@ def execute_scan_job(
                 evidences.append(
                     AssetEvidence(
                         input_target=asset.target,
+                        source_asset_id=asset.source_asset_id,
+                        zone_scoped_asset_id=zone_asset_id,
+                        organization_id=asset.organization_id,
+                        network_zone=net_zone,
+                        deployment_model=dep_model,
+                        cloud_provider=cloud_prov,
                         port=asset.port,
                         live=False,
+                        host_reachability=HostReachabilityState.NOT_ASSESSED,
+                        service_availability="not_assessed",
                         resolved_name=asset.target,
                         asset_type=asset.asset_type_hint,
                         checks=planned,
@@ -735,22 +906,66 @@ def execute_scan_job(
             target_t0 = time.monotonic()
             limiter.acquire(cancel_ev)
             prefix = f"asset-{idx:03d}"
+            try:
+                ipaddress.ip_address(asset.target)
+                is_ip_lit = True
+            except ValueError:
+                is_ip_lit = False
+
             open_ports, liveness_probes = discover_live_ports_detailed(asset.target, asset.port, timeout=min(check_timeout, 2.0))
+            open_ports = open_ports[: cfg.limits.max_services_per_asset]
+            host_reach, svc_avail, host_is_live = classify_host_and_service_reachability(
+                liveness_probes,
+                resolved_ips,
+                explicit_port=asset.port,
+                is_ip_literal=is_ip_lit,
+            )
+
             if not open_ports:
-                coverage.not_live += 1
-                _log_json("target_not_live", target_id=asset.source_asset_id or asset.target, status="not_live")
+                if host_reach == HostReachabilityState.DNS_FAILED:
+                    coverage.dns_failed += 1
+                    coverage.not_live += 1
+                    ev_status = "dns_failed"
+                elif host_reach == HostReachabilityState.FILTERED:
+                    coverage.filtered += 1
+                    coverage.not_live += 1
+                    ev_status = "filtered"
+                elif host_reach == HostReachabilityState.UNREACHABLE:
+                    coverage.unreachable += 1
+                    coverage.not_live += 1
+                    ev_status = "unreachable"
+                elif host_reach == HostReachabilityState.LIVE:
+                    # Host responded (e.g., TCP RST on requested port) — retain discovered asset without marking host offline!
+                    coverage.live_assets += 1
+                    coverage.assets_without_crypto_services += 1
+                    ev_status = "live_no_crypto_service"
+                else:
+                    coverage.not_responding += 1
+                    coverage.not_live += 1
+                    ev_status = "not_responding"
+
+                _log_json("target_reachability", target_id=zone_asset_id, host_reachability=host_reach.value, service_availability=svc_avail)
                 evidences.append(
                     AssetEvidence(
                         input_target=asset.target,
                         source_asset_id=asset.source_asset_id,
+                        zone_scoped_asset_id=zone_asset_id,
+                        organization_id=asset.organization_id,
+                        network_zone=net_zone,
+                        deployment_model=dep_model,
+                        cloud_provider=cloud_prov,
                         sni=asset.sni,
                         port=asset.port,
-                        live=False,
+                        live=host_is_live,
+                        host_reachability=host_reach,
+                        service_availability=svc_avail,
+                        has_crypto_services=False,
+                        resolved_ips=resolved_ips,
                         liveness=liveness_probes,
-                        resolved_name=asset.target,
-                        asset_type="unknown_service",
+                        resolved_name=resolve_hostname(asset.target) if host_is_live else asset.target,
+                        asset_type="Network Host" if host_is_live else "unknown_service",
                         open_ports=[],
-                        status="not_live",
+                        status=ev_status,
                     )
                 )
                 continue
@@ -859,13 +1074,29 @@ def execute_scan_job(
                 coverage.failed_assets += 1
             _log_json("target_completed", target_id=asset.source_asset_id or f"{asset.target}:{target_port}", asset_type=asset_type, checks=len(checks), ok=any_ok)
 
+            has_crypto = any(
+                c.status == CheckStatus.OK and c.tool in ("sslscan", "openssl", "testssl.sh", "ssh-audit", "pqcscan", "cbomkit-theia")
+                for c in checks
+            )
+            if not has_crypto:
+                coverage.assets_without_crypto_services += 1
+
             evidences.append(
                 AssetEvidence(
                     input_target=asset.target,
                     source_asset_id=asset.source_asset_id,
+                    zone_scoped_asset_id=zone_asset_id,
+                    organization_id=asset.organization_id,
+                    network_zone=net_zone,
+                    deployment_model=dep_model,
+                    cloud_provider=cloud_prov,
                     sni=asset.sni,
                     port=target_port,
                     live=True,
+                    host_reachability=HostReachabilityState.LIVE,
+                    service_availability="available" if has_crypto else "no_crypto_service",
+                    has_crypto_services=has_crypto,
+                    resolved_ips=resolved_ips,
                     liveness=liveness_probes,
                     resolved_name=resolved,
                     asset_type=asset_type,

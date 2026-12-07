@@ -102,27 +102,30 @@ function evaluateRequirements(assets) {
     .filter((h) => (h.hybridGroups || []).length === 0)
     .map((h) => h.ip);
 
+  const hasHosts = hosts.length > 0;
+  const hasTlsHosts = tlsHosts.length > 0;
+
   const requirements = [
     {
       id: 'REQ-TLS-01',
       domain: 'Transport',
-      standard: 'NIST SP 800-52r2 / NCA NCS',
+      standard: 'NIST SP 800-52r2',
       title: 'Eliminate Deprecated SSL/TLS Protocols',
       target: 'TLS 1.2 minimum; TLS 1.3 preferred (zero SSLv3, TLS 1.0, TLS 1.1)',
       priority: 'Critical',
       impacted: deprecatedProtoHosts,
-      status: deprecatedProtoHosts.length === 0 ? 'Compliant' : 'Gap Detected',
+      status: !hasTlsHosts ? 'Not Assessed' : deprecatedProtoHosts.length === 0 ? 'Compliant' : 'Gap Detected',
       action: 'Disable SSL 3.0, TLS 1.0, and TLS 1.1 on all routers, embedded appliances, and web gateways.',
     },
     {
       id: 'REQ-TLS-02',
       domain: 'Transport',
-      standard: 'NCA NCS / Zero Trust',
+      standard: 'NIST SP 800-52r2',
       title: 'Enforce Encryption in Transit on Web Services',
       target: 'HTTPS / TLS enabled on all HTTP endpoints (redirect port 80 -> 443)',
       priority: 'High',
       impacted: plaintextHosts,
-      status: plaintextHosts.length === 0 ? 'Compliant' : 'Gap Detected',
+      status: !hasHosts ? 'Not Assessed' : plaintextHosts.length === 0 ? 'Compliant' : 'Gap Detected',
       action: 'Provision TLS certificates on plaintext HTTP hosts or decommission unused port 80 listeners.',
     },
     {
@@ -133,7 +136,7 @@ function evaluateRequirements(assets) {
       target: 'AES-256-GCM / AES-128-GCM / ChaCha20-Poly1305 (zero RC4, DES, 3DES, NULL)',
       priority: 'Critical',
       impacted: weakCipherHosts,
-      status: weakCipherHosts.length === 0 ? 'Compliant' : 'Gap Detected',
+      status: !hasTlsHosts ? 'Not Assessed' : weakCipherHosts.length === 0 ? 'Compliant' : 'Gap Detected',
       action: 'Remove RC4, DES, 3DES (Sweet32), and MD5-MAC cipher suites from server TLS configurations.',
     },
     {
@@ -144,40 +147,40 @@ function evaluateRequirements(assets) {
       target: 'RSA-2048/3072 or ECDSA P-256/P-384 (zero 1024-bit RSA keys)',
       priority: 'Critical',
       impacted: weakKeyHosts,
-      status: weakKeyHosts.length === 0 ? 'Compliant' : 'Gap Detected',
+      status: !hasTlsHosts ? 'Not Assessed' : weakKeyHosts.length === 0 ? 'Compliant' : 'Gap Detected',
       action: 'Re-key all 1024-bit RSA endpoints with >= 2048-bit RSA or ECDSA P-256+ certificates.',
     },
     {
       id: 'REQ-PKI-02',
       domain: 'Certificates',
-      standard: 'CA/B Forum / NIST',
+      standard: 'NIST SP 800-131Ar2',
       title: 'Strong Certificate Signature Hashing (SHA-256+)',
       target: 'sha256WithRSAEncryption / ecdsa-with-SHA256+ (zero MD5 / SHA-1)',
       priority: 'Critical',
       impacted: weakSigHosts,
-      status: weakSigHosts.length === 0 ? 'Compliant' : 'Gap Detected',
+      status: !hasTlsHosts ? 'Not Assessed' : weakSigHosts.length === 0 ? 'Compliant' : 'Gap Detected',
       action: 'Replace MD5/SHA-1 signed certificates and upgrade legacy root/intermediate CAs.',
     },
     {
       id: 'REQ-PKI-03',
       domain: 'Certificates',
-      standard: 'PKI Lifecycle Policy',
+      standard: 'RFC 5280',
       title: 'Valid Certificate Lifecycle & Accurate Device Clocks',
       target: 'Active certificates within valid window (zero expired or 1969–1972 epoch-default dates)',
       priority: 'High',
       impacted: invalidCertHosts,
-      status: invalidCertHosts.length === 0 ? 'Compliant' : 'Gap Detected',
+      status: !hasTlsHosts ? 'Not Assessed' : invalidCertHosts.length === 0 ? 'Compliant' : 'Gap Detected',
       action: 'Synchronize NTP clocks on embedded devices and renew expired or epoch-default certificates.',
     },
     {
       id: 'REQ-PKI-04',
       domain: 'Certificates',
-      standard: 'Zero Trust PKI',
+      standard: 'PKI Hygiene Baseline',
       title: 'Unique Per-Endpoint Certificate Identity',
       target: '1 unique keypair/certificate per endpoint (no shared device certificates)',
       priority: 'Medium',
       impacted: sharedCertHosts,
-      status: sharedCertHosts.length === 0 ? 'Compliant' : 'Gap Detected',
+      status: !hasTlsHosts ? 'Not Assessed' : sharedCertHosts.length === 0 ? 'Compliant' : 'Gap Detected',
       action: 'Issue unique device certificates per endpoint to prevent lateral compromise from shared private keys.',
     },
     {

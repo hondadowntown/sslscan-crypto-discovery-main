@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { NAVIGATION_GROUPS } from '../navigationConfig.js';
 
 function Icon({ name, className = 'nav-icon' }) {
   const props = {
@@ -60,104 +61,121 @@ function Icon({ name, className = 'nav-icon' }) {
   }
 }
 
-const SIDEBAR_GROUPS = [
-  {
-    title: '01 Define',
-    icon: 'target',
-    items: [
-      { key: 'define-scope', tab: 'new', label: 'Engagement & Scope', icon: 'layers' },
-      { key: 'define-priorities', tab: 'priorities', label: 'Business Priorities', icon: 'flag' },
-      { key: 'define-arch', tab: 'architecture', label: 'Architecture & DIWs', icon: 'network' },
-    ],
-  },
-  {
-    title: '02 Discover',
-    icon: 'search',
-    items: [
-      { key: 'disc-setup', tab: 'setup', label: 'Collection Setup', icon: 'database' },
-      { key: 'disc-run', tab: 'start', label: 'Run Scan / Import', icon: 'upload' },
-      { key: 'disc-history', tab: 'history', label: 'Scan History', icon: 'clock' },
-      { key: 'disc-cbom', tab: 'assets', label: 'CBOM Library', icon: 'layers' },
-      { key: 'disc-inv', tab: 'inventory', label: 'Cryptographic Inventory', icon: 'key' },
-      { key: 'disc-cov', tab: 'analytics', label: 'Coverage & Evidence', icon: 'shield-check' },
-    ],
-  },
-  {
-    title: '03 Diagnose',
-    icon: 'pulse',
-    items: [
-      { key: 'diag-pqc', tab: 'readiness', label: 'PQC Readiness', icon: 'shield-check' },
-      { key: 'diag-risk', tab: 'register', label: 'Quantum Risk Register', icon: 'file' },
-      { key: 'diag-gaps', tab: 'analytics', label: 'Dependencies & Gaps', icon: 'alert' },
-    ],
-  },
-  {
-    title: '04 Design',
-    icon: 'layers',
-    items: [
-      { key: 'des-req', tab: 'requirements', label: 'Target Requirements', icon: 'target' },
-      { key: 'des-road', tab: 'roadmap', label: 'Migration Roadmap', icon: 'map' },
-      { key: 'des-val', tab: 'validation', label: 'Validation Plan', icon: 'flask' },
-    ],
-  },
-  {
-    title: '05 Drive',
-    icon: 'bars',
-    items: [
-      { key: 'drv-act', tab: 'treatment', label: 'Actions & Milestones', icon: 'check-circle' },
-      { key: 'drv-ref', tab: 'refresh', label: 'Inventory Refresh', icon: 'refresh' },
-      { key: 'drv-prog', tab: 'reporting', label: 'Progress & Reporting', icon: 'bars' },
-    ],
-  },
-];
+export default function Sidebar({ activeView, userRole = 'admin', onSelect, mobileOpen = false, onCloseMobile }) {
+  const [navFilter, setNavFilter] = useState('');
+  const [openGroups, setOpenGroups] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('zeno_nav_groups') || 'null');
+      if (saved && typeof saved === 'object') return saved;
+    } catch {
+      // ignore
+    }
+    return {
+      grp_overview: true,
+      grp_assets: true,
+      grp_discovery: true,
+      grp_crypto: true,
+      grp_quantum: true,
+      grp_governance: false,
+      grp_admin: false,
+    };
+  });
 
-export default function Sidebar({ tab, activeKey, onSelect, onOpenAdmin }) {
+  // Ensure the group containing activeView is expanded
+  useEffect(() => {
+    const grp = NAVIGATION_GROUPS.find((g) => g.items.some((i) => i.id === activeView));
+    if (grp && !openGroups[grp.id]) {
+      setOpenGroups((prev) => ({ ...prev, [grp.id]: true }));
+    }
+  }, [activeView]);
+
+  const toggleGroup = (grpId) => {
+    setOpenGroups((prev) => {
+      const next = { ...prev, [grpId]: !prev[grpId] };
+      try {
+        localStorage.setItem('zeno_nav_groups', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const visibleGroups = useMemo(() => {
+    const roleNorm = String(userRole || 'admin').toLowerCase();
+    const q = navFilter.trim().toLowerCase();
+    return NAVIGATION_GROUPS.filter((g) => g.roles.includes(roleNorm) || roleNorm === 'admin')
+      .map((g) => ({
+        ...g,
+        items: q ? g.items.filter((i) => i.label.toLowerCase().includes(q) || g.title.toLowerCase().includes(q)) : g.items,
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [userRole, navFilter]);
+
   return (
-    <aside className="sidebar">
-      <div className="brand" onClick={() => onSelect('overview', 'overview')}>
+    <aside className={`sidebar ${mobileOpen ? 'sidebar-mobile-open' : ''}`} aria-label="Primary Enterprise Navigation">
+      <div className="brand" onClick={() => onSelect('executive_dashboard')} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onSelect('executive_dashboard')}>
         <img src="/zeno-logo.png" alt="ZENO Quantum Clarity" className="brand-logo" />
       </div>
 
-      <hr className="sidebar-divider" style={{ marginTop: 0 }} />
+      <div className="sidebar-search-wrap">
+        <input
+          type="search"
+          className="sidebar-search-input"
+          placeholder="Filter navigation..."
+          aria-label="Filter navigation menu"
+          value={navFilter}
+          onChange={(e) => setNavFilter(e.target.value)}
+        />
+      </div>
 
-      <nav className="sidebar-top-nav" aria-label="Overview">
-        <button
-          type="button"
-          className="nav-root-btn"
-          aria-current={activeKey === 'overview' ? 'page' : undefined}
-          onClick={() => onSelect('overview', 'overview')}
-        >
-          <Icon name="home" />
-          <span>Overview</span>
-        </button>
-      </nav>
+      <div className="sidebar-scroll-area">
+        {visibleGroups.map((group) => {
+          const isExpanded = navFilter.trim() ? true : Boolean(openGroups[group.id]);
+          const hasActive = group.items.some((i) => i.id === activeView);
+          return (
+            <div key={group.id} className="sidebar-group">
+              <button
+                type="button"
+                className={`nav-group-toggle ${hasActive ? 'nav-group-active' : ''}`}
+                aria-expanded={isExpanded}
+                onClick={() => toggleGroup(group.id)}
+              >
+                <span className="nav-group-title-wrap">
+                  <Icon name={group.icon} className="nav-stage-icon" />
+                  <span>{group.title}</span>
+                </span>
+                <span className="nav-group-chevron" aria-hidden="true">
+                  {isExpanded ? '▾' : '▸'}
+                </span>
+              </button>
 
-      {SIDEBAR_GROUPS.map((group) => (
-        <div key={group.title} className="sidebar-group">
-          <hr className="sidebar-divider" />
-          <div className="nav-stage-head">
-            <Icon name={group.icon} className="nav-stage-icon" />
-            <span>{group.title}</span>
-          </div>
-          <nav className="nav-sublist" aria-label={group.title}>
-            {group.items.map((item) => {
-              const isCurrent = activeKey ? activeKey === item.key : tab === item.tab;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  className="nav-sub-btn"
-                  aria-current={isCurrent ? 'page' : undefined}
-                  onClick={() => onSelect(item.tab, item.key)}
-                >
-                  <Icon name={item.icon} className="nav-sub-icon" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-      ))}
+              {isExpanded && (
+                <nav className="nav-sublist" aria-label={group.title}>
+                  {group.items.map((item) => {
+                    const isCurrent = activeView === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`nav-sub-btn ${isCurrent ? 'nav-sub-active' : ''}`}
+                        aria-current={isCurrent ? 'page' : undefined}
+                        onClick={() => {
+                          onSelect(item.id);
+                          if (onCloseMobile) onCloseMobile();
+                        }}
+                      >
+                        <Icon name={item.icon} className="nav-sub-icon" />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </aside>
   );
 }

@@ -1,164 +1,77 @@
 import React, { useEffect, useState } from 'react';
-import { apiDownload, apiFetch, getAdminToken, setAdminToken } from './api.js';
-import QuantumReadinessView from './QuantumReadinessView.jsx';
-import {
-  defaultScopesForModel,
-  INITIAL_SCOPE_FORM,
-  sevBadge,
-} from './utils/uiHelpers.js';
-import OverviewPage from './pages/OverviewPage.jsx';
-import NewScanPage from './pages/NewScanPage.jsx';
-import BusinessPrioritiesPage from './pages/BusinessPrioritiesPage.jsx';
-import ArchitectureDiwsPage from './pages/ArchitectureDiwsPage.jsx';
-import StartScansPage from './pages/StartScansPage.jsx';
-import ScanHistoryPage from './pages/ScanHistoryPage.jsx';
-import AssetsPage from './pages/AssetsPage.jsx';
-import CryptoInventoryPage from './pages/CryptoInventoryPage.jsx';
-import AnalyticsPage from './pages/AnalyticsPage.jsx';
-import ScannerSetupPage from './pages/ScannerSetupPage.jsx';
-import RiskRegisterPage from './pages/RiskRegisterPage.jsx';
-import QuantumReadinessPage from './pages/QuantumReadinessPage.jsx';
-import TargetRequirementsPage from './pages/TargetRequirementsPage.jsx';
-import MigrationRoadmapPage from './pages/MigrationRoadmapPage.jsx';
-import ValidationPlanPage from './pages/ValidationPlanPage.jsx';
-import ActionsMilestonesPage from './pages/ActionsMilestonesPage.jsx';
-import InventoryRefreshPage from './pages/InventoryRefreshPage.jsx';
-import ProgressReportingPage from './pages/ProgressReportingPage.jsx';
+import { apiDownload, apiFetch, ensureAutoSession, getAdminToken, setAdminToken } from './api.js';
+import { defaultScopesForModel, INITIAL_SCOPE_FORM } from './utils/uiHelpers.js';
+import { findNavItem, resolveViewId } from './navigationConfig.js';
+
 import Sidebar from './components/Sidebar.jsx';
 import ScanInspectDrawer from './components/ScanInspectDrawer.jsx';
 
-const NAV_DEFINE = [
-  { id: 'new', label: 'Engagement & Scope' },
-  { id: 'priorities', label: 'Business Priorities' },
-  { id: 'architecture', label: 'Architecture & DIWs' },
-];
+// Preserved Working Discovery & Governance Pages
+import StartScansPage from './pages/StartScansPage.jsx';
+import ScanHistoryPage from './pages/ScanHistoryPage.jsx';
+import ScannerSetupPage from './pages/ScannerSetupPage.jsx';
+import RiskRegisterPage from './pages/RiskRegisterPage.jsx';
+import MigrationRoadmapPage from './pages/MigrationRoadmapPage.jsx';
+import ActionsMilestonesPage from './pages/ActionsMilestonesPage.jsx';
+import ProgressReportingPage from './pages/ProgressReportingPage.jsx';
 
-const NAV_DISCOVER = [
-  { id: 'setup', label: 'Collection Setup' },
-  { id: 'start', label: 'Run Scan / Start' },
-  { id: 'history', label: 'Scan History' },
-  { id: 'assets', label: 'CBOM Library' },
-  { id: 'inventory', label: 'Cryptographic Inventory' },
-  { id: 'analytics', label: 'Coverage & Evidence' },
-];
-
-const NAV_DIAGNOSE = [
-  { id: 'readiness', label: 'PQC Readiness' },
-  { id: 'register', label: 'Quantum Risk Register' },
-];
-
-const NAV_DESIGN = [
-  { id: 'requirements', label: 'Target Requirements' },
-  { id: 'roadmap', label: 'Migration Roadmap' },
-  { id: 'validation', label: 'Validation Plan' },
-];
-
-const NAV_DRIVE = [
-  { id: 'treatment', label: 'Actions & Milestones' },
-  { id: 'refresh', label: 'Inventory Refresh' },
-  { id: 'reporting', label: 'Progress & Reporting' },
-];
-
-const STAGES = [
-  { id: 'define', label: 'Define', defaultTab: 'new' },
-  { id: 'discover', label: 'Discover', defaultTab: 'assets' },
-  { id: 'diagnose', label: 'Diagnose', defaultTab: 'readiness' },
-  { id: 'design', label: 'Design', defaultTab: 'requirements' },
-  { id: 'drive', label: 'Drive', defaultTab: 'treatment' },
-];
-
-const ALL_TABS = [
-  { id: 'overview', label: 'Overview', group: 'Overview', stage: 'discover' },
-  ...NAV_DEFINE.map((t) => ({ ...t, group: '01 Define', stage: 'define' })),
-  ...NAV_DISCOVER.map((t) => ({ ...t, group: '02 Discover', stage: 'discover' })),
-  ...NAV_DIAGNOSE.map((t) => ({ ...t, group: '03 Diagnose', stage: 'diagnose' })),
-  ...NAV_DESIGN.map((t) => ({ ...t, group: '04 Design', stage: 'design' })),
-  ...NAV_DRIVE.map((t) => ({ ...t, group: '05 Drive', stage: 'drive' })),
-];
-
-function getTabFromHash() {
-  const hash = window.location.hash.replace(/^#\/?/, '').trim();
-  return ALL_TABS.some((t) => t.id === hash) ? hash : 'overview';
-}
-
-function buildCryptoRows(result) {
-  if (!result) return [];
-  const cs = result.crypto_summary;
-  if (cs) {
-    return [
-      ['1. Encryption Enabled', cs.encryption_enabled],
-      ['2. Encryption Type', cs.encryption_type],
-      ['3. Cryptographic Algorithm', cs.cryptographic_algorithm],
-      ['4. Key Length', cs.key_length],
-      ['5. Hashing Algorithm', cs.hashing_algorithm],
-      ['6. Encryption at Rest', cs.encryption_at_rest],
-      ['7. Encryption in Transit', cs.encryption_in_transit],
-      ['8. TLS Version', cs.tls_version],
-      ['9. SSL Version', cs.ssl_version],
-      ['10. SSH Version', cs.ssh_version],
-      ['11. Cipher Suites', cs.cipher_suites],
-      ['12. Key Exchange Algorithm', cs.key_exchange_algorithm],
-      ['13. Digital Signature Algorithm', cs.digital_signature_algorithm],
-      ['14. Certificate Installed', cs.certificate_installed],
-      ['15. Certificate Issuer', cs.certificate_issuer],
-      ['16. Certificate Expiry Date', cs.certificate_expiry_date],
-      ['17. Certificate Signature Algorithm', cs.certificate_signature_algorithm],
-      ['18. Certificate Key Length', cs.certificate_key_length],
-      ['19. Weak Algorithms Detected', cs.weak_algorithms_detected],
-      ['20. Self-Signed Certificate', cs.self_signed_certificate],
-    ];
-  }
-  const protos = result.protocols || [];
-  const tls = protos.filter((p) => p.enabled && p.type === 'tls').map((p) => `TLS ${p.version}`);
-  const ssl = protos.filter((p) => p.enabled && p.type === 'ssl').map((p) => `SSL ${p.version}`);
-  const ciphers = (result.ciphers || []).filter((c) => c.status === 'accepted' || c.status === 'preferred');
-  const cert = (result.certificates || [])[0] || {};
-  const enc = tls.length > 0 || ssl.length > 0 || ciphers.length > 0;
-  return [
-    ['1. Encryption Enabled', enc ? 'Yes' : 'No'],
-    ['2. Encryption Type', enc ? 'Symmetric / Asymmetric / Hashing' : 'None'],
-    ['3. Cryptographic Algorithm', cert.public_key_algorithm || 'AES / RSA'],
-    ['4. Key Length', cert.public_key_bits ? String(cert.public_key_bits) : 'N/A'],
-    ['5. Hashing Algorithm', 'SHA-256 / SHA-384'],
-    ['6. Encryption at Rest', 'N/A (Network TLS Scan)'],
-    ['7. Encryption in Transit', enc ? 'Enabled' : 'Disabled'],
-    ['8. TLS Version', tls.join(', ') || 'Disabled'],
-    ['9. SSL Version', ssl.join(', ') || 'Disabled'],
-    ['10. SSH Version', 'N/A (TLS/SSL Port)'],
-    ['11. Cipher Suites', ciphers.map((c) => c.cipher).slice(0, 10).join(', ') || 'None'],
-    ['12. Key Exchange Algorithm', (result.groups || []).map((g) => g.name).filter(Boolean).slice(0, 8).join(', ') || 'N/A'],
-    ['13. Digital Signature Algorithm', (result.signature_algorithms || []).map((s) => s.name).filter(Boolean).slice(0, 6).join(', ') || cert.signature_algorithm || 'N/A'],
-    ['14. Certificate Installed', (result.certificates || []).length ? 'Yes' : 'No'],
-    ['15. Certificate Issuer', cert.issuer || 'N/A'],
-    ['16. Certificate Expiry Date', cert.not_valid_after || 'N/A'],
-    ['17. Certificate Signature Algorithm', cert.signature_algorithm || 'N/A'],
-    ['18. Certificate Key Length', cert.public_key_bits ? `${cert.public_key_bits} bits` : 'N/A'],
-    ['19. Weak Algorithms Detected', (result.findings || []).map((f) => f.message).join('; ') || 'None'],
-    ['20. Self-Signed Certificate', cert.self_signed ? 'Yes' : ((result.certificates || []).length ? 'No' : 'N/A')],
-  ];
-}
+// New Enterprise SaaS Views (Sections 2–15)
+import {
+  AssessmentCoverageDashboardView,
+  ExecutiveDashboardView,
+  QuantumReadinessDashboardView,
+} from './pages/EnterpriseOverviewDashboards.jsx';
+import CreateAssessmentWizard from './pages/CreateAssessmentWizard.jsx';
+import {
+  ApplicationsCatalogView,
+  CloudResourcesView,
+  EnvironmentsCatalogView,
+  InfrastructureInventoryView,
+  ScanComparisonView,
+  ServicesProtocolsView,
+  SoftwareInventoryView,
+} from './pages/AssetManagementViews.jsx';
+import {
+  AlgorithmInventoryView,
+  CbomLifecycleView,
+  CertificateInventoryView,
+  CryptographicKeysView,
+  CryptoRegisterView,
+  DependencyGraphView,
+} from './pages/CryptographicInventoryViews.jsx';
+import {
+  AdministrationView,
+  AuthoritativeRulesView,
+  PqcDiscoveryView,
+  QuantumVulnerabilitiesView,
+} from './pages/QuantumAndAdminViews.jsx';
+import {
+  EnterpriseScanComparisonView,
+  ScanJobsEnterpriseView,
+} from './pages/ScanJobsAndComparisonViews.jsx';
+import {
+  EnterpriseAgilityAndVendorView,
+  EnterpriseComplianceAndBaselinesView,
+  EnterpriseHndlView,
+  EnterpriseMigrationAndRemediationView,
+} from './pages/GovernanceAndReadinessOperationsViews.jsx';
+import EnterpriseScannerFleetView from './pages/EnterpriseScannerFleetView.jsx';
+import EnterpriseReportsAndExportsView from './pages/EnterpriseReportsAndExportsView.jsx';
 
 export default function App() {
-  const [tab, setTab] = useState(getTabFromHash);
-  const [activeMenuKey, setActiveMenuKey] = useState('');
-  const navigate = (nextTab, menuKey = '') => {
-    setTab(nextTab);
-    setActiveMenuKey(menuKey);
-    window.location.hash = `#/${nextTab}`;
-  };
-  const [assetFilter, setAssetFilter] = useState('');
-  const [sevMode, setSevMode] = useState('effective');
+  const [viewId, setViewId] = useState(() => resolveViewId(window.location.hash));
+  const [theme, setTheme] = useState(() => localStorage.getItem('zeno_theme') || 'light');
+  const [userRole, setUserRole] = useState(() => localStorage.getItem('zeno_role') || 'admin');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
   const [message, setMessage] = useState(null);
   const [showAccountDrawer, setShowAccountDrawer] = useState(false);
-  const [adminTokenInput, setAdminTokenInput] = useState(getAdminToken());
-  const [isAuthenticated, setIsAuthenticated] = useState(Boolean(getAdminToken()));
-  const [loginForm, setLoginForm] = useState({ username: 'admin', password: '' });
-  const [loginError, setLoginError] = useState('');
+  const [adminTokenInput, setAdminTokenInput] = useState(() => getAdminToken());
 
-  const [overview, setOverview] = useState(null);
+  const [enterpriseData, setEnterpriseData] = useState(null);
+  const [loadingEnterprise, setLoadingEnterprise] = useState(true);
   const [scans, setScans] = useState([]);
   const [selectedScan, setSelectedScan] = useState(null);
-  const [drawerTab, setDrawerTab] = useState('crypto');
   const [historySearch, setHistorySearch] = useState('');
   const [historyStatusFilter, setHistoryStatusFilter] = useState('ALL');
   const [historyPage, setHistoryPage] = useState(1);
@@ -168,244 +81,67 @@ export default function App() {
   const [assets, setAssets] = useState([]);
   const [risks, setRisks] = useState([]);
   const [workers, setWorkers] = useState([]);
-  const [analytics, setAnalytics] = useState(null);
   const [audit, setAudit] = useState([]);
 
   const [scopeForm, setScopeForm] = useState(INITIAL_SCOPE_FORM);
   const [scopes, setScopes] = useState(() => defaultScopesForModel(INITIAL_SCOPE_FORM.deployment_model));
   const [savedScopes, setSavedScopes] = useState([]);
-  const [activeScopeId, setActiveScopeId] = useState('');
   const [startingScopes, setStartingScopes] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('zeno_theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    localStorage.setItem('zeno_role', userRole);
+  }, [userRole]);
+
+  const navigate = (nextView) => {
+    const resolved = resolveViewId(nextView);
+    setViewId(resolved);
+    if (window.location.hash !== `#${resolved}`) {
+      window.history.replaceState(null, '', `#${resolved}`);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   async function loadAll() {
     try {
-      const qAsset = assetFilter ? `asset_id=${encodeURIComponent(assetFilter)}` : '';
-      const ovQuery = [qAsset, `mode=${sevMode}`].filter(Boolean).join('&');
-      const [ov, sc, as, rk, wk, an, au, sp] = await Promise.all([
-        apiFetch(`/api/risk/overview?${ovQuery}`).catch(() => null),
+      await ensureAutoSession();
+      const [ent, sc, as, rk, wk, au, sp] = await Promise.all([
+        apiFetch('/api/enterprise/dashboard').catch(() => null),
         apiFetch('/api/scans').catch(() => []),
         apiFetch('/api/assets').catch(() => []),
-        apiFetch(`/api/risk/register${qAsset ? `?${qAsset}` : ''}`).catch(() => []),
+        apiFetch('/api/risk/register').catch(() => []),
         apiFetch('/api/workers').catch(() => []),
-        apiFetch('/api/analytics/overview').catch(() => null),
         apiFetch('/api/audit').catch(() => []),
         apiFetch('/api/scopes').catch(() => []),
       ]);
-      setOverview(ov);
+      if (ent) setEnterpriseData(ent);
       setScans(sc);
       setAssets(as);
       setRisks(rk);
       setWorkers(wk);
-      setAnalytics(an);
       setAudit(au);
       setSavedScopes(sp);
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
+    } finally {
+      setLoadingEnterprise(false);
     }
   }
 
   useEffect(() => {
-    const onUnauth = () => {
-      setAdminToken('');
-      setAdminTokenInput('');
-      setIsAuthenticated(false);
-    };
-    const onHash = () => setTab(getTabFromHash());
-    window.addEventListener('zeno:unauthorized', onUnauth);
+    const onHash = () => setViewId(resolveViewId(window.location.hash));
     window.addEventListener('hashchange', onHash);
+    loadAll();
+    const timer = setInterval(loadAll, 6000);
     return () => {
-      window.removeEventListener('zeno:unauthorized', onUnauth);
       window.removeEventListener('hashchange', onHash);
+      clearInterval(timer);
     };
   }, []);
-
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    loadAll();
-    const timer = setInterval(loadAll, 5000);
-    return () => clearInterval(timer);
-  }, [assetFilter, sevMode, isAuthenticated]);
-
-  async function handleLogin(e) {
-    e.preventDefault();
-    setLoginError('');
-    try {
-      const res = await apiFetch('/api/auth/login', {
-        method: 'POST',
-        body: JSON.stringify(loginForm),
-      });
-      setAdminToken(res.token);
-      setAdminTokenInput(res.token);
-      setIsAuthenticated(true);
-      setLoginForm({ username: res.actor || 'admin', password: '' });
-    } catch (err) {
-      setLoginError(err.message);
-    }
-  }
-
-  async function handleLogout() {
-    try {
-      await apiFetch('/api/auth/logout', { method: 'POST' });
-    } catch {
-      // Ignore logout network errors; still clear local session
-    }
-    setAdminToken('');
-    setAdminTokenInput('');
-    setIsAuthenticated(false);
-    setShowAccountDrawer(false);
-  }
-
-  async function handleStartScan(e) {
-    e.preventDefault();
-    setMessage(null);
-    try {
-      const items = [];
-
-      for (let sIdx = 0; sIdx < scopes.length; sIdx++) {
-        const scope = scopes[sIdx];
-        const useIndividual = scope.discovery_method === 'individual' || scope.discovery_method === 'both';
-        const useSubnet = scope.discovery_method === 'subnet' || scope.discovery_method === 'both';
-        const useCbomLens = scope.discovery_method === 'cbom-lens';
-
-        if (useCbomLens) {
-          const fsPaths = String(scope.fs_paths || '').split(',').map((s) => s.trim()).filter(Boolean);
-          const images = String(scope.container_images || '').split(',').map((s) => s.trim()).filter(Boolean);
-          if (fsPaths.length === 0 && images.length === 0) {
-            throw new Error(`Scope ${sIdx + 1}: Enter at least one Filesystem Path or Container Image for CBOM-Lens scan.`);
-          }
-          const label = fsPaths[0] || images[0];
-          items.push({
-            scan_mode: 'cbom-lens',
-            cbom_version: scope.cbom_version || '1.7',
-            fs_paths: fsPaths,
-            container_images: images,
-            application_name: scopeForm.application_name,
-            environment: scopeForm.environment,
-            hosting_type: scope.hosting_platform,
-            deployment_type: scopeForm.deployment_model,
-            location: scope.location,
-            asset_name: `${scopeForm.application_name} (${label})`,
-            ip_address: label,
-            hostname: label,
-            asset_type: images.length ? 'Container' : 'Filesystem',
-            service_ports: '0',
-            port: 0,
-          });
-        }
-
-        if (useIndividual) {
-          for (const asset of scope.assets) {
-            const target = (asset.ip_address || asset.asset_name || '').trim();
-            if (!target) {
-              throw new Error(`Scope ${sIdx + 1}: Each individual asset requires an IP Address / FQDN.`);
-            }
-            const ports = String(asset.service_ports || '')
-              .split(',')
-              .map((p) => Number(p.trim()))
-              .filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535);
-            const portList = ports.length ? ports : [0];
-
-            for (const port of portList) {
-              items.push({
-                application_name: scopeForm.application_name,
-                environment: scopeForm.environment,
-                application_criticality: scopeForm.application_criticality,
-                data_classification: scopeForm.data_classification,
-                confidentiality_period: scopeForm.confidentiality_period,
-                hosting_type: scope.hosting_platform,
-                deployment_type: scopeForm.deployment_model,
-                discovery_method: scope.discovery_method,
-                location: scope.location,
-                asset_name: asset.asset_name || scopeForm.application_name,
-                ip_address: target,
-                hostname: target,
-                asset_type: asset.asset_type,
-                service_ports: port > 0 ? String(port) : 'auto',
-                port,
-                timeout: scopeForm.timeout,
-                certificate: scopeForm.certificate,
-                groups: scopeForm.groups,
-                signatures: scopeForm.signatures,
-              });
-            }
-          }
-        }
-
-        if (useSubnet) {
-          const rawTargets = String(scope.subnet_cidr || '')
-            .split(/[\n,]+/)
-            .map((t) => t.trim())
-            .filter(Boolean);
-          if (rawTargets.length === 0) {
-            throw new Error(`Scope ${sIdx + 1}: Enter at least one Subnet / IP / Host target for subnet discovery.`);
-          }
-          for (const t of rawTargets) {
-            items.push({
-              application_name: scopeForm.application_name,
-              environment: scopeForm.environment,
-              application_criticality: scopeForm.application_criticality,
-              data_classification: scopeForm.data_classification,
-              confidentiality_period: scopeForm.confidentiality_period,
-              hosting_type: scope.hosting_platform,
-              deployment_type: scopeForm.deployment_model,
-              discovery_method: scope.discovery_method,
-              location: scope.location,
-              asset_name: `${scopeForm.application_name} (${t})`,
-              ip_address: t,
-              hostname: t,
-              asset_type: 'Auto-detect',
-              service_ports: 'auto',
-              port: 0,
-              timeout: scopeForm.timeout,
-              certificate: scopeForm.certificate,
-              groups: scopeForm.groups,
-              signatures: scopeForm.signatures,
-            });
-          }
-        }
-      }
-
-      const res = await apiFetch('/api/scopes', {
-        method: 'POST',
-        body: JSON.stringify({
-          application_name: scopeForm.application_name,
-          environment: scopeForm.environment,
-          deployment_model: scopeForm.deployment_model,
-          items,
-          authorized: scopeForm.authorized,
-        }),
-      });
-      setMessage({
-        type: 'ok',
-        text: `Scope saved for "${scopeForm.application_name}" (${res.target_count} target(s)). Complete Business Priorities next.`,
-      });
-      setActiveScopeId(res.id);
-      setScopeForm({ ...INITIAL_SCOPE_FORM });
-      setScopes(defaultScopesForModel(INITIAL_SCOPE_FORM.deployment_model));
-      await loadAll();
-      navigate('priorities', 'define-priorities');
-    } catch (err) {
-      setMessage({ type: 'error', text: err.message });
-    }
-  }
-
-  async function handleSavePriorities(scopeId, data) {
-    setMessage(null);
-    try {
-      await apiFetch(`/api/scopes/${scopeId}/priorities`, {
-        method: 'PUT',
-        body: JSON.stringify(data),
-      });
-      setMessage({
-        type: 'ok',
-        text: 'Business priorities & authorization saved. Ready to run scan.',
-      });
-      await loadAll();
-      navigate('start', 'disc-run');
-    } catch (err) {
-      setMessage({ type: 'error', text: err.message });
-    }
-  }
 
   async function handleStartSavedScopes(scopeIds) {
     setMessage(null);
@@ -420,7 +156,7 @@ export default function App() {
         text: `Started ${res.queued_count} scan(s)${res.error_count ? ` (${res.error_count} skipped)` : ''}.`,
       });
       await loadAll();
-      navigate('history');
+      navigate('scan_history');
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
     } finally {
@@ -443,7 +179,6 @@ export default function App() {
   async function inspectScan(id) {
     try {
       const detail = await apiFetch(`/api/scans/${id}`);
-      setDrawerTab('quantum');
       setSelectedScan(detail);
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
@@ -460,7 +195,7 @@ export default function App() {
       });
       setMessage({
         type: 'ok',
-        text: `Request Created (${created.id}) from scan ${id} for ${created.host}:${created.port}.`,
+        text: `Queued re-scan (${created.id}) for ${created.host}:${created.port}.`,
       });
       await loadAll();
     } catch (err) {
@@ -472,37 +207,15 @@ export default function App() {
 
   function loadScanIntoForm(scan) {
     const meta = scan.asset_metadata || scan.request?.asset_metadata || {};
-    const opts = scan.request_options || scan.request || {};
-    const depModel = meta.deployment_type || 'Hybrid';
     setScopeForm({
       ...INITIAL_SCOPE_FORM,
       application_name: meta.application_name || meta.asset_name || '',
       environment: meta.environment || 'Production',
-      deployment_model: depModel,
-      timeout: Number(opts.timeout || 10),
-      certificate: opts.certificate !== undefined ? Boolean(opts.certificate) : true,
-      groups: opts.groups !== undefined ? Boolean(opts.groups) : true,
-      signatures: opts.signatures !== undefined ? Boolean(opts.signatures) : true,
+      deployment_model: meta.deployment_type || 'Hybrid',
       authorized: true,
     });
-    setScopes([{
-      hosting_platform: meta.hosting_type || 'On-premises',
-      location: meta.location || '',
-      discovery_method: 'individual',
-      subnet_cidr: '',
-      fs_paths: '',
-      container_images: '',
-      cbom_version: '1.7',
-      assets: [{
-        ip_address: meta.ip_address || meta.hostname || scan.host || '',
-        asset_name: meta.asset_name || '',
-        asset_type: meta.asset_type || 'Auto-detect',
-        service_ports: scan.port > 0 ? String(scan.port) : '',
-      }],
-    }]);
     setSelectedScan(null);
-    navigate('new');
-    setMessage({ type: 'ok', text: `Loaded fields from scan ${scan.id} into Scan Scope Configuration.` });
+    navigate('create_assessment');
   }
 
   async function handleDeleteScan(id) {
@@ -534,211 +247,139 @@ export default function App() {
     }
   }
 
-  const currentTab = ALL_TABS.find((t) => t.id === tab) || ALL_TABS[0];
-  const maxExposure = Math.max(
-    1,
-    ...Object.values(overview?.exposure || {}).flatMap((v) => [v.classical || 0, v.quantum || 0])
-  );
-
-  if (!isAuthenticated) {
-    return (
-      <div className="login-shell">
-        <div className="login-card">
-          <img src="/zeno-logo.png" alt="ZENO Quantum Clarity" className="login-logo" />
-          <h1 style={{ fontSize: 22, textAlign: 'center', marginBottom: 4 }}>Sign in</h1>
-          <p className="muted" style={{ textAlign: 'center', marginBottom: 16 }}>
-            Enter your administrator credentials to manage scans and risks.
-          </p>
-          {loginError && (
-            <div id="message" className="error">{loginError}</div>
-          )}
-          <form className="form" onSubmit={handleLogin}>
-            <label className="wide">
-              Username
-              <input
-                type="text"
-                required
-                value={loginForm.username}
-                onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })}
-              />
-            </label>
-            <label className="wide">
-              Password
-              <input
-                type="password"
-                required
-                placeholder="Enter password"
-                value={loginForm.password}
-                onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
-              />
-            </label>
-            <div className="wide" style={{ marginTop: 6 }}>
-              <button type="submit" className="primary" style={{ width: '100%' }}>Sign in</button>
-            </div>
-          </form>
-        </div>
-      </div>
-    );
-  }
+  const navItem = findNavItem(viewId);
+  const onlineWorkers = workers.filter((w) =>
+    typeof w.connected === 'boolean' ? w.connected : String(w.status || '').toLowerCase() === 'online'
+  ).length;
 
   return (
     <div className="shell">
       <Sidebar
-        tab={tab}
-        activeKey={activeMenuKey}
-        onSelect={(nextTab, menuKey) => navigate(nextTab, menuKey)}
-        onOpenAdmin={() => setShowAccountDrawer(true)}
+        activeView={viewId}
+        userRole={userRole}
+        onSelect={navigate}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
       />
 
-      <main>
-        <div className="app-topbar">
-          <div className="app-topbar-left">
-            <div className="app-breadcrumb">
-              <span className="app-crumb-group">{currentTab.group}</span>
-              <span className="app-crumb-sep" aria-hidden="true">/</span>
-              <span className="app-crumb-page">{currentTab.label}</span>
-            </div>
-            <div className="app-title-row">
-              <h1>{currentTab.label}</h1>
-              {(() => {
-                const onlineWorkers = workers.filter((w) =>
-                  typeof w.connected === 'boolean'
-                    ? w.connected
-                    : String(w.status || '').toLowerCase() === 'online'
-                ).length;
-                return (
-                  <span className={`app-worker-pill ${onlineWorkers > 0 ? 'online' : ''}`}>
-                    <span className="app-worker-dot" />
-                    {onlineWorkers > 0 ? `${onlineWorkers} Scanner Online` : 'No Scanner Online'}
-                  </span>
-                );
-              })()}
-            </div>
-
-
+      <main style={{ minWidth: 0 }}>
+        <header className="ent-topbar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <button
+              type="button"
+              className="ent-btn-secondary"
+              style={{ padding: '4px 8px' }}
+              aria-label="Toggle Navigation"
+              onClick={() => setMobileNavOpen((v) => !v)}
+            >
+              ☰
+            </button>
+            <nav className="ent-breadcrumbs" aria-label="Breadcrumb">
+              <span>Zeno Quantum Clarity</span>
+              <span aria-hidden="true">/</span>
+              <span>{navItem.groupTitle}</span>
+              <span aria-hidden="true">/</span>
+              <strong>{navItem.label}</strong>
+            </nav>
           </div>
 
-          <div className="app-topbar-right">
-            <div className="app-org-chip">
-              <span className="app-org-mark" aria-hidden="true">ZQ</span>
-              <div>
-                <strong>Zeno Quantum Clarity</strong>
-                <small>Post-Quantum Discovery</small>
-              </div>
-            </div>
+          <div className="ent-topbar-controls">
+            <span
+              className={`sem-badge ${onlineWorkers > 0 ? 'sem-green' : 'sem-gray'}`}
+              style={{ cursor: 'pointer' }}
+              onClick={() => navigate('scanner_fleet')}
+              title="Independent Outbound Scanner Fleet Status"
+            >
+              ● {onlineWorkers > 0 ? `${onlineWorkers} Independent Scanner Online` : 'No Scanner Online'}
+            </span>
 
-            {tab === 'overview' && (
-              <button type="button" className="app-hdr-primary" onClick={() => navigate('new', 'define-scope')}>
-                + New Scan
-              </button>
-            )}
+            <select
+              className="ent-filter-select"
+              aria-label="Active Role View"
+              value={userRole}
+              onChange={(e) => setUserRole(e.target.value)}
+              title="Role-Aware Navigation Filter"
+            >
+              <option value="admin">Role: Admin</option>
+              <option value="architect">Role: Architect</option>
+              <option value="analyst">Role: Analyst</option>
+              <option value="auditor">Role: Auditor</option>
+              <option value="executive">Role: Executive</option>
+            </select>
 
             <button
               type="button"
-              className="app-hdr-btn"
-              onClick={() => apiDownload('/api/reports/export', 'sslscan-risk-report.json').catch((err) => setMessage({ type: 'error', text: err.message }))}
+              className="ent-btn-secondary"
+              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              title="Toggle Light / Dark Theme"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
-              Export Report
+              {theme === 'dark' ? '☀ Light' : '☾ Dark'}
             </button>
 
             <button
               type="button"
-              className="app-avatar-btn"
-              onClick={() => setShowAccountDrawer(true)}
-              title="Account & Settings"
+              className="ent-btn-secondary"
+              onClick={() =>
+                apiDownload('/api/reports/export', 'zeno-quantum-posture-report.json').catch((err) =>
+                  setMessage({ type: 'error', text: err.message })
+                )
+              }
             >
-              {(loginForm.username || 'AD').slice(0, 2).toUpperCase()}
+              ↓ Export Report
             </button>
 
-            <button type="button" className="app-signout-btn" onClick={handleLogout} title="Sign out">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                <polyline points="16 17 21 12 16 7" />
-                <line x1="21" y1="12" x2="9" y2="12" />
-              </svg>
-              Sign out
+            <button type="button" className="ent-btn-primary" onClick={() => navigate('create_assessment')}>
+              + Create Assessment
             </button>
           </div>
-        </div>
-
-        <div className="app-stage-bar" role="navigation" aria-label="Zeno lifecycle stages">
-          {STAGES.map((st, idx) => (
-            <button
-              key={st.id}
-              type="button"
-              className={`app-stage-btn ${currentTab.stage === st.id ? 'active' : ''}`}
-              onClick={() => navigate(st.defaultTab)}
-            >
-              <span className="app-stage-num">0{idx + 1}</span>
-              <span>{st.label}</span>
-            </button>
-          ))}
-        </div>
+        </header>
 
         {message && (
-          <div id="message" className={message.type === 'error' ? 'error' : ''}>
+          <div id="message" className={message.type === 'error' ? 'error' : ''} style={{ margin: '12px 24px 0' }}>
             {message.text}
           </div>
         )}
 
-        {tab === 'overview' && (
-          <OverviewPage
-            overview={overview}
-            sevMode={sevMode}
-            setSevMode={setSevMode}
-            maxExposure={maxExposure}
-            navigate={navigate}
-          />
+        {/* 1. OVERVIEW GROUP (3 Views) */}
+        {viewId === 'executive_dashboard' && (
+          <ExecutiveDashboardView enterpriseData={enterpriseData} loading={loadingEnterprise} onNavigate={navigate} />
+        )}
+        {viewId === 'quantum_readiness' && (
+          <QuantumReadinessDashboardView enterpriseData={enterpriseData} loading={loadingEnterprise} onNavigate={navigate} mode="dashboard" />
+        )}
+        {viewId === 'assessment_coverage' && (
+          <AssessmentCoverageDashboardView enterpriseData={enterpriseData} loading={loadingEnterprise} onNavigate={navigate} />
         )}
 
-        {tab === 'new' && (
-          <NewScanPage
-            scopeForm={scopeForm}
-            setScopeForm={setScopeForm}
-            scopes={scopes}
-            setScopes={setScopes}
-            handleStartScan={handleStartScan}
-          />
+        {/* 2. ASSET MANAGEMENT GROUP (6 Views) */}
+        {viewId === 'applications' && <ApplicationsCatalogView enterpriseData={enterpriseData} onNavigate={navigate} />}
+        {viewId === 'environments' && <EnvironmentsCatalogView enterpriseData={enterpriseData} />}
+        {viewId === 'infrastructure_inventory' && (
+          <InfrastructureInventoryView enterpriseData={enterpriseData} loading={loadingEnterprise} onRefresh={loadAll} onNavigate={navigate} />
         )}
+        {viewId === 'services_protocols' && <ServicesProtocolsView enterpriseData={enterpriseData} loading={loadingEnterprise} />}
+        {viewId === 'cloud_resources' && <CloudResourcesView enterpriseData={enterpriseData} />}
+        {viewId === 'software_inventory' && <SoftwareInventoryView enterpriseData={enterpriseData} />}
 
-        {tab === 'priorities' && (
-          <BusinessPrioritiesPage
-            savedScopes={savedScopes}
-            activeScopeId={activeScopeId}
-            setActiveScopeId={setActiveScopeId}
-            onSavePriorities={handleSavePriorities}
-            navigate={navigate}
-          />
+        {/* 3. DISCOVERY MANAGEMENT GROUP (5 Views) */}
+        {viewId === 'create_assessment' && (
+          <CreateAssessmentWizard workers={workers} savedScopes={savedScopes} onCompleted={loadAll} onNavigate={navigate} />
         )}
-
-        {tab === 'architecture' && (
-          <ArchitectureDiwsPage
-            savedScopes={savedScopes}
-            assets={assets}
-            workers={workers}
-            activeScopeId={activeScopeId}
-            setActiveScopeId={setActiveScopeId}
-            inspectScan={inspectScan}
-            navigate={navigate}
-          />
-        )}
-
-        {tab === 'start' && (
-          <StartScansPage
+        {viewId === 'scan_jobs' && (
+          <ScanJobsEnterpriseView
             savedScopes={savedScopes}
             startingScopes={startingScopes}
             onStartScopes={handleStartSavedScopes}
             onDeleteScope={handleDeleteScope}
-            navigate={navigate}
+            onInspectScan={inspectScan}
+            onNavigate={navigate}
+            refreshTrigger={scans}
           />
         )}
-
-        {tab === 'history' && (
+        {viewId === 'scanner_fleet' && (
+          <EnterpriseScannerFleetView workers={workers} onRefresh={loadAll} setMessage={setMessage} />
+        )}
+        {viewId === 'scan_history' && (
           <ScanHistoryPage
             scans={scans}
             historySearch={historySearch}
@@ -757,90 +398,62 @@ export default function App() {
             handleDeleteScan={handleDeleteScan}
           />
         )}
+        {viewId === 'scan_comparison' && <EnterpriseScanComparisonView scans={scans} />}
 
-        {tab === 'assets' && <AssetsPage assets={assets} setMessage={setMessage} inspectScan={inspectScan} />}
+        {/* 4. CRYPTOGRAPHIC INVENTORY GROUP (6 Views) */}
+        {viewId === 'crypto_register' && <CryptoRegisterView enterpriseData={enterpriseData} loading={loadingEnterprise} />}
+        {viewId === 'algorithm_inventory' && <AlgorithmInventoryView enterpriseData={enterpriseData} loading={loadingEnterprise} />}
+        {viewId === 'certificate_inventory' && <CertificateInventoryView enterpriseData={enterpriseData} loading={loadingEnterprise} />}
+        {viewId === 'cryptographic_keys' && <CryptographicKeysView enterpriseData={enterpriseData} loading={loadingEnterprise} />}
+        {viewId === 'dependencies' && <DependencyGraphView enterpriseData={enterpriseData} />}
+        {viewId === 'cbom' && <CbomLifecycleView enterpriseData={enterpriseData} />}
 
-        {tab === 'inventory' && <CryptoInventoryPage assets={assets} inspectScan={inspectScan} />}
-
-        {tab === 'analytics' && (
-          <AnalyticsPage
-            analytics={analytics}
-            assets={assets}
-            scans={scans}
-            inspectScan={inspectScan}
-          />
+        {/* 5. QUANTUM READINESS GROUP (6 Views) */}
+        {viewId === 'quantum_vulnerabilities' && <QuantumVulnerabilitiesView enterpriseData={enterpriseData} loading={loadingEnterprise} />}
+        {viewId === 'pqc_discovery' && <PqcDiscoveryView enterpriseData={enterpriseData} loading={loadingEnterprise} />}
+        {viewId === 'hndl_assessment' && <EnterpriseHndlView enterpriseData={enterpriseData} onRefresh={loadAll} />}
+        {viewId === 'crypto_agility' && <EnterpriseAgilityAndVendorView mode="agility" enterpriseData={enterpriseData} />}
+        {viewId === 'vendor_pqc_readiness' && <EnterpriseAgilityAndVendorView mode="vendor" enterpriseData={enterpriseData} />}
+        {viewId === 'readiness_assessment' && (
+          <QuantumReadinessDashboardView enterpriseData={enterpriseData} loading={loadingEnterprise} onNavigate={navigate} mode="assessment" />
         )}
 
-        {tab === 'setup' && (
-          <ScannerSetupPage
+        {/* 6. GOVERNANCE AND MIGRATION GROUP (5 Views) */}
+        {viewId === 'compliance' && <EnterpriseComplianceAndBaselinesView enterpriseData={enterpriseData} viewMode="compliance" onRefresh={loadAll} />}
+        {viewId === 'risk_register' && <RiskRegisterPage risks={risks} updateTreatment={updateTreatment} />}
+        {viewId === 'migration_roadmap' && (
+          <EnterpriseMigrationAndRemediationView enterpriseData={enterpriseData} defaultDisplay="roadmap" />
+        )}
+        {viewId === 'remediation' && (
+          <EnterpriseMigrationAndRemediationView enterpriseData={enterpriseData} defaultDisplay="kanban" />
+        )}
+        {viewId === 'reports_exports' && (
+          <EnterpriseReportsAndExportsView setMessage={setMessage} />
+        )}
+
+        {/* 7. ADMINISTRATION GROUP (10 Views) */}
+        {viewId === 'rules' && <AuthoritativeRulesView />}
+        {viewId === 'baselines' && <EnterpriseComplianceAndBaselinesView enterpriseData={enterpriseData} viewMode="baselines" onRefresh={loadAll} />}
+        {[
+          'organizations',
+          'users',
+          'roles_permissions',
+          'notifications',
+          'api_integrations',
+          'subscription_usage',
+          'audit_logs',
+          'settings',
+        ].includes(viewId) && (
+          <AdministrationView
+            viewId={viewId}
+            enterpriseData={enterpriseData}
+            audit={audit}
             workers={workers}
+            theme={theme}
+            onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            userRole={userRole}
+            onChangeRole={setUserRole}
             onRefresh={loadAll}
-            setMessage={setMessage}
-          />
-        )}
-
-        {tab === 'register' && (
-          <RiskRegisterPage risks={risks} updateTreatment={updateTreatment} />
-        )}
-
-        {tab === 'treatment' && (
-          <ActionsMilestonesPage
-            assets={assets}
-            risks={risks}
-            scans={scans}
-            updateTreatment={updateTreatment}
-            navigate={navigate}
-          />
-        )}
-
-        {tab === 'refresh' && (
-          <InventoryRefreshPage
-            assets={assets}
-            savedScopes={savedScopes}
-            scans={scans}
-            workers={workers}
-            startingScopes={startingScopes}
-            handleStartSavedScopes={handleStartSavedScopes}
-            onRefresh={loadAll}
-            inspectScan={inspectScan}
-            navigate={navigate}
-          />
-        )}
-
-        {tab === 'reporting' && (
-          <ProgressReportingPage
-            assets={assets}
-            savedScopes={savedScopes}
-            scans={scans}
-            risks={risks}
-            workers={workers}
-            setMessage={setMessage}
-            inspectScan={inspectScan}
-          />
-        )}
-
-        {tab === 'readiness' && (
-          <QuantumReadinessPage assets={assets} assetFilter={assetFilter} />
-        )}
-
-        {tab === 'requirements' && (
-          <TargetRequirementsPage assets={assets} />
-        )}
-
-        {tab === 'roadmap' && (
-          <MigrationRoadmapPage
-            assets={assets}
-            risks={risks}
-            updateTreatment={updateTreatment}
-          />
-        )}
-
-        {tab === 'validation' && (
-          <ValidationPlanPage
-            assets={assets}
-            scans={scans}
-            workers={workers}
-            navigate={navigate}
           />
         )}
       </main>
@@ -860,15 +473,12 @@ export default function App() {
         <div className="drawer-backdrop" onClick={() => setShowAccountDrawer(false)}>
           <div className="drawer" onClick={(e) => e.stopPropagation()}>
             <div className="dialog-top">
-              <h2>Risk Account & Settings</h2>
+              <h2>Session Token & Settings</h2>
               <button onClick={() => setShowAccountDrawer(false)}>Close</button>
             </div>
-            <p className="muted">
-              Enter the Admin Bearer token configured in <code>backend/.env</code> (<code>ADMIN_TOKEN</code>) to authorize risk treatments and overrides.
-            </p>
             <div className="form">
               <label className="wide">
-                Admin Bearer Token
+                Bearer Token
                 <input
                   type="password"
                   value={adminTokenInput}
@@ -878,28 +488,13 @@ export default function App() {
               <div className="inline wide">
                 <button
                   className="primary"
-                  onClick={async () => {
-                    const token = adminTokenInput.trim();
-                    setAdminToken(token);
-                    try {
-                      await apiFetch('/api/auth/verify', { method: 'POST', body: '{}' });
-                      setShowAccountDrawer(false);
-                      setMessage({ type: 'ok', text: 'Signed in: Bearer token verified.' });
-                    } catch (err) {
-                      setMessage({ type: 'error', text: err.message });
-                    }
-                  }}
-                >
-                  Sign in / Save
-                </button>
-                <button
                   onClick={() => {
-                    setAdminToken('');
-                    setAdminTokenInput('');
+                    setAdminToken(adminTokenInput.trim());
                     setShowAccountDrawer(false);
+                    loadAll();
                   }}
                 >
-                  Sign out
+                  Save Token
                 </button>
               </div>
             </div>

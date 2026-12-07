@@ -1,0 +1,414 @@
+import React, { useMemo, useState } from 'react';
+import TablePagination from './TablePagination.jsx';
+
+/**
+ * Strict 5-Color Semantic Badge Helper (Section 3):
+ *   - Red (`sem-red`): Confirmed critical/high exposure or broken primitive
+ *   - Amber (`sem-amber`): Warnings, expiring, partial hybrid, review required
+ *   - Green (`sem-green`): ONLY verified positive evidence (verified PQC/hybrid, verified valid cert)
+ *   - Blue (`sem-blue`): Informational / classical baseline / observed protocol
+ *   - Gray (`sem-gray`): Unknown, unsupported, unverified, or not assessed
+ */
+export function SemanticBadge({ status, children, title }) {
+  const raw = String(status || children || '').toLowerCase();
+  let cls = 'sem-gray';
+
+  if (
+    raw.includes('broken') ||
+    raw.includes('critical') ||
+    raw.includes('shor-vulnerable') ||
+    raw.includes('expired') ||
+    raw.includes('failed_handshake') ||
+    raw.includes('non-compliant') ||
+    raw.includes('p1 immediate') ||
+    raw === 'high' ||
+    raw.includes('high (shor') ||
+    raw.includes('quantum vulnerable')
+  ) {
+    cls = 'sem-red';
+  } else if (
+    raw.includes('expiring') ||
+    raw.includes('suspicious') ||
+    raw.includes('weak') ||
+    raw.includes('grover-reduced') ||
+    raw.includes('grover-insufficient') ||
+    raw.includes('partial hybrid') ||
+    raw.includes('candidate_subnet') ||
+    raw.includes('warning') ||
+    raw.includes('p2 ') ||
+    raw.includes('self_signed') ||
+    raw.includes('not_yet_valid') ||
+    raw === 'medium'
+  ) {
+    cls = 'sem-amber';
+  } else if (
+    raw.includes('verified pqc') ||
+    raw.includes('post-quantum resistant') ||
+    raw.includes('pure pqc') ||
+    raw.includes('hybrid implemented') ||
+    raw.includes('hybrid classical+pqc') ||
+    raw.includes('verified_owner') ||
+    raw.includes('verified (manual)') ||
+    raw.includes('verified_handshake') ||
+    raw === 'valid' ||
+    raw === 'schema_valid' ||
+    raw === 'confirmed_tls' ||
+    raw === 'confirmed_ssh'
+  ) {
+    cls = 'sem-green';
+  } else if (
+    raw.includes('grover-adequate') ||
+    raw.includes('grover/bht-adequate') ||
+    raw.includes('classical baseline') ||
+    raw.includes('compliant') ||
+    raw.includes('strong') ||
+    raw.includes('shared') ||
+    raw.includes('p3 ') ||
+    raw.includes('p4 ') ||
+    raw.includes('retain') ||
+    raw.includes('identified_service') ||
+    raw.includes('info')
+  ) {
+    cls = 'sem-blue';
+  }
+
+  return (
+    <span className={`sem-badge ${cls}`} title={title || String(children || status || '')}>
+      {children ?? status ?? 'Unknown'}
+    </span>
+  );
+}
+
+function exportRowsCsv(filename, columns, rows) {
+  const header = columns.map((c) => `"${String(c.label || c.key).replace(/"/g, '""')}"`).join(',');
+  const lines = rows.map((r) =>
+    columns
+      .map((c) => {
+        const raw = c.exportValue ? c.exportValue(r) : r[c.key];
+        const str = Array.isArray(raw) ? raw.join('; ') : raw === null || raw === undefined ? '' : String(raw);
+        return `"${str.replace(/"/g, '""')}"`;
+      })
+      .join(',')
+  );
+  const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Reusable Enterprise Data Table (Section 3):
+ * Searchable, multi-filterable, sortable, column visibility selector, paginated, accessible ARIA, CSV export.
+ */
+export default function EnterpriseDataTable({
+  tableId = 'ent-table',
+  title,
+  subtitle,
+  rows = [],
+  columns = [],
+  filters = [],
+  loading = false,
+  error = '',
+  emptyTitle = 'No records match current criteria',
+  emptyDescription = 'Run an assessment or clear active search/filter criteria.',
+  defaultPageSize = 15,
+  onRowClick = null,
+  exportFilename = null,
+  headerActions = null,
+  initialSearch = '',
+}) {
+  const storageKey = `zeno_cols_${tableId}`;
+  const [search, setSearch] = useState(initialSearch);
+  const [filterValues, setFilterValues] = useState({});
+  const [sortKey, setSortKey] = useState('');
+  const [sortDir, setSortDir] = useState('asc');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(defaultPageSize);
+  const [colMenuOpen, setColMenuOpen] = useState(false);
+
+  const [hiddenCols, setHiddenCols] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
+      if (Array.isArray(saved)) return new Set(saved);
+    } catch {
+      // ignore
+    }
+    return new Set(columns.filter((c) => c.defaultHidden).map((c) => c.key));
+  });
+
+  const toggleColumn = (key) => {
+    setHiddenCols((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else if (columns.length - next.size > 2) next.add(key);
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(Array.from(next)));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const visibleColumns = useMemo(
+    () => columns.filter((c) => !hiddenCols.has(c.key)),
+    [columns, hiddenCols]
+  );
+
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows.filter((row) => {
+      for (const f of filters) {
+        const selected = filterValues[f.key];
+        if (selected && selected !== 'ALL') {
+          const val = f.accessor ? f.accessor(row) : row[f.key];
+          if (Array.isArray(val)) {
+            if (!val.map(String).includes(selected)) return false;
+          } else if (String(val ?? '') !== selected) {
+            return false;
+          }
+        }
+      }
+      if (!q) return true;
+      return columns.some((c) => {
+        const v = c.searchValue ? c.searchValue(row) : row[c.key];
+        if (v === null || v === undefined) return false;
+        return String(Array.isArray(v) ? v.join(' ') : v).toLowerCase().includes(q);
+      });
+    });
+  }, [rows, search, filterValues, filters, columns]);
+
+  const sortedRows = useMemo(() => {
+    if (!sortKey) return filteredRows;
+    const col = columns.find((c) => c.key === sortKey);
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...filteredRows].sort((a, b) => {
+      const va = col?.sortValue ? col.sortValue(a) : a[sortKey];
+      const vb = col?.sortValue ? col.sortValue(b) : b[sortKey];
+      if (va == null && vb == null) return 0;
+      if (va == null) return 1;
+      if (vb == null) return -1;
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+      return String(va).localeCompare(String(vb), undefined, { numeric: true, sensitivity: 'base' }) * dir;
+    });
+  }, [filteredRows, sortKey, sortDir, columns]);
+
+  const pagedRows = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return sortedRows.slice(start, start + pageSize);
+  }, [sortedRows, page, pageSize]);
+
+  const handleSort = (key) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir('asc');
+    }
+    setPage(1);
+  };
+
+  return (
+    <section className="ent-table-card" aria-label={title || tableId}>
+      {(title || subtitle || headerActions) && (
+        <div className="ent-table-header">
+          <div>
+            {title && <h2 className="ent-table-title">{title}</h2>}
+            {subtitle && <p className="ent-table-subtitle">{subtitle}</p>}
+          </div>
+          {headerActions && <div className="ent-table-actions">{headerActions}</div>}
+        </div>
+      )}
+
+      <div className="ent-table-toolbar">
+        <div className="ent-table-filters">
+          <input
+            type="search"
+            className="ent-search-input"
+            placeholder="Search records, endpoints, algorithms, IDs..."
+            aria-label="Search table records"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+          />
+
+          {filters.map((f) => {
+            const opts = f.options || Array.from(
+              new Set(
+                rows
+                  .flatMap((r) => {
+                    const v = f.accessor ? f.accessor(r) : r[f.key];
+                    return Array.isArray(v) ? v : [v];
+                  })
+                  .filter((v) => v !== null && v !== undefined && String(v).trim() !== '')
+                  .map(String)
+              )
+            ).sort();
+
+            return (
+              <select
+                key={f.key}
+                className="ent-filter-select"
+                aria-label={`Filter by ${f.label}`}
+                value={filterValues[f.key] || 'ALL'}
+                onChange={(e) => {
+                  setFilterValues((prev) => ({ ...prev, [f.key]: e.target.value }));
+                  setPage(1);
+                }}
+              >
+                <option value="ALL">{f.label}: All</option>
+                {opts.map((o) => (
+                  <option key={o} value={o}>
+                    {o}
+                  </option>
+                ))}
+              </select>
+            );
+          })}
+
+          {(search || Object.values(filterValues).some((v) => v && v !== 'ALL')) && (
+            <button
+              type="button"
+              className="ent-btn-ghost"
+              onClick={() => {
+                setSearch('');
+                setFilterValues({});
+                setPage(1);
+              }}
+            >
+              Reset
+            </button>
+          )}
+        </div>
+
+        <div className="ent-table-tools-right">
+          <span className="ent-count-pill" aria-live="polite">
+            {sortedRows.length} {sortedRows.length === 1 ? 'record' : 'records'}
+          </span>
+
+          <div className="ent-col-picker-wrap">
+            <button
+              type="button"
+              className="ent-btn-secondary"
+              aria-expanded={colMenuOpen}
+              onClick={() => setColMenuOpen((v) => !v)}
+            >
+              Columns ({visibleColumns.length}/{columns.length}) ▾
+            </button>
+            {colMenuOpen && (
+              <div className="ent-col-dropdown" role="menu">
+                <div className="ent-col-dropdown-head">
+                  <strong>Visible Columns</strong>
+                  <button type="button" className="ent-btn-ghost" onClick={() => setColMenuOpen(false)}>
+                    Close
+                  </button>
+                </div>
+                {columns.map((c) => (
+                  <label key={c.key} className="ent-col-option">
+                    <input
+                      type="checkbox"
+                      checked={!hiddenCols.has(c.key)}
+                      onChange={() => toggleColumn(c.key)}
+                    />
+                    <span>{c.label}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {exportFilename && sortedRows.length > 0 && (
+            <button
+              type="button"
+              className="ent-btn-secondary"
+              onClick={() => exportRowsCsv(exportFilename, visibleColumns, sortedRows)}
+            >
+              Export CSV
+            </button>
+          )}
+        </div>
+      </div>
+
+      {error ? (
+        <div className="ent-state-box ent-state-error" role="alert">
+          <strong>Error loading data:</strong> {error}
+        </div>
+      ) : loading ? (
+        <div className="ent-state-box" role="status" aria-busy="true">
+          Loading telemetry and cryptographic evidence...
+        </div>
+      ) : sortedRows.length === 0 ? (
+        <div className="ent-state-box">
+          <strong>{emptyTitle}</strong>
+          <p>{emptyDescription}</p>
+        </div>
+      ) : (
+        <>
+          <div className="ent-table-scroll">
+            <table className="ent-table">
+              <thead>
+                <tr>
+                  {visibleColumns.map((col) => {
+                    const isSorted = sortKey === col.key;
+                    return (
+                      <th
+                        key={col.key}
+                        scope="col"
+                        title={col.tooltip || col.label}
+                        aria-sort={isSorted ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                        onClick={() => col.sortable !== false && handleSort(col.key)}
+                        style={{ cursor: col.sortable === false ? 'default' : 'pointer', width: col.width || 'auto' }}
+                      >
+                        <span className="ent-th-inner">
+                          <span>{col.label}</span>
+                          {col.sortable !== false && (
+                            <span className="ent-sort-ind" aria-hidden="true">
+                              {isSorted ? (sortDir === 'asc' ? '▲' : '▼') : '⇅'}
+                            </span>
+                          )}
+                        </span>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody>
+                {pagedRows.map((row, idx) => (
+                  <tr
+                    key={row.id || row.implementation_id || row.observation_id || row.component_id || idx}
+                    className={onRowClick ? 'ent-row-clickable' : undefined}
+                    onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  >
+                    {visibleColumns.map((col) => (
+                      <td key={col.key}>
+                        {col.render ? col.render(row) : (row[col.key] ?? '—')}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <TablePagination
+            total={sortedRows.length}
+            page={page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(sz) => {
+              setPageSize(sz);
+              setPage(1);
+            }}
+          />
+        </>
+      )}
+    </section>
+  );
+}

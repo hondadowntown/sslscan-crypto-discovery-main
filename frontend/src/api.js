@@ -19,15 +19,47 @@ export function setAdminToken(token) {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
+let autoSessionPromise = null;
+export async function ensureAutoSession() {
+  const existing = getAdminToken();
+  if (existing) return existing;
+  if (autoSessionPromise) return autoSessionPromise;
+  autoSessionPromise = fetch(apiUrl('/api/auth/auto-session'), { method: 'POST' })
+    .then((r) => r.json().catch(() => ({})))
+    .then((d) => {
+      if (d?.token) {
+        setAdminToken(d.token);
+        return d.token;
+      }
+      return '';
+    })
+    .catch(() => '')
+    .finally(() => {
+      autoSessionPromise = null;
+    });
+  return autoSessionPromise;
+}
+
 export async function apiFetch(path, options = {}) {
   const headers = { ...(options.headers || {}) };
-  const token = getAdminToken();
+  let token = getAdminToken();
+  if (!token && !path.includes('/auth/')) {
+    token = await ensureAutoSession();
+  }
   if (token) headers.Authorization = `Bearer ${token}`;
   if (options.body && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
 
-  const res = await fetch(apiUrl(path), { ...options, headers });
+  let res = await fetch(apiUrl(path), { ...options, headers });
+  if (res.status === 401 && !path.includes('/auth/')) {
+    setAdminToken('');
+    const fresh = await ensureAutoSession();
+    if (fresh) {
+      headers.Authorization = `Bearer ${fresh}`;
+      res = await fetch(apiUrl(path), { ...options, headers });
+    }
+  }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && !path.includes('/auth/login')) {
     setAdminToken('');

@@ -170,10 +170,20 @@ def parse_scan_xml(xml_path: Path, scan_id: str) -> dict:
     certificates = []
     for cert in root.findall(".//certificate"):
         pk = cert.find("pk")
+        pem_blob = (cert.findtext("certificate-blob") or "").strip()
+        alt_raw = (cert.findtext("altnames") or "").strip()
+        sans_list = [
+            s.replace("DNS:", "").replace("IP Address:", "").strip()
+            for s in alt_raw.split(",")
+            if s.strip()
+        ] if alt_raw else []
         certificates.append({
             "type": cert.get("type"),
             "subject": (cert.findtext("subject") or "").strip(),
             "issuer": (cert.findtext("issuer") or "").strip(),
+            "serial": (cert.findtext("serial") or "").strip() or None,
+            "sans": sans_list,
+            "pem": pem_blob or None,
             "signature_algorithm": (cert.findtext("signature-algorithm") or "").strip(),
             "public_key_algorithm": pk.get("type") if pk is not None else None,
             "public_key_bits": int(pk.get("bits")) if pk is not None and (pk.get("bits") or "").isdigit() else None,
@@ -726,7 +736,8 @@ def run_auto_port_scan(scan_id: str, request: dict, worker_id: str = "worker") -
         log_worker(worker_id, "TLS_SCAN_START", f"Running SSLScan on {host}:{port}")
         try:
             p_parsed, p_xml, _rc, p_dur = run_docker_scan(f"{scan_id}_{port}", port_req)
-            if p_parsed.get("protocols") or p_parsed.get("ciphers") or p_parsed.get("certificates"):
+            has_enabled_proto = any(pr.get("enabled") for pr in (p_parsed.get("protocols") or []))
+            if has_enabled_proto or p_parsed.get("ciphers") or p_parsed.get("certificates"):
                 tls_ports.append(port)
                 merged_protocols.extend(p_parsed.get("protocols") or [])
                 merged_ciphers.extend(p_parsed.get("ciphers") or [])
@@ -899,7 +910,8 @@ def run_subnet_scan(scan_id: str, request: dict, worker_id: str = "worker") -> t
                     f"{scan_id}_{ip_str.replace('.', '_')}_{p}",
                     {**request, "host": ip_str, "port": p, "timeout": min(int(request.get("timeout") or 5), 5)},
                 )
-                if p_parsed.get("protocols") or p_parsed.get("ciphers") or p_parsed.get("certificates"):
+                has_enabled_proto = any(pr.get("enabled") for pr in (p_parsed.get("protocols") or []))
+                if has_enabled_proto or p_parsed.get("ciphers") or p_parsed.get("certificates"):
                     host_tls_ports.append(p)
                     host_protocols.extend(p_parsed.get("protocols") or [])
                     host_ciphers.extend(p_parsed.get("ciphers") or [])
@@ -991,6 +1003,102 @@ def replay_spool(base_url: str, token: str, worker_id: str) -> None:
             break
 
 
+class JobCancelledError(Exception):
+    """Raised when an operator cancels a scan job and the worker acknowledges cancellation."""
+
+
+def sync_job_stage_and_control(
+    base_url: str,
+    token: str,
+    worker_id: str,
+    scan_id: str,
+    current_stage: str,
+    completed_stages: list[str] | None = None,
+    counters: dict | None = None,
+    message: str | None = None,
+) -> None:
+    if not base_url or not token:
+        return
+    try:
+        resp = api_request(
+            base_url,
+            "/api/worker/progress",
+            token,
+            method="POST",
+            payload={
+                "scan_id": scan_id,
+                "worker_id": worker_id,
+                "current_stage": current_stage,
+                "completed_stages": completed_stages or [],
+                "counters": counters or {},
+                "message": message,
+            },
+            timeout=15,
+        )
+    except Exception:
+        return
+
+    ctrl = str(resp.get("control_action") or "none").lower()
+    if ctrl == "cancel_requested" or ctrl == "cancelled":
+        try:
+            api_request(
+                base_url,
+                "/api/worker/control-ack",
+                token,
+                method="POST",
+                payload={"scan_id": scan_id, "worker_id": worker_id, "ack_state": "cancelled"},
+                timeout=15,
+            )
+        except Exception:
+            pass
+        raise JobCancelledError(f"Scan {scan_id} cancelled by operator and acknowledged by worker.")
+
+    if ctrl == "pause_requested" or ctrl == "paused":
+        try:
+            api_request(
+                base_url,
+                "/api/worker/control-ack",
+                token,
+                method="POST",
+                payload={"scan_id": scan_id, "worker_id": worker_id, "ack_state": "paused"},
+                timeout=15,
+            )
+            log_worker(worker_id, "JOB_PAUSED_ACK", f"Acknowledged pause for scan {scan_id} at stage {current_stage}")
+        except Exception:
+            pass
+
+        while True:
+            time.sleep(3.0)
+            try:
+                c_state = api_request(base_url, f"/api/worker/control/{scan_id}", token, method="GET", timeout=15)
+                next_ctrl = str(c_state.get("control_action") or "none").lower()
+                if next_ctrl in ("cancel_requested", "cancelled"):
+                    api_request(
+                        base_url,
+                        "/api/worker/control-ack",
+                        token,
+                        method="POST",
+                        payload={"scan_id": scan_id, "worker_id": worker_id, "ack_state": "cancelled"},
+                        timeout=15,
+                    )
+                    raise JobCancelledError(f"Paused scan {scan_id} cancelled by operator.")
+                if next_ctrl in ("resume_requested", "none") and str(c_state.get("status") or "") != "Paused":
+                    api_request(
+                        base_url,
+                        "/api/worker/control-ack",
+                        token,
+                        method="POST",
+                        payload={"scan_id": scan_id, "worker_id": worker_id, "ack_state": "running"},
+                        timeout=15,
+                    )
+                    log_worker(worker_id, "JOB_RESUMED_ACK", f"Acknowledged resume for scan {scan_id}")
+                    break
+            except JobCancelledError:
+                raise
+            except Exception:
+                continue
+
+
 def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dict | None = None) -> None:
     scan_id = job["id"]
     request = job.get("request") or {"host": job["host"], "port": job["port"]}
@@ -1013,15 +1121,24 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
             "scan_mode": scan_mode,
             "status": "accepted",
         })
+        sync_job_stage_and_control(
+            base_url, token, worker_id, scan_id,
+            current_stage="asset_discovery_identification",
+            completed_stages=["scope_validation"],
+            counters={"scopes_done": 0, "scopes_total": 1, "subnets_total": 1 if is_subnet else 0},
+            message=f"Scope validated; discovering {target_label}",
+        )
 
         bundle.emit_event("liveness", "liveness.started", "running", {"target": req_host})
         if scan_mode == "cbom-lens":
+            sync_job_stage_and_control(base_url, token, worker_id, scan_id, "software", ["scope_validation", "asset_discovery_identification"])
             parsed, raw_xml, exit_code, duration = run_cbom_lens_scan(scan_id, request)
         elif is_subnet:
             parsed, raw_xml, exit_code, duration = run_subnet_scan(scan_id, request, worker_id=worker_id)
         elif req_port == 0:
             parsed, raw_xml, exit_code, duration = run_auto_port_scan(scan_id, request, worker_id=worker_id)
         else:
+            sync_job_stage_and_control(base_url, token, worker_id, scan_id, "network_crypto", ["scope_validation", "asset_discovery_identification", "services"])
             log_worker(worker_id, "TLS_SCAN_START", f"Running SSLScan on {req_host}:{req_port}")
             parsed, raw_xml, exit_code, duration = run_docker_scan(scan_id, request)
             log_worker(worker_id, "TLS_SCAN_DONE", f"{req_host}:{req_port} completed in {duration}s")
@@ -1062,6 +1179,20 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
 
         observations = build_observations(scan_id, parsed, tools)
         bundle.write_stage("07-observations.json", "observations", {"count": len(observations)})
+        sync_job_stage_and_control(
+            base_url, token, worker_id, scan_id,
+            current_stage="cbom_validation",
+            completed_stages=["scope_validation", "asset_discovery_identification", "services", "network_crypto", "pqc", "key_management", "evidence"],
+            counters={
+                "scopes_done": 1,
+                "scopes_total": 1,
+                "subnets_done": 1 if is_subnet else 0,
+                "subnets_total": 1 if is_subnet else 0,
+                "assets_done": len(live_assets),
+                "assets_total": len(live_assets),
+            },
+            message="Validating CycloneDX 1.7 CBOM and preparing SaaS ingestion bundle",
+        )
         cbom_doc = parsed.get("cbom_document") or build_cbom_17(scan_id, parsed)
         bundle.write_stage("08-cbom-status.json", "cbom", {
             "spec_version": cbom_doc.get("specVersion", "1.7"),
@@ -1159,8 +1290,9 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
             log_worker(worker_id, "REDACTION_ALERT", f"Private key header detected and redacted in scan {scan_id}", level="ERROR")
 
         idem = idempotency_key(scan_id, "/api/worker/results", sanitized_payload)
+        delivery_accepted = False
         try:
-            api_request(
+            receipt = api_request(
                 base_url,
                 "/api/worker/results",
                 token,
@@ -1169,9 +1301,12 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
                 timeout=60,
                 extra_headers={"Idempotency-Key": idem},
             )
-            bundle.write_stage("09-delivery.json", "delivery", {"status": "succeeded", "idempotency_key": idem})
-            bundle.emit_event("delivery", "delivery.succeeded", "succeeded", {"idempotency_key": idem})
-            log_worker(worker_id, "OUTGOING_RESULT", f"Uploaded results for scan {scan_id} ({duration}s)", {
+            delivery_accepted = bool(receipt.get("ingestion_accepted", receipt.get("ok")))
+            if not delivery_accepted:
+                raise RuntimeError(f"SaaS did not return ingestion_accepted receipt: {receipt}")
+            bundle.write_stage("09-delivery.json", "delivery", {"status": "accepted", "idempotency_key": idem, "receipt_id": receipt.get("receipt_id")})
+            bundle.emit_event("delivery", "delivery.accepted", "accepted", {"idempotency_key": idem, "receipt_id": receipt.get("receipt_id")})
+            log_worker(worker_id, "OUTGOING_RESULT", f"Accepted results for scan {scan_id} ({duration}s, receipt={receipt.get('receipt_id')})", {
                 "scan_id": scan_id,
                 "run_id": bundle.run_id,
                 "status": discovery_status,
@@ -1187,7 +1322,12 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
             bundle.emit_event("delivery", "delivery.failed", "spooled", {"error": str(upload_err)})
             log_worker(worker_id, "OUTGOING_SPOOLED", f"Spooled results for scan {scan_id} to {spool_path.name}: {upload_err}", level="ERROR")
 
-        bundle.finalize("succeeded", tools, coverage, observations, cbom_doc)
+        # Section 26: Never mark optimistic 'succeeded' unless SaaS accepted & processed the results!
+        bundle.finalize("succeeded" if delivery_accepted else "pending_delivery_retry", tools, coverage, observations, cbom_doc)
+    except JobCancelledError as cancel_exc:
+        bundle.emit_event("job", "job.cancelled", "cancelled", {"reason": str(cancel_exc)})
+        bundle.finalize("cancelled", tools, {"status": "cancelled", "reason": str(cancel_exc)}, [], None)
+        log_worker(worker_id, "SCAN_CANCELLED_ACK", str(cancel_exc), {"scan_id": scan_id})
     except Exception as exc:
         bundle.emit_event("job", "job.failed", "failed", {"error": str(exc)})
         bundle.finalize("failed", tools, {"status": "failed", "error": str(exc)}, [], None)

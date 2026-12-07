@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from enum import StrEnum
+try:
+    from enum import StrEnum
+except ImportError:  # Python 3.10 compatibility
+    from enum import Enum
+
+    class StrEnum(str, Enum):  # type: ignore[no-redef]
+        pass
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -15,30 +21,97 @@ HOSTNAME_RE = re.compile(
 )
 
 
+def parse_ip_range(value: str) -> tuple[ipaddress.IPv4Address | ipaddress.IPv6Address, ipaddress.IPv4Address | ipaddress.IPv6Address] | None:
+    """Parse an IPv4/IPv6 range like '10.0.0.1-10.0.0.50', '10.0.0.1-50', or '2001:db8::1-2001:db8::10'."""
+    v = value.strip()
+    if "-" not in v or "/" in v:
+        return None
+    left, right = v.split("-", 1)
+    left = left.strip().strip("[]")
+    right = right.strip().strip("[]")
+    try:
+        start_ip = ipaddress.ip_address(left)
+    except ValueError:
+        return None
+    try:
+        end_ip = ipaddress.ip_address(right)
+    except ValueError:
+        # Shorthand IPv4 last-octet range: 10.0.0.1-50
+        if isinstance(start_ip, ipaddress.IPv4Address) and right.isdigit():
+            octet = int(right)
+            if 0 <= octet <= 255:
+                prefix = ".".join(str(start_ip).split(".")[:3])
+                end_ip = ipaddress.IPv4Address(f"{prefix}.{octet}")
+            else:
+                return None
+        else:
+            return None
+    if type(start_ip) is not type(end_ip):
+        raise ValueError(f"Mismatched IP versions in range: {value!r}")
+    if int(end_ip) < int(start_ip):
+        raise ValueError(f"IP range end precedes start: {value!r}")
+    return start_ip, end_ip
+
+
 def validate_target(value: str) -> str:
-    """Strictly validate an IPv4/IPv6 address, IPv4/IPv6 CIDR, or RFC-1123 hostname."""
+    """Strictly validate an IPv4/IPv6 address, IP range, IPv4/IPv6 CIDR, combined targets, or RFC-1123 hostname."""
     v = value.strip()
     if not v or v.startswith("-"):
         raise ValueError(f"Invalid or unsafe target: {value!r}")
-    if any(ch in v for ch in (";", "|", "&", "$", "`", " ", "\t", "\n", "\r", "..")):
+    if any(ch in v for ch in ("|", "&", "$", "`", "\t", "\n", "\r", "..")):
         raise ValueError(f"Disallowed characters in target: {value!r}")
+    # Support combined comma/semicolon target expressions
+    if "," in v or ";" in v:
+        parts = [p.strip() for p in re.split(r"[,;]+", v) if p.strip()]
+        if not parts:
+            raise ValueError(f"Empty combined target: {value!r}")
+        for part in parts:
+            validate_target(part)
+        return v
+    if " " in v:
+        raise ValueError(f"Disallowed whitespace in target: {value!r}")
+    # Strip IPv6 brackets if present
+    bare = v[1:-1] if (v.startswith("[") and v.endswith("]")) else v
     # Try IP address
     try:
-        ipaddress.ip_address(v)
-        return v
+        ipaddress.ip_address(bare)
+        return bare
     except ValueError:
         pass
     # Try CIDR network
-    if "/" in v:
+    if "/" in bare:
         try:
-            ipaddress.ip_network(v, strict=False)
-            return v
+            ipaddress.ip_network(bare, strict=False)
+            return bare
         except ValueError as exc:
             raise ValueError(f"Invalid CIDR target: {value!r}") from exc
+    # Try IP range
+    if "-" in bare:
+        parsed_range = parse_ip_range(bare)
+        if parsed_range is not None:
+            return bare
     # Try hostname
-    if HOSTNAME_RE.match(v):
-        return v
-    raise ValueError(f"Target must be a valid hostname, IP, or CIDR: {value!r}")
+    if HOSTNAME_RE.match(bare):
+        return bare
+    raise ValueError(f"Target must be a valid hostname, IP, IP range, or CIDR: {value!r}")
+
+
+class HostReachabilityState(StrEnum):
+    LIVE = "live"
+    NOT_RESPONDING = "not_responding"
+    UNREACHABLE = "unreachable"
+    FILTERED = "filtered"
+    EXCLUDED = "excluded"
+    OUT_OF_SCOPE = "out_of_scope"
+    DNS_FAILED = "dns_failed"
+    NOT_ASSESSED = "not_assessed"
+
+
+class DeploymentModel(StrEnum):
+    ON_PREMISES = "on_premises"
+    CLOUD = "cloud"
+    MULTI_CLOUD = "multi_cloud"
+    HYBRID = "hybrid"
 
 
 class OutputSink(StrEnum):
@@ -86,13 +159,18 @@ class ToolCapability(BaseModel):
 class AssetInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    target: str = Field(..., min_length=1, max_length=253)
+    target: str = Field(..., min_length=1, max_length=2048)
     port: int = Field(default=0, ge=0, le=65535)
     asset_name: str = ""
     asset_type_hint: str = "auto-detect"
     artifact_path: str = ""
     source_asset_id: str = ""
     sni: str = ""
+    organization_id: str = "org-default"
+    network_zone: str = "default"
+    deployment_model: str = "on_premises"
+    cloud_provider: str = ""
+    environment: str = ""
 
     @field_validator("target")
     @classmethod
@@ -106,7 +184,10 @@ class LocationInfo(BaseModel):
     location_id: str = ""
     site: str = ""
     zone: str = ""
+    network_zone: str = "default"
     environment: str = ""
+    deployment_model: str = "on_premises"
+    cloud_provider: str = ""
 
 
 class ScanRequest(BaseModel):
@@ -170,9 +251,18 @@ class AssetEvidence(BaseModel):
 
     input_target: str
     source_asset_id: str = ""
+    zone_scoped_asset_id: str = ""
+    organization_id: str = "org-default"
+    network_zone: str = "default"
+    deployment_model: str = "on_premises"
+    cloud_provider: str = ""
     sni: str = ""
     port: int = 0
     live: bool = False
+    host_reachability: HostReachabilityState = HostReachabilityState.NOT_ASSESSED
+    service_availability: str = "not_assessed"
+    has_crypto_services: bool = False
+    resolved_ips: list[str] = Field(default_factory=list)
     liveness: list[LivenessProbeResult] = Field(default_factory=list)
     resolved_name: str = ""
     asset_type: str = "unknown_service"
@@ -190,8 +280,15 @@ class CoverageSummary(BaseModel):
     total_input_assets: int = 0
     live_assets: int = 0
     not_live: int = 0
+    not_responding: int = 0
+    unreachable: int = 0
+    filtered: int = 0
+    dns_failed: int = 0
+    not_assessed: int = 0
     out_of_scope: int = 0
     excluded: int = 0
+    assets_without_crypto_services: int = 0
+    limit_truncated_addresses: int = 0
     scanned_assets: int = 0
     failed_assets: int = 0
     attempted_checks: int = 0
