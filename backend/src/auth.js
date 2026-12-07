@@ -93,12 +93,12 @@ export async function requireAdminAuth(req, res, next) {
 
     const tokenHash = hashToken(token);
     const [rows] = await pool.execute(
-      `SELECT s.user_id, s.username, s.role, COALESCE(u.org_id, s.org_id, 'org-default') AS org_id
+      `SELECT s.user_id, s.username, s.role
        FROM user_sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ?
          AND s.revoked_at IS NULL
-         AND s.expires_at > NOW(3)
+         AND s.expires_at > UTC_TIMESTAMP(3)
          AND u.is_active = TRUE
        LIMIT 1`,
       [tokenHash]
@@ -106,7 +106,7 @@ export async function requireAdminAuth(req, res, next) {
 
     if (rows.length) {
       req.actor = rows[0].username;
-      req.orgId = rows[0].org_id || 'org-default';
+      req.orgId = 'org-default';
       req.user = { id: rows[0].user_id, username: rows[0].username, role: rows[0].role, org_id: req.orgId };
       req.tokenHash = tokenHash;
       return next();

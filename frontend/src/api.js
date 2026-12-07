@@ -1,5 +1,5 @@
-const TOKEN_KEY = 'sslscan_admin_token';
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'https://vestoncore.com/zeno2/api').replace(/\/+$/, '');
+const TOKEN_KEY = `sslscan_admin_token::${API_BASE}`;
 
 export function apiUrl(path) {
   const clean = path.startsWith('/api/')
