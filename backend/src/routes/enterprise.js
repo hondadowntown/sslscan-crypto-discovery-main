@@ -1711,9 +1711,9 @@ router.post('/enterprise/backups', requirePermission('admin'), async (req, res) 
 
     await pool.execute(
       `INSERT INTO tenant_backups
-       (id, org_id, created_by, snapshot_type, record_counts_json, checksum_sha256, signature_hmac, storage_region, status, created_at)
-       VALUES (?, ?, ?, 'logical_manifest', ?, ?, ?, ?, 'verified', ?)`,
-      [backupId, orgId, req.actor || 'admin', JSON.stringify(counts), checksumSha256, signatureHmac, manifest.storage_region, nowSql]
+       (id, org_id, created_by, snapshot_type, record_counts_json, manifest_sha256, checksum_sha256, signature_hmac, residency_region, storage_region, backup_json, status, created_at)
+       VALUES (?, ?, ?, 'logical_manifest', ?, ?, ?, ?, ?, ?, ?, 'verified', ?)`,
+      [backupId, orgId, req.actor || 'admin', JSON.stringify(counts), checksumSha256, checksumSha256, signatureHmac, manifest.storage_region, manifest.storage_region, manifestStr, nowSql]
     );
     await recordAudit(req.actor || 'admin', 'tenant_backup_created', backupId, `Created signed backup manifest (${manifest.storage_region})`);
     res.status(201).json({ ok: true, id: backupId, ...manifest, checksum_sha256: checksumSha256, signature_hmac: signatureHmac });
