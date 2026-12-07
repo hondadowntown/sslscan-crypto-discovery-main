@@ -310,6 +310,15 @@ function normalizeAssetMetadata(body = {}) {
   };
 }
 
+function generateAppScanId(appName, fallback = 'scan') {
+  const raw = String(appName || fallback || 'scan').trim();
+  const clean = raw
+    .replace(/[^A-Za-z0-9]+/g, '')
+    .slice(0, 24) || 'Scan';
+  const digits = crypto.randomInt(1000, 10000);
+  return `${clean}-${digits}`;
+}
+
 async function queueAssetScan(body, conn = pool) {
   const metadata = normalizeAssetMetadata(body);
   const rawHost = body.host || metadata.hostname || metadata.ip_address;
@@ -317,7 +326,7 @@ async function queueAssetScan(body, conn = pool) {
   const isSubnet = host.includes('/') && !host.includes('://');
   const scanMode = isSubnet ? 'subnet' : 'host';
 
-  const id = crypto.randomBytes(6).toString('hex');
+  const id = generateAppScanId(metadata.application_name || body.application_name || body.application, metadata.asset_name || host);
   const assetKey = port > 0 ? `${host}:${port}` : host;
   const nowSql = toMysqlDate();
 

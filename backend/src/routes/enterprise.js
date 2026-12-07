@@ -757,7 +757,8 @@ router.post('/enterprise/reassess', async (req, res) => {
     const port = Number(b.port || 0);
     if (!host) return res.status(400).json({ error: 'Target host is required for reassessment.' });
 
-    const id = crypto.randomBytes(6).toString('hex');
+    const appPrefix = String(b.application || host || 'Scan').replace(/[^A-Za-z0-9]+/g, '').slice(0, 24) || 'Scan';
+    const id = `${appPrefix}-${crypto.randomInt(1000, 10000)}`;
     const nowSql = toMysqlDate();
     const reqPayload = {
       host,
