@@ -57,6 +57,7 @@ import {
 } from './pages/GovernanceAndReadinessOperationsViews.jsx';
 import EnterpriseScannerFleetView from './pages/EnterpriseScannerFleetView.jsx';
 import EnterpriseReportsAndExportsView from './pages/EnterpriseReportsAndExportsView.jsx';
+import UserGuideView from './pages/UserGuideView.jsx';
 
 export default function App() {
   const [viewId, setViewId] = useState(() => resolveViewId(window.location.hash));
@@ -350,6 +351,7 @@ export default function App() {
         {viewId === 'assessment_coverage' && (
           <AssessmentCoverageDashboardView enterpriseData={enterpriseData} loading={loadingEnterprise} onNavigate={navigate} />
         )}
+        {viewId === 'user_guide' && <UserGuideView onNavigate={navigate} />}
 
         {/* 2. ASSET MANAGEMENT GROUP (6 Views) */}
         {viewId === 'applications' && <ApplicationsCatalogView enterpriseData={enterpriseData} onNavigate={navigate} />}

@@ -12,6 +12,7 @@ export const NAVIGATION_GROUPS = [
       { id: 'executive_dashboard', label: 'Executive Dashboard', icon: 'home' },
       { id: 'quantum_readiness', label: 'Quantum Readiness Dashboard', icon: 'shield-check' },
       { id: 'assessment_coverage', label: 'Assessment Coverage Dashboard', icon: 'bars' },
+      { id: 'user_guide', label: 'User Guide', icon: 'file' },
     ],
   },
   {
@@ -121,6 +122,8 @@ export const LEGACY_VIEW_ALIASES = {
   treatment: 'remediation',
   refresh: 'scan_comparison',
   reporting: 'reports_exports',
+  guide: 'user_guide',
+  help: 'user_guide',
 };
 
 export const ALL_NAV_ITEMS = NAVIGATION_GROUPS.flatMap((g) =>
