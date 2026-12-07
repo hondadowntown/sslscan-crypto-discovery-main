@@ -4,14 +4,12 @@ services:
     container_name: sslscan-worker
     restart: unless-stopped
     environment:
-      # SSLSCAN_API_URL: ${SSLSCAN_API_URL:-https://vestoncore.com/zeno/api}
-      # WORKER_TOKEN: ${WORKER_TOKEN:-zeno-wkr-3018f1b6b4b89c3811442f078130bd01be28436dfb51de68}
-      # POLL_INTERVAL: "${POLL_INTERVAL:-120}"
-      # WORKER_ID: ${WORKER_ID:-docker-sslscan-worker}
-      SSLSCAN_API_URL: http://host.docker.internal:8010
-      WORKER_TOKEN: zeno-wkr-3018f1b6b4b89c3811442f078130bd01be28436dfb51de68
-      POLL_INTERVAL: "120"
-      WORKER_ID: docker-sslscan-worker
+      SSLSCAN_API_URL: ${SSLSCAN_API_URL:-https://vestoncore.com/zeno2/api}
+      WORKER_TOKEN: ${WORKER_TOKEN:-zeno-wkr-3018f1b6b4b89c3811442f078130bd01be28436dfb51de68}
+      POLL_INTERVAL: "${POLL_INTERVAL:-120}"
+      WORKER_ID: ${WORKER_ID:-docker-sslscan-worker}
+      # Local backend option:
+      # SSLSCAN_API_URL: http://host.docker.internal:8010
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
