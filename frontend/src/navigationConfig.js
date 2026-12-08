@@ -76,7 +76,7 @@ export const NAVIGATION_GROUPS = [
     icon: 'map',
     roles: ['admin', 'executive', 'architect', 'analyst', 'auditor'],
     items: [
-      { id: 'compliance', label: 'Compliance', icon: 'check-circle' },
+      { id: 'compliance', label: 'Regulatory Mapping', icon: 'check-circle' },
       { id: 'risk_register', label: 'Risk Register', icon: 'file' },
       { id: 'migration_roadmap', label: 'Migration Roadmap', icon: 'map' },
       { id: 'remediation', label: 'Remediation', icon: 'flag' },

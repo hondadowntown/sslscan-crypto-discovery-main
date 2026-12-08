@@ -58,6 +58,9 @@ import {
 import EnterpriseScannerFleetView from './pages/EnterpriseScannerFleetView.jsx';
 import EnterpriseReportsAndExportsView from './pages/EnterpriseReportsAndExportsView.jsx';
 import UserGuideView from './pages/UserGuideView.jsx';
+import CbomExportDashboardView from './pages/CbomExportDashboardView.jsx';
+import ExecutiveDashboardNewView from './pages/ExecutiveDashboardNewView.jsx';
+import RegulatoryMappingView from './pages/RegulatoryMappingView.jsx';
 
 export default function App() {
   const [viewId, setViewId] = useState(() => resolveViewId(window.location.hash));
@@ -137,12 +140,41 @@ export default function App() {
     const onHash = () => setViewId(resolveViewId(window.location.hash));
     window.addEventListener('hashchange', onHash);
     loadAll();
-    const timer = setInterval(loadAll, 6000);
     return () => {
       window.removeEventListener('hashchange', onHash);
-      clearInterval(timer);
     };
   }, []);
+
+  // Smart conditional polling: ONLY poll when an active scan is actually in progress AND tab is visible
+  const hasActiveScan = scans.some((s) =>
+    ['Request Created', 'Queued', 'Running', 'In Progress', 'Pause Requested', 'Cancel Requested'].includes(s.status)
+  );
+  useEffect(() => {
+    if (!hasActiveScan) return undefined;
+    const timer = setInterval(async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const [sc, wk] = await Promise.all([
+          apiFetch('/api/scans').catch(() => null),
+          apiFetch('/api/workers').catch(() => null),
+        ]);
+        if (Array.isArray(sc)) {
+          setScans(sc);
+          const stillActive = sc.some((s) =>
+            ['Request Created', 'Queued', 'Running', 'In Progress', 'Pause Requested', 'Cancel Requested'].includes(s.status)
+          );
+          if (!stillActive) {
+            // Scan just finished — refresh full canonical dashboard once!
+            loadAll();
+          }
+        }
+        if (Array.isArray(wk)) setWorkers(wk);
+      } catch {
+        // ignore transient poll errors
+      }
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [hasActiveScan]);
 
   async function handleStartSavedScopes(scopeIds) {
     setMessage(null);
@@ -341,9 +373,16 @@ export default function App() {
           </div>
         )}
 
-        {/* 1. OVERVIEW GROUP (3 Views) */}
+        {/* 1. OVERVIEW GROUP (4 Views) */}
         {viewId === 'executive_dashboard' && (
-          <ExecutiveDashboardView enterpriseData={enterpriseData} loading={loadingEnterprise} onNavigate={navigate} />
+          <ExecutiveDashboardNewView
+            enterpriseData={enterpriseData}
+            workers={workers}
+            scans={scans}
+            userRole={userRole}
+            loading={loadingEnterprise}
+            onNavigate={navigate}
+          />
         )}
         {viewId === 'quantum_readiness' && (
           <QuantumReadinessDashboardView enterpriseData={enterpriseData} loading={loadingEnterprise} onNavigate={navigate} mode="dashboard" />
@@ -408,7 +447,14 @@ export default function App() {
         {viewId === 'certificate_inventory' && <CertificateInventoryView enterpriseData={enterpriseData} loading={loadingEnterprise} />}
         {viewId === 'cryptographic_keys' && <CryptographicKeysView enterpriseData={enterpriseData} loading={loadingEnterprise} />}
         {viewId === 'dependencies' && <DependencyGraphView enterpriseData={enterpriseData} />}
-        {viewId === 'cbom' && <CbomLifecycleView enterpriseData={enterpriseData} />}
+        {viewId === 'cbom' && (
+          <CbomExportDashboardView
+            enterpriseData={enterpriseData}
+            workers={workers}
+            scans={scans}
+            onNavigate={navigate}
+          />
+        )}
 
         {/* 5. QUANTUM READINESS GROUP (6 Views) */}
         {viewId === 'quantum_vulnerabilities' && <QuantumVulnerabilitiesView enterpriseData={enterpriseData} loading={loadingEnterprise} />}
@@ -421,7 +467,9 @@ export default function App() {
         )}
 
         {/* 6. GOVERNANCE AND MIGRATION GROUP (5 Views) */}
-        {viewId === 'compliance' && <EnterpriseComplianceAndBaselinesView enterpriseData={enterpriseData} viewMode="compliance" onRefresh={loadAll} />}
+        {viewId === 'compliance' && (
+          <RegulatoryMappingView enterpriseData={enterpriseData} scans={scans} onNavigate={navigate} />
+        )}
         {viewId === 'risk_register' && <RiskRegisterPage risks={risks} updateTreatment={updateTreatment} />}
         {viewId === 'migration_roadmap' && (
           <EnterpriseMigrationAndRemediationView enterpriseData={enterpriseData} defaultDisplay="roadmap" />

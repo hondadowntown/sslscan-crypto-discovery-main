@@ -320,7 +320,7 @@ export function AssessmentCoverageDashboardView({ enterpriseData, loading, onNav
 
   useEffect(() => {
     loadCoverage();
-  }, [enterpriseData]);
+  }, []);
 
   const handleResolveWarning = async (w, nextStatus) => {
     await apiFetch(`/api/enterprise/warnings/${encodeURIComponent(w.id)}`, {

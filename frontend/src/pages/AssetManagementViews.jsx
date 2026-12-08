@@ -421,7 +421,7 @@ export function ApplicationsCatalogView({ enterpriseData, onNavigate }) {
   const [apps, setApps] = useState([]);
   useEffect(() => {
     apiFetch('/api/enterprise/applications').then(setApps).catch(() => {});
-  }, [enterpriseData]);
+  }, []);
 
   const rows = apps.length > 0 ? apps : (enterpriseData?.readiness?.application_comparison || []).map((a) => ({
     id: a.application,

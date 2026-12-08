@@ -27,7 +27,7 @@ export function EnterpriseHndlView({ enterpriseData, onRefresh }) {
 
   useEffect(() => {
     loadHndl();
-  }, [enterpriseData]);
+  }, []);
 
   const openEditor = (row) => {
     setEditingRow(row);
@@ -476,7 +476,7 @@ export function EnterpriseComplianceAndBaselinesView({ enterpriseData, viewMode 
 
   useEffect(() => {
     loadCompliance();
-  }, [enterpriseData]);
+  }, []);
 
   const handleActivateBaseline = async (e) => {
     e.preventDefault();
@@ -665,7 +665,7 @@ export function EnterpriseMigrationAndRemediationView({ enterpriseData, defaultD
 
   useEffect(() => {
     loadTasks();
-  }, [enterpriseData]);
+  }, []);
 
   const openTaskModal = (t) => {
     setErrMsg('');
