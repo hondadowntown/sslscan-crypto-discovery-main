@@ -142,6 +142,10 @@ export function buildScanJobRecord(scanRow) {
     requested_engines: Array.isArray(req.discovery_engines)
       ? req.discovery_engines
       : ['tls_handshake', 'x509_certificates', 'pqc_groups', 'service_banners'],
+    authorized_engines: Array.isArray(req.authorized_engines)
+      ? req.authorized_engines
+      : ['infrastructure', 'network_cryptography', 'post_quantum'],
+    engine_pipeline: res?.engine_pipeline || null,
     status: scanRow.status,
     control_action: controlState,
     control_acknowledged: controlAcknowledged,

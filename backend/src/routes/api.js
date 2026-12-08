@@ -346,6 +346,10 @@ async function queueAssetScan(body, conn = pool) {
     },
     assigned_scanner_id: body.assigned_scanner_id || null,
     discovery_engines: Array.isArray(body.discovery_engines) ? body.discovery_engines : ['tls_handshake', 'x509_certificates', 'pqc_groups'],
+    authorized_engines: Array.isArray(body.authorized_engines)
+      ? body.authorized_engines
+      : ['infrastructure', 'network_cryptography', 'post_quantum'],
+    engine_configs: body.engine_configs && typeof body.engine_configs === 'object' ? body.engine_configs : {},
     exclusions: Array.isArray(body.exclusions) ? body.exclusions : [],
     asset_metadata: metadata,
   };

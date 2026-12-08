@@ -1099,6 +1099,254 @@ def sync_job_stage_and_control(
                 continue
 
 
+def execute_seven_engine_extensions(
+    scan_id: str,
+    request: dict,
+    parsed: dict,
+    live_assets: list[dict],
+    worker_id: str,
+) -> tuple[dict, list[dict[str, str]]]:
+    """Run the canonical 01 -> 07 enterprise discovery engine pipeline for any authorized engines 04-07."""
+    from cryptoinv_agent.engines import (
+        ArtifactType,
+        build_pki_kms_hsm_inventory,
+        discover_cloud_provider,
+        inspect_artifact_path,
+        run_readonly_adapter,
+        run_seven_engine_pipeline,
+    )
+
+    raw_req_engines = [str(e).strip().lower() for e in (request.get("discovery_engines") or [])]
+    engine_configs = request.get("engine_configs") if isinstance(request.get("engine_configs"), dict) else {}
+    auth_from_req = {str(e).strip().lower() for e in (request.get("authorized_engines") or [])}
+
+    requested = ["infrastructure", "network_cryptography", "post_quantum"]
+    authorized = {"infrastructure", "network_cryptography", "post_quantum"} | auth_from_req
+
+    if "authenticated" in raw_req_engines or (engine_configs.get("authenticated") or {}).get("enabled"):
+        requested.append("authenticated")
+        if (engine_configs.get("authenticated") or {}).get("separately_authorized"):
+            authorized.add("authenticated")
+    if "cloud" in raw_req_engines or (engine_configs.get("cloud") or {}).get("enabled"):
+        requested.append("cloud")
+        if (engine_configs.get("cloud") or {}).get("separately_authorized"):
+            authorized.add("cloud")
+    if any(k in raw_req_engines for k in ("software", "cbom_lens", "cbom-lens", "artifacts")) or (engine_configs.get("software") or {}).get("enabled"):
+        requested.append("software")
+        if (engine_configs.get("software") or {}).get("separately_authorized"):
+            authorized.add("software")
+    if any(k in raw_req_engines for k in ("key_management", "pki", "kms", "hsm")) or (engine_configs.get("key_management") or {}).get("enabled"):
+        requested.append("key_management")
+        if (engine_configs.get("key_management") or {}).get("separately_authorized"):
+            authorized.add("key_management")
+
+    extra_warnings: list[dict[str, str]] = []
+    target_host = str(request.get("host") or "")
+
+    def _run_01_infra() -> dict:
+        return {
+            "live_assets_count": len(live_assets),
+            "open_ports": parsed.get("discovered_open_ports") or [],
+            "target": target_host,
+        }
+
+    def _run_02_net_crypto() -> dict:
+        return {
+            "ciphers_count": len(parsed.get("ciphers") or []),
+            "certificates_count": len(parsed.get("certificates") or []),
+            "protocols_count": len(parsed.get("protocols") or []),
+        }
+
+    def _run_03_pqc() -> dict:
+        return {
+            "groups_count": len(parsed.get("groups") or []),
+            "hybrid_groups": parsed.get("hybrid_groups") or [],
+        }
+
+    def _run_04_authenticated() -> dict:
+        cfg = engine_configs.get("authenticated") or {}
+        domains = cfg.get("domains") or ["linux"]
+        cred_ref = cfg.get("credential_ref") or None
+        auth_target = cfg.get("target_override") or target_host
+        results = []
+        limitations = []
+        for dom in domains:
+            obs_meta: dict = {}
+            cov_lims: list[str] = []
+            if str(dom).lower() == "linux" and not cred_ref:
+                try:
+                    ossl = subprocess.run(["openssl", "version"], capture_output=True, text=True, timeout=5)
+                    if ossl.returncode == 0:
+                        obs_meta["openssl_version"] = ossl.stdout.strip()
+                except Exception:
+                    pass
+                obs_meta["scanner_hostname"] = socket.gethostname()
+                cov_lims.append("Collected local scanner read-only crypto metadata; supply env:/file: SSH credential reference for remote target hosts.")
+            elif not cred_ref:
+                cov_lims.append(f"No local credential_ref provided for remote {dom} target '{auth_target}'; remote read-only query skipped.")
+
+            res = run_readonly_adapter(
+                domain=str(dom),
+                target=str(auth_target),
+                separately_authorized=True,
+                read_only_confirmed=True,
+                credential_ref=cred_ref,
+                observed_config_metadata=obs_meta,
+                coverage_limitations=cov_lims,
+            ).model_dump()
+            results.append(res)
+            for lim in (res.get("permission_limitations") or []) + (res.get("coverage_limitations") or []):
+                limitations.append(lim)
+                extra_warnings.append({"code": "ENGINE_04_LIMITATION", "target": str(auth_target), "stage": "authenticated", "message": lim})
+        return {"domains": domains, "results": results, "limitations": limitations}
+
+    def _run_05_cloud() -> dict:
+        cfg = engine_configs.get("cloud") or {}
+        prov_map = {
+            "aws": "aws",
+            "azure": "azure",
+            "gcp": "gcp",
+            "oci": "oci",
+            "alibaba": "alibaba",
+            "local ksa": "local_ksa",
+            "local_ksa": "local_ksa",
+            "private": "private_cloud",
+            "private_cloud": "private_cloud",
+            "custom": "custom",
+            "custom cloud": "custom",
+        }
+        raw_provs = cfg.get("providers") or [cfg.get("provider_id") or "aws"]
+        regions = cfg.get("regions") or ["default"]
+        acct = str(cfg.get("account_id") or "unspecified-account")
+        results = []
+        limitations = []
+        for rp in raw_provs:
+            pid = prov_map.get(str(rp).strip().lower(), "custom")
+            for reg in regions[:5]:
+                res = discover_cloud_provider(
+                    provider=pid,
+                    account_or_tenancy_id=acct,
+                    region=str(reg),
+                    separately_authorized=True,
+                )
+                results.append(res)
+                for lim in res.get("unavailable_capabilities") or []:
+                    limitations.append(lim)
+                    extra_warnings.append({"code": "ENGINE_05_LIMITATION", "target": f"{pid}:{reg}", "stage": "cloud", "message": lim})
+        return {"providers": raw_provs, "regions": regions, "results": results, "limitations": limitations}
+
+    def _run_06_software() -> dict:
+        cfg = engine_configs.get("software") or {}
+        raw_type = str(cfg.get("artifact_type") or "source").strip().lower()
+        try:
+            art_type = ArtifactType(raw_type)
+        except Exception:
+            art_type = ArtifactType.SOURCE
+        paths = cfg.get("paths") or ["/app"]
+        findings = []
+        limitations = []
+        scanned_files = 0
+        allowed_exts = {".py", ".js", ".jsx", ".ts", ".json", ".yml", ".yaml", ".toml", ".pem", ".crt", ".conf", ".cfg", ".txt"}
+        for raw_p in paths[:10]:
+            p = Path(str(raw_p))
+            if p.is_dir():
+                candidates = []
+                for f in p.rglob("*"):
+                    if len(candidates) >= 30:
+                        break
+                    if f.is_file() and (f.suffix.lower() in allowed_exts or f.name.lower() in ("dockerfile", "requirements.txt", "package.json")):
+                        if any(skip in f.parts for skip in ("node_modules", ".git", "__pycache__", "scans", "dist")):
+                            continue
+                        candidates.append(f)
+                for f in candidates:
+                    scanned_files += 1
+                    r = inspect_artifact_path(f, artifact_type=art_type, separately_authorized=True)
+                    findings.extend(r.get("findings") or [])
+                    limitations.extend(r.get("limitations") or [])
+            else:
+                scanned_files += 1
+                r = inspect_artifact_path(p, artifact_type=art_type, separately_authorized=True)
+                findings.extend(r.get("findings") or [])
+                limitations.extend(r.get("limitations") or [])
+        for lim in limitations[:10]:
+            extra_warnings.append({"code": "ENGINE_06_LIMITATION", "target": str(paths[0]), "stage": "software", "message": lim})
+        return {
+            "artifact_type": art_type.value,
+            "paths": paths,
+            "files_scanned": scanned_files,
+            "findings_count": len(findings),
+            "findings": findings[:100],
+            "limitations": limitations[:20],
+        }
+
+    def _run_07_key_management() -> dict:
+        cfg = engine_configs.get("key_management") or {}
+        provider = str(cfg.get("provider") or "Enterprise PKI / X.509 CA Hierarchy")
+        endpoint = cfg.get("endpoint") or None
+        cred_ref = cfg.get("credential_ref") or None
+
+        all_certs = list(parsed.get("certificates") or [])
+        for dh in parsed.get("discovered_hosts") or []:
+            all_certs.extend(dh.get("certificates") or [])
+
+        ca_nodes = []
+        keys = []
+        seen_issuers: set[str] = set()
+        for idx, cert in enumerate(all_certs):
+            issuer = str(cert.get("issuer") or "").strip()
+            subject = str(cert.get("subject") or "").strip()
+            sig_alg = str(cert.get("signature_algorithm") or "").strip()
+            pk_alg = str(cert.get("public_key_algorithm") or "RSA").strip()
+            pk_bits = cert.get("public_key_bits")
+            if issuer and issuer not in seen_issuers:
+                seen_issuers.add(issuer)
+                ca_nodes.append({
+                    "ca_id": f"ca-{len(ca_nodes) + 1}",
+                    "name": issuer[:120],
+                    "role": "root_ca" if cert.get("self_signed") else "issuing_ca",
+                    "subject": issuer,
+                    "signing_algorithm": sig_alg,
+                    "key_size_bits": pk_bits if isinstance(pk_bits, int) else None,
+                    "product": provider,
+                })
+            keys.append({
+                "key_id": f"key-{scan_id}-{idx + 1}",
+                "key_name": subject[:120] or f"Discovered Key #{idx + 1}",
+                "provider": provider,
+                "algorithm": pk_alg,
+                "key_size_bits": pk_bits if isinstance(pk_bits, int) else None,
+                "purposes": ["signing", "key_agreement"],
+                "lifecycle_state": "active",
+                "protection_mechanism": "os_keystore",
+                "linked_service_endpoints": [target_host],
+            })
+
+        inv = build_pki_kms_hsm_inventory(ca_nodes=ca_nodes, keys=keys, separately_authorized=True)
+        if endpoint and not cred_ref:
+            lim = f"KMS/PKI endpoint '{endpoint}' configured without local credential_ref; extracted {len(keys)} key(s) from observed X.509 certificates only."
+            inv.setdefault("limitations", []).append(lim)
+            extra_warnings.append({"code": "ENGINE_07_LIMITATION", "target": str(endpoint), "stage": "key_management", "message": lim})
+        return inv
+
+    pipeline = run_seven_engine_pipeline(
+        requested_engines=requested,
+        authorized_engines=authorized,
+        handlers={
+            "infrastructure": _run_01_infra,
+            "network_cryptography": _run_02_net_crypto,
+            "post_quantum": _run_03_pqc,
+            "authenticated": _run_04_authenticated,
+            "cloud": _run_05_cloud,
+            "software": _run_06_software,
+            "key_management": _run_07_key_management,
+        },
+    )
+    log_worker(worker_id, "SEVEN_ENGINE_PIPELINE", f"Completed 01->07 pipeline for {scan_id} ({pipeline['completed_count']}/7 completed)", {
+        "stages": [{k: s.get(k) for k in ("step", "engine_id", "status", "duration_ms")} for s in pipeline.get("stages", [])],
+    })
+    return pipeline, extra_warnings
+
+
 def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dict | None = None) -> None:
     scan_id = job["id"]
     request = job.get("request") or {"host": job["host"], "port": job["port"]}
@@ -1178,7 +1426,9 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
         bundle.write_stage("06-scan-progress.json", "scan_progress", {"status": "completed", "duration_seconds": duration})
 
         observations = build_observations(scan_id, parsed, tools)
-        bundle.write_stage("07-observations.json", "observations", {"count": len(observations)})
+        engine_pipeline, engine_warnings = execute_seven_engine_extensions(scan_id, request, parsed, live_assets, worker_id)
+        parsed["engine_pipeline"] = engine_pipeline
+        bundle.write_stage("07-observations.json", "observations", {"count": len(observations), "engine_pipeline_completed": engine_pipeline.get("completed_count", 0)})
         sync_job_stage_and_control(
             base_url, token, worker_id, scan_id,
             current_stage="cbom_validation",
@@ -1265,9 +1515,9 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
                     "message": "No open TCP/TLS ports responded on target within timeout.",
                 })
 
-        parsed["warnings"] = scan_warnings
-        discovery_status = "Completed with Warnings" if scan_warnings else "Completed"
-        warn_suffix = f", {len(scan_warnings)} warning(s)" if scan_warnings else ""
+        parsed["warnings"] = scan_warnings + engine_warnings
+        discovery_status = "Completed with Warnings" if parsed["warnings"] else "Completed"
+        warn_suffix = f", {len(parsed['warnings'])} warning(s)" if parsed["warnings"] else ""
         result_payload = {
             "schema_version": SCHEMA_VERSION,
             "scan_id": scan_id,

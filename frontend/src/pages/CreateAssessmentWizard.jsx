@@ -17,11 +17,49 @@ const WIZARD_STEPS = [
 const STANDARD_ENVS = ['Production', 'DR', 'UAT', 'Development', 'Testing', 'Staging', 'Shared'];
 const STANDARD_PROVIDERS = ['AWS', 'Azure', 'GCP', 'OCI', 'Alibaba', 'Local KSA', 'Private', 'Custom Cloud'];
 const DISCOVERY_ENGINES = [
-  { id: 'tls_handshake', label: 'TLS / SSL Handshake & Cipher Suite Enumeration', defaultOn: true },
-  { id: 'x509_certificates', label: 'X.509 Certificate, Chain & DER/SPKI Fingerprint Extraction', defaultOn: true },
-  { id: 'pqc_groups', label: 'Post-Quantum & Hybrid KEM Named-Group Probing (ML-KEM / Kyber)', defaultOn: true },
-  { id: 'service_banners', label: 'Non-Intrusive Service & SSH Protocol Identification', defaultOn: true },
-  { id: 'cbom_lens', label: 'CBOM-Lens Filesystem / Container Image Inspection (Worker Local)', defaultOn: false },
+  { id: 'tls_handshake', step: '01/02', label: '01/02 — Infrastructure & Network TLS/SSL/SSH Discovery', defaultOn: true, requiresAuth: false },
+  { id: 'x509_certificates', step: '02', label: '02 — X.509 Certificate, Chain & DER/SPKI Fingerprint Extraction', defaultOn: true, requiresAuth: false },
+  { id: 'pqc_groups', step: '03', label: '03 — Post-Quantum & Hybrid KEM Named-Group Probing (ML-KEM / Kyber)', defaultOn: true, requiresAuth: false },
+  { id: 'service_banners', step: '01', label: '01 — Non-Intrusive Service & Protocol Identification', defaultOn: true, requiresAuth: false },
+  { id: 'authenticated', step: '04', label: '04 — Authenticated Discovery Engine (Host, DB, Network, Storage, Backup, K8s)', defaultOn: false, requiresAuth: true },
+  { id: 'cloud', step: '05', label: '05 — Cloud Cryptographic Discovery Engine (AWS, Azure, GCP, OCI, Alibaba, Local KSA, Private, Custom)', defaultOn: false, requiresAuth: true },
+  { id: 'software', step: '06', label: '06 — Software Cryptographic Discovery Engine (Source, Libraries, Packages, Containers, CBOM-Lens)', defaultOn: false, requiresAuth: true },
+  { id: 'key_management', step: '07', label: '07 — Key Management Discovery Engine (PKI, CA, KMS, HSM Metadata)', defaultOn: false, requiresAuth: true },
+];
+
+const AUTH_DOMAINS = [
+  { id: 'linux', label: 'Linux Host (Read-Only)' },
+  { id: 'windows', label: 'Windows Host (Read-Only)' },
+  { id: 'databases', label: 'Databases (TDE / Catalog)' },
+  { id: 'network_devices', label: 'Network Devices' },
+  { id: 'storage', label: 'Storage / SAN / NAS' },
+  { id: 'backups', label: 'Backup Systems' },
+  { id: 'virtualization', label: 'Virtualization / Hypervisor' },
+  { id: 'kubernetes', label: 'Kubernetes / Clusters' },
+];
+
+const SOFTWARE_ARTIFACT_TYPES = [
+  { id: 'source', label: 'Source Code / Repo Directory' },
+  { id: 'dependency', label: 'Dependency Manifests (package.json, requirements.txt)' },
+  { id: 'library', label: 'Cryptographic Libraries (OpenSSL, BouncyCastle, etc.)' },
+  { id: 'configuration', label: 'TLS / App Configuration Files' },
+  { id: 'certificate_file', label: 'Public Certificate Files (.pem / .crt)' },
+  { id: 'container_image', label: 'Container Image / Runtime' },
+  { id: 'sbom', label: 'SBOM (CycloneDX / SPDX)' },
+  { id: 'cbom', label: 'Existing CBOM JSON' },
+];
+
+const KMS_PROVIDERS = [
+  'Enterprise PKI / X.509 CA Hierarchy',
+  'ADCS (Microsoft CA)',
+  'EJBCA',
+  'AWS KMS',
+  'Azure Key Vault',
+  'GCP Cloud KMS',
+  'HashiCorp Vault',
+  'Thales Luna HSM',
+  'PKCS#11 / Local HSM',
+  'Custom KMS / HSM',
 ];
 
 export default function CreateAssessmentWizard({ workers = [], savedScopes = [], onCompleted, onNavigate }) {
@@ -50,8 +88,33 @@ export default function CreateAssessmentWizard({ workers = [], savedScopes = [],
   const [bulkText, setBulkText] = useState('');
   const [exclusionsText, setExclusionsText] = useState('');
 
-  // Step 4: Engines
+  // Step 4: Engines (01-07) & Engine 04-07 Configuration + Separate Authorization
   const [engines, setEngines] = useState(['tls_handshake', 'x509_certificates', 'pqc_groups', 'service_banners']);
+
+  // Engine 04: Authenticated Discovery (Read-Only)
+  const [authAuthorized, setAuthAuthorized] = useState(false);
+  const [authDomains, setAuthDomains] = useState(['linux']);
+  const [authUsername, setAuthUsername] = useState('');
+  const [authCredentialRef, setAuthCredentialRef] = useState('');
+  const [authTargetOverride, setAuthTargetOverride] = useState('');
+
+  // Engine 05: Cloud Cryptographic Discovery
+  const [cloudAuthorized, setCloudAuthorized] = useState(false);
+  const [cloudProviderId, setCloudProviderId] = useState('aws');
+  const [cloudAccountId, setCloudAccountId] = useState('');
+  const [cloudRegions, setCloudRegions] = useState('');
+  const [cloudCredentialRef, setCloudCredentialRef] = useState('');
+
+  // Engine 06: Software Cryptographic Discovery
+  const [softwareAuthorized, setSoftwareAuthorized] = useState(false);
+  const [softwareArtifactType, setSoftwareArtifactType] = useState('source');
+  const [softwarePathsText, setSoftwarePathsText] = useState('/app');
+
+  // Engine 07: Key Management (PKI / KMS / HSM)
+  const [kmsAuthorized, setKmsAuthorized] = useState(false);
+  const [kmsProvider, setKmsProvider] = useState('Enterprise PKI / X.509 CA Hierarchy');
+  const [kmsEndpoint, setKmsEndpoint] = useState('');
+  const [kmsCredentialRef, setKmsCredentialRef] = useState('');
 
   // Step 5: Scanner
   const [scannerId, setScannerId] = useState('auto');
@@ -169,6 +232,63 @@ export default function CreateAssessmentWizard({ workers = [], savedScopes = [],
         }),
       });
 
+      const authorizedEngines = [
+        'infrastructure',
+        'network_cryptography',
+        'post_quantum',
+        ...(engines.includes('authenticated') && authAuthorized ? ['authenticated'] : []),
+        ...(engines.includes('cloud') && cloudAuthorized ? ['cloud'] : []),
+        ...(engines.includes('software') && softwareAuthorized ? ['software'] : []),
+        ...(engines.includes('key_management') && kmsAuthorized ? ['key_management'] : []),
+      ];
+
+      const engineConfigs = {
+        authenticated: engines.includes('authenticated')
+          ? {
+              enabled: true,
+              separately_authorized: authAuthorized,
+              domains: authDomains,
+              username: authUsername.trim() || null,
+              credential_ref: authCredentialRef.trim() || null,
+              target_override: authTargetOverride.trim() || null,
+            }
+          : null,
+        cloud: engines.includes('cloud')
+          ? {
+              enabled: true,
+              separately_authorized: cloudAuthorized,
+              providers: effectiveProviders.length ? effectiveProviders : [cloudProviderId],
+              provider_id: cloudProviderId,
+              account_id: cloudAccountId.trim() || null,
+              regions: cloudRegions
+                .split(/[\r\n,;]+/)
+                .map((x) => x.trim())
+                .filter(Boolean),
+              credential_ref: cloudCredentialRef.trim() || null,
+            }
+          : null,
+        software: engines.includes('software')
+          ? {
+              enabled: true,
+              separately_authorized: softwareAuthorized,
+              artifact_type: softwareArtifactType,
+              paths: softwarePathsText
+                .split(/[\r\n,;]+/)
+                .map((x) => x.trim())
+                .filter(Boolean),
+            }
+          : null,
+        key_management: engines.includes('key_management')
+          ? {
+              enabled: true,
+              separately_authorized: kmsAuthorized,
+              provider: kmsProvider,
+              endpoint: kmsEndpoint.trim() || null,
+              credential_ref: kmsCredentialRef.trim() || null,
+            }
+          : null,
+      };
+
       // 2. Build Scope Items (Zero pre-scan cryptographic fields required!)
       const items = effectiveTargets.map((t) => ({
         application_name: appName.trim(),
@@ -194,6 +314,8 @@ export default function CreateAssessmentWizard({ workers = [], savedScopes = [],
         confidentiality_period: confLifetime,
         assigned_scanner_id: scannerId === 'auto' ? null : scannerId,
         discovery_engines: engines,
+        authorized_engines: authorizedEngines,
+        engine_configs: engineConfigs,
         exclusions: exclusionsList,
         timeout: Number(timeoutSec) || 10,
         certificate: collectCerts,
@@ -492,23 +614,181 @@ export default function CreateAssessmentWizard({ workers = [], savedScopes = [],
 
         {step === 3 && (
           <div>
-            <h2>Step 4: Cryptographic Discovery Engines</h2>
+            <h2>Step 4: Cryptographic Discovery Engines (01 → 07)</h2>
             <p className="ent-table-subtitle" style={{ marginBottom: 14 }}>
-              All technical probes execute exclusively inside the independent customer-deployed Scanner Worker — never from the SaaS control plane.
+              Engines 01–03 run unauthenticated over the network. Engines 04–07 require separate authorization and read-only configuration below; credential references (<code>env:</code> / <code>file:</code>) are resolved locally on your Scanner Worker and raw secrets are never stored in SaaS.
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {DISCOVERY_ENGINES.map((eng) => (
-                <label key={eng.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 8 }}>
-                  <input
-                    type="checkbox"
-                    checked={engines.includes(eng.id)}
-                    onChange={() =>
-                      setEngines((prev) => (prev.includes(eng.id) ? prev.filter((x) => x !== eng.id) : [...prev, eng.id]))
-                    }
-                  />
-                  <strong>{eng.label}</strong>
-                </label>
-              ))}
+              {DISCOVERY_ENGINES.map((eng) => {
+                const checked = engines.includes(eng.id);
+                return (
+                  <div
+                    key={eng.id}
+                    style={{
+                      border: `1px solid ${checked && eng.requiresAuth ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
+                      borderRadius: 10,
+                      padding: '10px 12px',
+                      background: checked && eng.requiresAuth ? 'var(--bg-elevated)' : 'transparent',
+                    }}
+                  >
+                    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, cursor: 'pointer' }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => {
+                            const nextOn = !checked;
+                            setEngines((prev) => (nextOn ? [...prev, eng.id] : prev.filter((x) => x !== eng.id)));
+                            if (nextOn) {
+                              if (eng.id === 'authenticated') setAuthAuthorized(true);
+                              if (eng.id === 'cloud') setCloudAuthorized(true);
+                              if (eng.id === 'software') setSoftwareAuthorized(true);
+                              if (eng.id === 'key_management') setKmsAuthorized(true);
+                            }
+                          }}
+                        />
+                        <strong>{eng.label}</strong>
+                      </span>
+                      <SemanticBadge
+                        label={eng.requiresAuth ? 'Requires Separate Auth' : 'Standard Network'}
+                        tone={eng.requiresAuth ? 'warning' : 'valid'}
+                      />
+                    </label>
+
+                    {checked && eng.id === 'authenticated' && (
+                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 13 }}>
+                          <input type="checkbox" checked={authAuthorized} onChange={(e) => setAuthAuthorized(e.target.checked)} />
+                          <strong>Explicitly authorize read-only Engine 04 collection</strong>
+                        </label>
+                        <div style={{ marginBottom: 10 }}>
+                          <span style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}>Target Domains (Read-Only):</span>
+                          <div className="ent-pill-tabs">
+                            {AUTH_DOMAINS.map((d) => (
+                              <button
+                                key={d.id}
+                                type="button"
+                                className={`ent-pill-tab ${authDomains.includes(d.id) ? 'ent-pill-tab-active' : ''}`}
+                                onClick={() =>
+                                  setAuthDomains((prev) =>
+                                    prev.includes(d.id) ? (prev.length > 1 ? prev.filter((x) => x !== d.id) : prev) : [...prev, d.id]
+                                  )
+                                }
+                              >
+                                {d.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="ent-form-grid">
+                          <div className="ent-field">
+                            <label>Read-Only Username / Role (Optional)</label>
+                            <input value={authUsername} onChange={(e) => setAuthUsername(e.target.value)} placeholder="e.g. zeno-audit-ro" />
+                          </div>
+                          <div className="ent-field">
+                            <label>Local Worker Credential Ref (env: or file:)</label>
+                            <input value={authCredentialRef} onChange={(e) => setAuthCredentialRef(e.target.value)} placeholder="e.g. env:SSH_RO_KEY or file:/secrets/ro.key" />
+                          </div>
+                          <div className="ent-field">
+                            <label>Host / DB Target Override (Optional)</label>
+                            <input value={authTargetOverride} onChange={(e) => setAuthTargetOverride(e.target.value)} placeholder="Leave blank to use Step 3 targets" />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {checked && eng.id === 'cloud' && (
+                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 13 }}>
+                          <input type="checkbox" checked={cloudAuthorized} onChange={(e) => setCloudAuthorized(e.target.checked)} />
+                          <strong>Explicitly authorize read-only Engine 05 cloud metadata collection</strong>
+                        </label>
+                        <div className="ent-form-grid">
+                          <div className="ent-field">
+                            <label>Primary Cloud Provider</label>
+                            <select value={cloudProviderId} onChange={(e) => setCloudProviderId(e.target.value)}>
+                              <option value="aws">Amazon Web Services (AWS)</option>
+                              <option value="azure">Microsoft Azure</option>
+                              <option value="gcp">Google Cloud Platform (GCP)</option>
+                              <option value="oci">Oracle Cloud Infrastructure (OCI)</option>
+                              <option value="alibaba">Alibaba Cloud</option>
+                              <option value="local_ksa">Local KSA Sovereign Cloud</option>
+                              <option value="private_cloud">Private Cloud (OpenStack / VMware / Nutanix)</option>
+                              <option value="custom">Custom Cloud Provider</option>
+                            </select>
+                          </div>
+                          <div className="ent-field">
+                            <label>Account / Subscription / Project / Tenancy ID</label>
+                            <input value={cloudAccountId} onChange={(e) => setCloudAccountId(e.target.value)} placeholder="e.g. 123456789012 or sub-prod-01" />
+                          </div>
+                          <div className="ent-field">
+                            <label>Regions (Comma-separated)</label>
+                            <input value={cloudRegions} onChange={(e) => setCloudRegions(e.target.value)} placeholder="e.g. me-central-1, eu-central-1" />
+                          </div>
+                          <div className="ent-field">
+                            <label>Local Worker Cloud Credential Ref (env: or file:)</label>
+                            <input value={cloudCredentialRef} onChange={(e) => setCloudCredentialRef(e.target.value)} placeholder="e.g. env:AWS_PROFILE or file:/secrets/gcp-ro.json" />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {checked && eng.id === 'software' && (
+                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 13 }}>
+                          <input type="checkbox" checked={softwareAuthorized} onChange={(e) => setSoftwareAuthorized(e.target.checked)} />
+                          <strong>Explicitly authorize read-only Engine 06 software & artifact inspection</strong>
+                        </label>
+                        <div className="ent-form-grid">
+                          <div className="ent-field">
+                            <label>Primary Artifact Category</label>
+                            <select value={softwareArtifactType} onChange={(e) => setSoftwareArtifactType(e.target.value)}>
+                              {SOFTWARE_ARTIFACT_TYPES.map((t) => (
+                                <option key={t.id} value={t.id}>{t.label}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="ent-field">
+                            <label>Worker Local Paths / Container Images (One per line or comma-separated)</label>
+                            <input
+                              value={softwarePathsText}
+                              onChange={(e) => setSoftwarePathsText(e.target.value)}
+                              placeholder="e.g. /app, /workspace/package.json"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {checked && eng.id === 'key_management' && (
+                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 13 }}>
+                          <input type="checkbox" checked={kmsAuthorized} onChange={(e) => setKmsAuthorized(e.target.checked)} />
+                          <strong>Explicitly authorize read-only Engine 07 PKI / KMS / HSM metadata collection</strong>
+                        </label>
+                        <div className="ent-form-grid">
+                          <div className="ent-field">
+                            <label>PKI / KMS / HSM Provider</label>
+                            <select value={kmsProvider} onChange={(e) => setKmsProvider(e.target.value)}>
+                              {KMS_PROVIDERS.map((p) => (
+                                <option key={p} value={p}>{p}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="ent-field">
+                            <label>Read-Only Endpoint / CA / Slot Identifier (Optional)</label>
+                            <input value={kmsEndpoint} onChange={(e) => setKmsEndpoint(e.target.value)} placeholder="e.g. https://vault.internal:8200 or discovered-certs" />
+                          </div>
+                          <div className="ent-field">
+                            <label>Local Worker Credential Ref (env: or file:, Optional)</label>
+                            <input value={kmsCredentialRef} onChange={(e) => setKmsCredentialRef(e.target.value)} placeholder="e.g. env:VAULT_RO_TOKEN" />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
@@ -612,6 +892,7 @@ export default function CreateAssessmentWizard({ workers = [], savedScopes = [],
               <div><strong>Deployment & Cloud:</strong> {deploymentModel} {effectiveProviders.length ? `(${effectiveProviders.join(', ')})` : ''}</div>
               <div><strong>Active Targets:</strong> {effectiveTargets.length} ({exclusionsList.length} excluded)</div>
               <div><strong>Assigned Scanner:</strong> {scannerId}</div>
+              <div><strong>Selected Engines:</strong> {engines.join(', ')}</div>
               <div><strong>Confidentiality Lifetime:</strong> {confLifetime}</div>
             </div>
 

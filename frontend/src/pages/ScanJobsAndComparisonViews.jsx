@@ -54,7 +54,7 @@ const SEVEN_DISCOVERY_ENGINES = [
     icon: '</>',
     title: '06 — Software Cryptographic Discovery Engine',
     subtitle: 'Source code, libraries, binaries, packages and containers',
-    keys: ['software', 'cbom-lens', 'artifacts'],
+    keys: ['software', 'cbom_lens', 'cbom-lens', 'artifacts'],
     requiresAuth: true,
   },
   {
@@ -70,8 +70,27 @@ const SEVEN_DISCOVERY_ENGINES = [
 
 function resolveEngineStepStatus(engine, job) {
   if (!job) return { label: 'Ready', tone: 'neutral' };
+
+  // Prefer authoritative 01 -> 07 pipeline telemetry reported by the Scanner Worker
+  const stages = job.engine_pipeline?.stages;
+  if (Array.isArray(stages)) {
+    const found = stages.find((s) => s.engine_id === engine.id || s.step === engine.step);
+    if (found) {
+      const fst = String(found.status || '').toLowerCase();
+      const limCount = Array.isArray(found.result?.limitations) ? found.result.limitations.length : 0;
+      if (fst === 'completed') {
+        if (limCount > 0) return { label: `Completed (${limCount} limitation${limCount > 1 ? 's' : ''})`, tone: 'warning' };
+        return { label: 'Completed ✓', tone: 'valid' };
+      }
+      if (fst === 'failed') return { label: 'Failed', tone: 'critical' };
+      if (fst === 'skipped_not_authorized') return { label: 'Requires Separate Authorization', tone: 'neutral' };
+      if (fst === 'not_requested') return { label: engine.requiresAuth ? 'Requires Separate Authorization' : 'Skipped', tone: 'neutral' };
+    }
+  }
+
   const req = (job.requested_engines || []).map((e) => String(e).toLowerCase());
-  const isRequested = !engine.requiresAuth || engine.keys.some((k) => req.includes(k));
+  const auth = (job.authorized_engines || []).map((e) => String(e).toLowerCase());
+  const isRequested = !engine.requiresAuth || (engine.keys.some((k) => req.includes(k)) && (auth.length === 0 || auth.includes(engine.id)));
   if (!isRequested) return { label: 'Requires Separate Authorization', tone: 'neutral' };
   const st = String(job.status || '').toLowerCase();
   if (st.includes('completed')) return { label: 'Completed ✓', tone: 'valid' };
@@ -79,8 +98,8 @@ function resolveEngineStepStatus(engine, job) {
   if (st.includes('running') || st.includes('progress')) {
     const pct = Number(job.execution_progress_pct || 0);
     const stepNum = Number(engine.step);
-    if (pct >= stepNum * 30) return { label: 'Completed ✓', tone: 'valid' };
-    if (pct >= (stepNum - 1) * 30) return { label: 'Running ●', tone: 'info' };
+    if (pct >= stepNum * 14) return { label: 'Completed ✓', tone: 'valid' };
+    if (pct >= (stepNum - 1) * 14) return { label: 'Running ●', tone: 'info' };
     return { label: 'Queued', tone: 'warning' };
   }
   return { label: 'Queued', tone: 'info' };
