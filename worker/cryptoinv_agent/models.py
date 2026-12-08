@@ -187,6 +187,13 @@ class ScanProfile(StrEnum):
     STANDARD = "standard"
     FULL = "full"
     CONSERVATIVE_OT = "conservative_ot"
+    NETWORK_CRYPTOGRAPHY = "network_cryptography"
+    PQC = "pqc"
+    AUTHENTICATED = "authenticated"
+    CLOUD = "cloud"
+    SOFTWARE = "software"
+    KEY_MANAGEMENT = "key_management"
+    COMPREHENSIVE = "comprehensive"
 
 
 class CheckStatus(StrEnum):

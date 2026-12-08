@@ -276,6 +276,105 @@ class SaasOutboundClient:
         status, data = self._request("POST", "/api/worker/control/ack", payload)
         return {"http_status": status, "data": data}
 
+    def exchange_enrollment_for_machine_token(self, enrollment_token: str, *, token_store_path: Path | str | None = None) -> dict[str, Any]:
+        """Exchange a one-time enrollment credential for a short-lived machine token (Scanner Item 10)."""
+        prev_token = self.token
+        self.token = enrollment_token
+        try:
+            status, data = self._request(
+                "POST",
+                "/api/worker/token/exchange",
+                {"schema_version": CONTRACT_VERSION, "worker_id": self.worker_id, "grant_type": "one_time_enrollment"},
+            )
+        finally:
+            if status not in (200, 201) or not data.get("machine_token"):
+                self.token = prev_token
+
+        if status in (200, 201) and data.get("machine_token"):
+            self.token = str(data["machine_token"])
+            if token_store_path:
+                p = Path(token_store_path)
+                p.parent.mkdir(parents=True, exist_ok=True)
+                tmp = p.with_suffix(".tmp")
+                tmp.write_text(
+                    json.dumps(
+                        {
+                            "worker_id": self.worker_id,
+                            "token_prefix": self.token[:12],
+                            "expires_at_utc": data.get("expires_at_utc"),
+                            "issued_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        },
+                        indent=2,
+                    ),
+                    encoding="utf-8",
+                )
+                try:
+                    os.chmod(tmp, 0o600)
+                except OSError:
+                    pass
+                os.replace(tmp, p)
+            return {"ok": True, "http_status": status, "expires_at_utc": data.get("expires_at_utc"), "token_prefix": self.token[:12]}
+        return {"ok": False, "http_status": status, "data": data}
+
+    def submit_incremental_chunk(
+        self,
+        scan_id: str,
+        *,
+        chunk_index: int,
+        total_chunks: int,
+        domain: str,
+        records: list[dict[str, Any]],
+        collected_at_utc: str,
+        execution_lease_id: str = "",
+        execution_status: str = "completed",
+    ) -> dict[str, Any]:
+        """Submit durable incremental result chunks with separate execution_status & delivery_status (Scanner Items 11-13).
+
+        Preserves `collected_at_utc` so SaaS accepts evidence legitimately collected during the
+        authorized execution window even if delivery is retried after execution lease expiry.
+        """
+        payload = {
+            "schema_version": CONTRACT_VERSION,
+            "scan_id": scan_id,
+            "worker_id": self.worker_id,
+            "lease_id": execution_lease_id,
+            "chunk_index": chunk_index,
+            "total_chunks": total_chunks,
+            "domain": domain,
+            "collected_at_utc": collected_at_utc,
+            "execution_status": execution_status,
+            "records": records,
+        }
+        ikey = compute_idempotency_key(f"chunk_{domain}_{chunk_index}", scan_id, payload)
+        try:
+            status, data = self._request("POST", "/api/worker/results/chunk", payload, idempotency_key=ikey)
+        except Exception as exc:
+            status, data = 0, {"error": str(exc)}
+
+        accepted = status in (200, 201) and bool(data.get("chunk_accepted"))
+        if not accepted and self.queue is not None:
+            qpath = self.queue.enqueue(
+                operation=f"chunk_{domain}_{chunk_index}",
+                endpoint="/api/worker/results/chunk",
+                scan_id=scan_id,
+                payload=payload,
+                idempotency_key=ikey,
+            )
+            return {
+                "execution_status": execution_status,
+                "delivery_status": "queued_for_retry",
+                "chunk_accepted": False,
+                "queued_path": str(qpath),
+                "idempotency_key": ikey,
+            }
+        return {
+            "execution_status": execution_status,
+            "delivery_status": "delivered" if accepted else "rejected",
+            "chunk_accepted": accepted,
+            "idempotency_key": ikey,
+            "data": data,
+        }
+
     def flush_durable_queue(self) -> dict[str, int]:
         """Replay queued payloads idempotently; remove ONLY upon durable SaaS acceptance."""
         if self.queue is None:

@@ -237,3 +237,62 @@ def test_cbom_coverage_bundle_saas_protocol_security_and_performance() -> None:
 
         assert validate_no_saas_arbitrary_command({"script": "evil"})[0] is False
         assert validate_job_authorization_and_lease(authorisation_ref="AUTH-OK", now_utc=datetime(2026, 12, 7, tzinfo=timezone.utc))[0] is True
+
+
+def test_architecture_enhancement_7engines_13profiles_distributed_tokens_chunks_and_signed_manifests() -> None:
+    from cryptoinv_agent.bundle import sign_bundle_manifest, verify_bundle_checksums, verify_bundle_manifest_signature
+    from cryptoinv_agent.engines import (
+        DISCOVERY_ENGINES_REGISTRY,
+        IndependentEvidenceState,
+        build_collector_capability_register,
+        reconcile_distributed_scanner_assets,
+    )
+    from cryptoinv_agent.models import ScanProfile
+    from cryptoinv_agent.profiles import PROFILE_DEFINITIONS
+
+    # 1. All 7 independent engines + 13 profiles + 7 independent evidence states
+    assert set(DISCOVERY_ENGINES_REGISTRY.keys()) == {"infrastructure", "network_cryptography", "post_quantum", "authenticated", "cloud", "software", "key_management"}
+    assert len(list(ScanProfile)) == 13 and len(PROFILE_DEFINITIONS) == 13
+    assert len(list(IndependentEvidenceState)) == 7
+
+    # 2. Collector Capability Register
+    reg = build_collector_capability_register()
+    assert len(reg) >= 15 and all("protocols_supported" in r and "validation_status" in r and "permissions_required" in r for r in reg)
+
+    # 3. PQC standardized / legacy / experimental + separated buckets
+    assert classify_pqc_identifier("ML-KEM-768")["variant_class"] == "standardized"
+    assert classify_pqc_identifier("RSA-2048")["variant_class"] == "legacy"
+    assert classify_pqc_identifier("X25519Kyber768Draft00")["variant_class"] == "experimental_or_proprietary"
+
+    # 4. Distributed multi-scanner reconciliation (same zone merges; different zones stay distinct!)
+    recon = reconcile_distributed_scanner_assets([
+        {"scanner_id": "scn-a", "organization_id": "org-1", "network_zone": "dc1", "assets": [{"ip": "10.0.1.5", "open_ports": [443]}]},
+        {"scanner_id": "scn-b", "organization_id": "org-1", "network_zone": "dc1", "assets": [{"ip": "10.0.1.5", "open_ports": [22]}]},
+        {"scanner_id": "scn-c", "organization_id": "org-1", "network_zone": "aws-vpc", "assets": [{"ip": "10.0.1.5", "open_ports": [443]}]},
+    ])
+    assert recon["reconciled_asset_count"] == 2
+    dc1 = next(a for a in recon["assets"] if a["network_zone"] == "dc1")
+    assert dc1["open_ports"] == [22, 443] and dc1["observed_by_scanners"] == ["scn-a", "scn-b"]
+
+    # 5. Short-lived machine token exchange, incremental chunk submission & signed manifest + checksum verification
+    with tempfile.TemporaryDirectory() as td:
+        def mock_tx(method, url, headers, body):
+            if url.endswith("/token/exchange"):
+                return 201, {"ok": True, "machine_token": "zscn_mtok_shortlived123", "expires_at_utc": "2026-12-08T13:00:00Z"}
+            if url.endswith("/results/chunk"):
+                return 200, {"ok": True, "chunk_accepted": True}
+            return 200, {"ok": True}
+
+        client = SaasOutboundClient(base_url="https://saas.example.com", worker_id="scn-1", token="zscn_enroll_once", queue_dir=Path(td) / "q", transport=mock_tx)
+        ex = client.exchange_enrollment_for_machine_token("zscn_enroll_once", token_store_path=Path(td) / "tok.json")
+        assert ex["ok"] is True and client.token == "zscn_mtok_shortlived123"
+        chk = client.submit_incremental_chunk("scan-1", chunk_index=0, total_chunks=2, domain="observations", records=[{"alg": "ML-KEM-768"}], collected_at_utc="2026-12-08T12:00:00Z")
+        assert chk["execution_status"] == "completed" and chk["delivery_status"] == "delivered" and chk["chunk_accepted"] is True
+
+        norm = normalize_and_separate_telemetry([{"ip": "10.0.1.5", "port": 443, "protocol": "tls", "algorithm": "AES-256-GCM", "purpose": "symmetric", "key_length": 256, "claim_type": "negotiated", "verification": "verified", "collector": "openssl", "collector_version": "3.5.9"}])
+        b = generate_canonical_run_bundle(Path(td) / "signed_bundle", job_id="j-s", run_id="r-s", normalized_telemetry=norm)
+        sig = sign_bundle_manifest(b["manifest"], b"test-signing-key")
+        assert verify_bundle_manifest_signature(b["manifest"], sig, b"test-signing-key") is True
+        assert verify_bundle_manifest_signature({**b["manifest"], "job_id": "tampered"}, sig, b"test-signing-key") is False
+        cs = verify_bundle_checksums(b["bundle_dir"])
+        assert cs["verified"] is True and cs["checked"] >= 15

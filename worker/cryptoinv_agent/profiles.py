@@ -118,4 +118,46 @@ PROFILE_DEFINITIONS: dict[ScanProfile, ProfileSpec] = {
         expected_coverage_statement="Covers passive/read-only TLS handshake or authorized configuration metadata only; zero aggressive probes, zero exploitation, zero config modification.",
         checks=(TLS_CORE_CHECKS[1],),
     ),
+    ScanProfile.NETWORK_CRYPTOGRAPHY: ProfileSpec(
+        name=ScanProfile.NETWORK_CRYPTOGRAPHY,
+        description="Dedicated protocol-aware network cryptography assessment (direct TLS, STARTTLS, SSH, DB, SMB, RDP, SNMPv3, VPN).",
+        expected_coverage_statement="Covers verified network protocols via protocol-specific collectors without blind TLS probing.",
+        checks=TLS_CORE_CHECKS[:4] + SSH_CORE_CHECKS[:1] + SSH_CORE_CHECKS[2:],
+    ),
+    ScanProfile.PQC: ProfileSpec(
+        name=ScanProfile.PQC,
+        description="Dedicated Post-Quantum Cryptography (ML-KEM, ML-DSA, SLH-DSA, hybrids, legacy & experimental) discovery profile.",
+        expected_coverage_statement="Covers PQC key establishment, digital signatures, certificate evidence, library capabilities, and protocol negotiation.",
+        checks=(TLS_CORE_CHECKS[1], TLS_CORE_CHECKS[4], SSH_CORE_CHECKS[1]),
+    ),
+    ScanProfile.AUTHENTICATED: ProfileSpec(
+        name=ScanProfile.AUTHENTICATED,
+        description="Separately authorized least-privilege read-only host, DB, network device, storage, backup, virtualization & Kubernetes assessment.",
+        expected_coverage_statement="Covers read-only OS/DB/infrastructure crypto policies, disk/volume/TDE encryption, and internal certificate stores.",
+        checks=(),
+    ),
+    ScanProfile.CLOUD: ProfileSpec(
+        name=ScanProfile.CLOUD,
+        description="Separately authorized read-only multi-cloud, local KSA, private, and custom cloud cryptographic assessment.",
+        expected_coverage_statement="Covers cloud compute, networks, managed DBs, storage, backups, load balancers, certificates, and KMS metadata.",
+        checks=(),
+    ),
+    ScanProfile.SOFTWARE: ProfileSpec(
+        name=ScanProfile.SOFTWARE,
+        description="Separately authorized software, library, package, container, config, certificate file, SBOM & CBOM inspection.",
+        expected_coverage_statement="Covers normalized software/artifact cryptographic usage separated into installed, supported, referenced, configured, and runtime-observed.",
+        checks=(),
+    ),
+    ScanProfile.KEY_MANAGEMENT: ProfileSpec(
+        name=ScanProfile.KEY_MANAGEMENT,
+        description="Separately authorized read-only PKI, CA hierarchy, KMS, and HSM metadata & relationship discovery.",
+        expected_coverage_statement="Covers CA hierarchies, key lifecycles, rotation, protection mechanisms, and PQC capability without exporting key material.",
+        checks=(),
+    ),
+    ScanProfile.COMPREHENSIVE: ProfileSpec(
+        name=ScanProfile.COMPREHENSIVE,
+        description="Full enterprise assessment spanning all 7 independent discovery engines subject to explicit per-engine authorization.",
+        expected_coverage_statement="Covers infrastructure, network cryptography, PQC, authenticated, cloud, software, and key management engines where explicitly authorized.",
+        checks=TLS_CORE_CHECKS + SSH_CORE_CHECKS,
+    ),
 }

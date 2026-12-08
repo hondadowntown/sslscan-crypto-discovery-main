@@ -2,6 +2,90 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../api.js';
 import EnterpriseDataTable, { SemanticBadge } from '../components/EnterpriseDataTable.jsx';
 
+const SEVEN_DISCOVERY_ENGINES = [
+  {
+    step: '01',
+    id: 'infrastructure',
+    icon: '🖧',
+    title: '01 — Infrastructure Discovery Engine',
+    subtitle: 'Physical, virtual, network, cloud and service identification',
+    keys: ['infrastructure', 'service_banners', 'subnet', 'host'],
+    requiresAuth: false,
+  },
+  {
+    step: '02',
+    id: 'network_cryptography',
+    icon: '🛡',
+    title: '02 — Network Cryptographic Discovery Engine',
+    subtitle: 'TLS, SSH, certificates, databases, VPN and enterprise protocols',
+    keys: ['tls_handshake', 'x509_certificates', 'ssh', 'network_cryptography'],
+    requiresAuth: false,
+  },
+  {
+    step: '03',
+    id: 'post_quantum',
+    icon: '⚛',
+    title: '03 — Post-Quantum Discovery Engine',
+    subtitle: 'PQC algorithms, hybrid capabilities and negotiation evidence',
+    keys: ['pqc_groups', 'pqc', 'post_quantum'],
+    requiresAuth: false,
+  },
+  {
+    step: '04',
+    id: 'authenticated',
+    icon: '🗄',
+    title: '04 — Authenticated Discovery Engine',
+    subtitle: 'Host, database, network, storage and backup configurations',
+    keys: ['authenticated', 'host_config', 'db_at_rest'],
+    requiresAuth: true,
+  },
+  {
+    step: '05',
+    id: 'cloud',
+    icon: '☁',
+    title: '05 — Cloud Cryptographic Discovery Engine',
+    subtitle: 'Cloud resources, managed services and encryption configurations',
+    keys: ['cloud', 'cloud_api'],
+    requiresAuth: true,
+  },
+  {
+    step: '06',
+    id: 'software',
+    icon: '</>',
+    title: '06 — Software Cryptographic Discovery Engine',
+    subtitle: 'Source code, libraries, binaries, packages and containers',
+    keys: ['software', 'cbom-lens', 'artifacts'],
+    requiresAuth: true,
+  },
+  {
+    step: '07',
+    id: 'key_management',
+    icon: '🔑',
+    title: '07 — Key Management Discovery Engine',
+    subtitle: 'PKI, certificate authorities, KMS, HSM and key lifecycle metadata',
+    keys: ['key_management', 'pki', 'kms', 'hsm'],
+    requiresAuth: true,
+  },
+];
+
+function resolveEngineStepStatus(engine, job) {
+  if (!job) return { label: 'Ready', tone: 'neutral' };
+  const req = (job.requested_engines || []).map((e) => String(e).toLowerCase());
+  const isRequested = !engine.requiresAuth || engine.keys.some((k) => req.includes(k));
+  if (!isRequested) return { label: 'Requires Separate Authorization', tone: 'neutral' };
+  const st = String(job.status || '').toLowerCase();
+  if (st.includes('completed')) return { label: 'Completed ✓', tone: 'valid' };
+  if (st.includes('failed') || st.includes('cancelled')) return { label: 'Stopped', tone: 'critical' };
+  if (st.includes('running') || st.includes('progress')) {
+    const pct = Number(job.execution_progress_pct || 0);
+    const stepNum = Number(engine.step);
+    if (pct >= stepNum * 30) return { label: 'Completed ✓', tone: 'valid' };
+    if (pct >= (stepNum - 1) * 30) return { label: 'Running ●', tone: 'info' };
+    return { label: 'Queued', tone: 'warning' };
+  }
+  return { label: 'Queued', tone: 'info' };
+}
+
 // ============================================================================
 // SECTION 16: Scan Jobs Execution Pipeline, Applicable Stages & Acknowledged Control
 // ============================================================================
@@ -235,7 +319,7 @@ export function ScanJobsEnterpriseView({
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16 }}>
             {activeJob.applicable_stages.map((st, idx) => (
               <span
                 key={st.id}
@@ -245,6 +329,66 @@ export function ScanJobsEnterpriseView({
                 {idx + 1}. {st.label} {st.status === 'completed' ? '✓' : st.status === 'in_progress' ? '●' : ''}
               </span>
             ))}
+          </div>
+
+          {/* 01 -> 07 Enterprise Cryptographic Discovery Scanner Step-by-Step Architecture */}
+          <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 10, overflow: 'hidden' }}>
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #0b2545 0%, #133c6e 100%)',
+                color: '#ffffff',
+                padding: '14px 18px',
+                textAlign: 'center',
+              }}
+            >
+              <div style={{ fontWeight: 800, fontSize: 15, letterSpacing: '0.06em' }}>ZENO QUANTUM CLARITY</div>
+              <div style={{ fontSize: 12, opacity: 0.85, marginTop: 2 }}>
+                Enterprise Cryptographic Discovery Scanner — Step-by-Step 7-Engine Execution Pipeline
+              </div>
+            </div>
+            <div>
+              {SEVEN_DISCOVERY_ENGINES.map((eng, idx) => {
+                const badge = resolveEngineStepStatus(eng, activeJob);
+                return (
+                  <div
+                    key={eng.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 14,
+                      padding: '12px 16px',
+                      borderTop: idx > 0 ? '1px solid var(--border-subtle)' : undefined,
+                      background: 'var(--bg-surface)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                      <div
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 8,
+                          background: 'var(--bg-subtle)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: 15,
+                          fontWeight: 700,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {eng.icon}
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: 13.5 }}>{eng.title}</div>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{eng.subtitle}</div>
+                      </div>
+                    </div>
+                    <SemanticBadge status={badge.tone}>{badge.label}</SemanticBadge>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

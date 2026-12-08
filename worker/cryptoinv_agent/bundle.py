@@ -24,6 +24,8 @@ normalized dataset:
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -241,6 +243,41 @@ def generate_canonical_run_bundle(
     return {"bundle_dir": str(root), "manifest": manifest, "checksums": checksums}
 
 
+def sign_bundle_manifest(manifest: dict[str, Any], signing_key: bytes) -> str:
+    """Sign a canonical bundle manifest with HMAC-SHA256 for integrity verification (Scanner Item 12)."""
+    canonical = json.dumps(manifest, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    return hmac.new(signing_key, canonical, hashlib.sha256).hexdigest()
+
+
+def verify_bundle_manifest_signature(manifest: dict[str, Any], signature_hex: str, signing_key: bytes) -> bool:
+    expected = sign_bundle_manifest(manifest, signing_key)
+    return hmac.compare_digest(expected, (signature_hex or "").strip().lower())
+
+
+def verify_bundle_checksums(bundle_dir: Path | str) -> dict[str, Any]:
+    """Verify every file listed in checksums.sha256 matches its on-disk SHA-256 digest."""
+    root = Path(bundle_dir)
+    cs_file = root / "checksums.sha256"
+    if not cs_file.exists():
+        return {"verified": False, "checked": 0, "mismatches": ["checksums.sha256 missing"]}
+    mismatches: list[str] = []
+    checked = 0
+    for line in cs_file.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        expected_hash, fname = line.split("  ", 1)
+        fpath = root / fname
+        if not fpath.exists():
+            mismatches.append(f"Missing file: {fname}")
+            continue
+        actual_hash = sha256_bytes(fpath.read_bytes())
+        checked += 1
+        if not hmac.compare_digest(expected_hash.lower(), actual_hash.lower()):
+            mismatches.append(f"Checksum mismatch for {fname}")
+    return {"verified": len(mismatches) == 0 and checked > 0, "checked": checked, "mismatches": mismatches}
+
+
 __all__ = [
     "BUNDLE_SCHEMA_VERSION",
     "CANONICAL_BUNDLE_DIRS",
@@ -251,4 +288,7 @@ __all__ = [
     "generate_canonical_run_bundle",
     "sanitize_json",
     "sha256_bytes",
+    "sign_bundle_manifest",
+    "verify_bundle_checksums",
+    "verify_bundle_manifest_signature",
 ]

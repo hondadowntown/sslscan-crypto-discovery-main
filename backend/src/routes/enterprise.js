@@ -1742,4 +1742,86 @@ router.post('/enterprise/backups/:id/verify', requirePermission('admin'), async 
   }
 });
 
+// ---------------------------------------------------------------------------
+// 22. Scheduled Reassessments & Capability Validation Register (SaaS Item 14 + Joint)
+// ---------------------------------------------------------------------------
+router.get('/enterprise/schedules', async (req, res) => {
+  try {
+    const orgId = req.orgId || 'org-default';
+    const [rows] = await pool.query(
+      'SELECT * FROM scheduled_reassessments WHERE org_id = ? ORDER BY created_at DESC',
+      [orgId]
+    );
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/enterprise/schedules', requirePermission('write:assessments'), async (req, res) => {
+  try {
+    const b = req.body || {};
+    const orgId = req.orgId || 'org-default';
+    const targetHost = String(b.target_host || b.host || '').trim();
+    const cronExpr = String(b.cron_expression || '0 2 * * 0').trim();
+    if (!targetHost) return res.status(400).json({ error: 'target_host is required.' });
+    const id = `sched-${crypto.randomBytes(5).toString('hex')}`;
+    await pool.execute(
+      `INSERT INTO scheduled_reassessments
+       (id, org_id, application_name, environment, target_host, target_port, scan_profile, cron_expression, assigned_scanner_id, is_active, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?)`,
+      [
+        id,
+        orgId,
+        String(b.application_name || targetHost),
+        String(b.environment || 'Production'),
+        targetHost,
+        Number(b.target_port || 0),
+        String(b.scan_profile || 'standard'),
+        cronExpr,
+        b.assigned_scanner_id || null,
+        req.actor || 'admin',
+        toMysqlDate(),
+      ]
+    );
+    await recordAudit(req.actor || 'admin', 'reassessment_scheduled', id, `Scheduled ${targetHost} (${cronExpr})`);
+    res.status(201).json({ ok: true, id, target_host: targetHost, cron_expression: cronExpr });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/enterprise/schedules/:id', requirePermission('write:assessments'), async (req, res) => {
+  try {
+    const orgId = req.orgId || 'org-default';
+    await pool.execute('DELETE FROM scheduled_reassessments WHERE id = ? AND org_id = ?', [req.params.id, orgId]);
+    await recordAudit(req.actor || 'admin', 'reassessment_schedule_deleted', req.params.id, 'Deleted scheduled reassessment');
+    res.json({ ok: true, id: req.params.id });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/enterprise/capability-register', (_req, res) => {
+  res.json({
+    version: '2.1.0',
+    generated_at_utc: new Date().toISOString(),
+    production_ready_declared: false,
+    production_readiness_note:
+      'Automated unit, contract, security, reconciliation, and isolated-fixture acceptance tests passed; staging live MySQL + containerized multi-scanner E2E sign-off remains required before declaring production readiness.',
+    summary: {
+      discovery_engines: 7,
+      protocols_in_matrix: 23,
+      scanning_profiles: 13,
+      authenticated_readonly_adapters: 11,
+      cloud_providers: 8,
+      software_artifact_types: 10,
+      ui_views: 43,
+      enterprise_reports: 18,
+      export_formats: 6,
+    },
+    register_document: 'CAPABILITY_VALIDATION_REGISTER.md',
+  });
+});
+
 export default router;

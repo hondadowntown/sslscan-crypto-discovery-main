@@ -767,6 +767,105 @@ router.post('/results', async (req, res) => {
   }
 });
 
+router.post('/token/exchange', async (req, res) => {
+  try {
+    const workerId = req.scanner?.id || String(req.body?.worker_id || '').trim();
+    const orgId = req.scanner?.org_id || 'org-default';
+    if (!workerId) return res.status(400).json({ error: 'worker_id is required.' });
+
+    const rawMachineToken = `zscn_mtok_${crypto.randomBytes(24).toString('hex')}`;
+    const tokenHash = crypto.createHash('sha256').update(rawMachineToken).digest('hex');
+    const nowSql = toMysqlDate();
+    const expiresDate = new Date(Date.now() + 60 * 60 * 1000); // 1-hour short-lived machine token
+    const expiresSql = toMysqlDate(expiresDate);
+    const credId = `mtok-${crypto.randomBytes(6).toString('hex')}`;
+
+    await pool.execute(
+      `INSERT INTO scanner_credentials (id, worker_id, org_id, token_hash, token_prefix, status, token_type, created_by, created_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, 'active', 'machine_short_lived', ?, ?, ?)`,
+      [credId, workerId, orgId, tokenHash, rawMachineToken.slice(0, 14), workerId, nowSql, expiresSql]
+    );
+    await recordAudit(workerId, 'scanner_machine_token_issued', workerId, `Issued 1h short-lived machine token ${rawMachineToken.slice(0, 14)}`);
+    res.status(201).json({
+      ok: true,
+      worker_id: workerId,
+      machine_token: rawMachineToken,
+      token_type: 'machine_short_lived',
+      expires_at_utc: expiresDate.toISOString(),
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/results/chunk', async (req, res) => {
+  try {
+    const b = req.body || {};
+    const scanId = String(b.scan_id || '').trim();
+    const workerId = req.scanner?.id || String(b.worker_id || '').trim();
+    const orgId = req.scanner?.org_id || 'org-default';
+    const domain = String(b.domain || 'observations').trim();
+    const chunkIndex = Number(b.chunk_index ?? 0);
+    const totalChunks = Math.max(1, Number(b.total_chunks ?? 1));
+    const collectedAt = b.collected_at_utc ? toMysqlDate(new Date(b.collected_at_utc)) : toMysqlDate();
+    const ikey = String(req.headers['idempotency-key'] || `${scanId}:${domain}:${chunkIndex}`).trim();
+
+    if (!scanId || !workerId) {
+      return res.status(400).json({ error: 'scan_id and worker_id are required.' });
+    }
+
+    // Separate execution lease validity from controlled delivery of evidence collected during authorized execution!
+    const [scanRows] = await pool.query('SELECT id, org_id, worker_id, lease_expires_at FROM scans WHERE id = ? LIMIT 1', [scanId]);
+    if (scanRows.length) {
+      const scanRec = scanRows[0];
+      if (scanRec.org_id && scanRec.org_id !== orgId) {
+        return res.status(403).json({ error: 'Tenant mismatch on chunk submission.' });
+      }
+      if (scanRec.lease_expires_at && b.collected_at_utc) {
+        const collectedMs = Date.parse(b.collected_at_utc);
+        const leaseMs = new Date(scanRec.lease_expires_at).getTime();
+        if (!Number.isNaN(collectedMs) && collectedMs > leaseMs + 60_000) {
+          return res.status(403).json({
+            error: 'Evidence collection timestamp exceeds authorized execution lease window; post-expiration scanning is prohibited.',
+          });
+        }
+      }
+    }
+
+    const { sanitized } = sanitizeUntrustedPayload(b.records || []);
+    const chunkId = `chk-${crypto.randomBytes(6).toString('hex')}`;
+    const nowSql = toMysqlDate();
+
+    await pool.execute(
+      `INSERT INTO scan_result_chunks
+       (id, scan_id, worker_id, org_id, domain, chunk_index, total_chunks, idempotency_key, collected_at_utc, payload_json, received_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE received_at = received_at`,
+      [chunkId, scanId, workerId, orgId, domain, chunkIndex, totalChunks, ikey, collectedAt, JSON.stringify(sanitized), nowSql]
+    );
+
+    await pool
+      .execute(
+        `UPDATE scans SET execution_status = ?, delivery_status = 'in_progress', ingestion_status = 'chunk_received' WHERE id = ?`,
+        [String(b.execution_status || 'completed'), scanId]
+      )
+      .catch(() => {});
+
+    res.json({
+      ok: true,
+      chunk_accepted: true,
+      scan_id: scanId,
+      domain,
+      chunk_index: chunkIndex,
+      total_chunks: totalChunks,
+      idempotency_key: ikey,
+      delivery_status: 'chunk_accepted',
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.post('/fail', async (req, res) => {
   const { scan_id: scanId, worker_id: workerId = 'remote-worker', message = 'Scan failed', exit_code: exitCode = 1, duration_seconds: duration = null } = req.body || {};
   if (!scanId) {

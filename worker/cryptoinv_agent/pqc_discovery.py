@@ -70,6 +70,8 @@ _PQC_CATALOG: tuple[tuple[re.Pattern[str], str, str, str, bool, str, str], ...] 
     (re.compile(r"\bdilithium[-_]?(2|3|5)\b", re.I), "Dilithium-Draft", "Dilithium Pre-Standard", "signature", False, "experimental_or_proprietary", "Pre-Standard Draft"),
     (re.compile(r"\bsphincs\+", re.I), "SPHINCS+-Draft", "SPHINCS+ Pre-Standard", "signature", False, "experimental_or_proprietary", "Pre-Standard Draft"),
     (re.compile(r"\bcecpq2\b|frodokem|classic[-_]?mceliece|\bbike\b|\bhqc\b", re.I), "Experimental-PQC", "Experimental/Proprietary", "key_establishment", True, "experimental_or_proprietary", "Experimental / Proprietary"),
+    # Legacy Classical Asymmetric (Shor-vulnerable — explicitly distinguished from standardized & experimental PQC)
+    (re.compile(r"\b(?:rsa|dsa|dh|dhe|ecdhe|ecdsa|ed25519|ed448|x25519|x448|secp256r1|secp384r1|secp521r1)\b", re.I), "Classical-Legacy", "Classical Asymmetric", "key_establishment_or_signature", False, "legacy", "Pre-PQC Classical"),
 )
 
 
@@ -101,6 +103,11 @@ class PqcDiscoveryRecord(BaseModel):
     protocol: str
     state: PqcObservationState
     mechanisms: list[dict[str, Any]] = Field(default_factory=list)
+    key_establishment_mechanisms: list[dict[str, Any]] = Field(default_factory=list)
+    digital_signature_mechanisms: list[dict[str, Any]] = Field(default_factory=list)
+    certificate_evidence: list[dict[str, Any]] = Field(default_factory=list)
+    library_capabilities: dict[str, Any] = Field(default_factory=dict)
+    protocol_negotiation_evidence: list[dict[str, Any]] = Field(default_factory=list)
     classical_fallback_observed: bool = False
     classical_fallback_mechanism: str | None = None
     scanner_toolchain_capabilities: dict[str, Any] = Field(default_factory=dict)
@@ -171,11 +178,21 @@ def build_pqc_discovery_record(
         final_state = PqcObservationState.NOT_DETECTED_WITHIN_TESTED_CAPABILITIES
         limitations = "No PQC mechanism detected within the scanner toolchain's tested parameter sets; untested PQC mechanisms may still exist."
 
+    kex_mechs = [m for m in classified if m.get("mechanism_role") == "key_establishment"]
+    sig_mechs = [m for m in classified if m.get("mechanism_role") == "signature"]
+    cert_ev = [m for m in classified if m.get("state") == PqcObservationState.CERTIFICATE_PRESENT.value]
+    neg_ev = [m for m in classified if m.get("state") in (PqcObservationState.NEGOTIATED.value, PqcObservationState.HYBRID_NEGOTIATED.value)]
+
     return PqcDiscoveryRecord(
         endpoint=endpoint,
         protocol=protocol,
         state=final_state,
         mechanisms=classified,
+        key_establishment_mechanisms=kex_mechs,
+        digital_signature_mechanisms=sig_mechs,
+        certificate_evidence=cert_ev,
+        library_capabilities=toolchain_info,
+        protocol_negotiation_evidence=neg_ev,
         classical_fallback_observed=bool(classical_fallback_mechanism),
         classical_fallback_mechanism=classical_fallback_mechanism,
         scanner_toolchain_capabilities=toolchain_info,
