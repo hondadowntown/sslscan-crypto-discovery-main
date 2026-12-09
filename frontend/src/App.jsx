@@ -27,6 +27,13 @@ import ProgressReportingPage from './pages/ProgressReportingPage.jsx';
 import UsersAdminPage from './pages/UsersAdminPage.jsx';
 import RolesPermissionsPage from './pages/RolesPermissionsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
+import {
+  AlgorithmInventoryView,
+  CertificateInventoryView,
+  CryptographicKeysView,
+  CryptoRegisterView,
+  DependencyGraphView,
+} from './pages/CryptographicInventoryViews.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import ScanInspectDrawer from './components/ScanInspectDrawer.jsx';
 
@@ -62,6 +69,14 @@ const NAV_DRIVE = [
   { id: 'reporting', label: 'Progress & Reporting' },
 ];
 
+const NAV_CRYPTO_INV = [
+  { id: 'crypto_register', label: 'Cryptographic Asset Register' },
+  { id: 'algorithm_inventory', label: 'Algorithm Inventory' },
+  { id: 'certificate_inventory', label: 'Certificate Inventory' },
+  { id: 'cryptographic_keys', label: 'Cryptographic Keys' },
+  { id: 'dependencies', label: 'Dependencies' },
+];
+
 const NAV_ADMIN = [
   { id: 'users', label: 'Users' },
   { id: 'roles', label: 'Role / Permission' },
@@ -80,10 +95,11 @@ const ALL_TABS = [
   { id: 'overview', label: 'Overview', group: 'Overview', stage: 'discover' },
   ...NAV_DEFINE.map((t) => ({ ...t, group: '01 Define', stage: 'define' })),
   ...NAV_DISCOVER.map((t) => ({ ...t, group: '02 Discover', stage: 'discover' })),
-  ...NAV_DIAGNOSE.map((t) => ({ ...t, group: '03 Diagnose', stage: 'diagnose' })),
-  ...NAV_DESIGN.map((t) => ({ ...t, group: '04 Design', stage: 'design' })),
-  ...NAV_DRIVE.map((t) => ({ ...t, group: '05 Drive', stage: 'drive' })),
-  ...NAV_ADMIN.map((t) => ({ ...t, group: '06 Administration', stage: 'admin' })),
+  ...NAV_CRYPTO_INV.map((t) => ({ ...t, group: '03 Cryptographic Inventory', stage: 'discover' })),
+  ...NAV_DIAGNOSE.map((t) => ({ ...t, group: '04 Diagnose', stage: 'diagnose' })),
+  ...NAV_DESIGN.map((t) => ({ ...t, group: '05 Design', stage: 'design' })),
+  ...NAV_DRIVE.map((t) => ({ ...t, group: '06 Drive', stage: 'drive' })),
+  ...NAV_ADMIN.map((t) => ({ ...t, group: '07 Administration', stage: 'admin' })),
 ];
 
 function getTabFromHash() {
@@ -1052,6 +1068,26 @@ export default function App() {
 
         {tab === 'settings' && (
           <SettingsPage theme={theme} setTheme={setTheme} username={loginForm.username} />
+        )}
+
+        {tab === 'crypto_register' && (
+          <CryptoRegisterView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard} />
+        )}
+
+        {tab === 'algorithm_inventory' && (
+          <AlgorithmInventoryView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard} />
+        )}
+
+        {tab === 'certificate_inventory' && (
+          <CertificateInventoryView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard} />
+        )}
+
+        {tab === 'cryptographic_keys' && (
+          <CryptographicKeysView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard} />
+        )}
+
+        {tab === 'dependencies' && (
+          <DependencyGraphView enterpriseData={enterpriseDashboard} />
         )}
       </main>
 

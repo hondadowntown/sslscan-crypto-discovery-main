@@ -5757,3 +5757,53 @@ summary { color: #17447e; font-weight: 650; padding: 4px 0; }
   color: #93c5fd !important;
   border-color: #334155 !important;
 }
+
+[data-theme="dark"] .ent-table-card,
+[data-theme="dark"] .ent-modal-panel,
+[data-theme="dark"] .ent-graph-canvas-wrap,
+[data-theme="dark"] .ent-state-box {
+  background: #111827 !important;
+  border-color: #1f2937 !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .ent-pill-tab:not(.ent-pill-tab-active),
+[data-theme="dark"] .ent-btn-secondary,
+[data-theme="dark"] .ent-btn-ghost {
+  background: #1e293b !important;
+  color: #e2e8f0 !important;
+  border-color: #334155 !important;
+}
+
+/* Prevent page-level horizontal overflow; confine horizontal scroll inside tables */
+html,
+body {
+  overflow-x: hidden;
+}
+
+.shell > main,
+.eng-shell,
+.eng-panel,
+.ent-table-card {
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+
+.eng-panel,
+.ent-table-card {
+  overflow: hidden;
+}
+
+.ent-table-scroll {
+  display: block;
+  width: 100% !important;
+  max-width: 100% !important;
+  overflow-x: auto !important;
+  overflow-y: visible;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ent-table-scroll .ent-table {
+  width: max-content;
+  min-width: 100%;
+}

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 
 function Icon({ name, className = 'nav-icon' }) {
   const props = {
@@ -64,6 +64,7 @@ function Icon({ name, className = 'nav-icon' }) {
 
 const SIDEBAR_GROUPS = [
   {
+    id: 'define',
     title: '01 Define',
     icon: 'target',
     items: [
@@ -73,6 +74,7 @@ const SIDEBAR_GROUPS = [
     ],
   },
   {
+    id: 'discover',
     title: '02 Discover',
     icon: 'search',
     items: [
@@ -85,7 +87,20 @@ const SIDEBAR_GROUPS = [
     ],
   },
   {
-    title: '03 Diagnose',
+    id: 'crypto_inv',
+    title: '03 Cryptographic Inventory',
+    icon: 'key',
+    items: [
+      { key: 'ci-register', tab: 'crypto_register', label: 'Cryptographic Asset Register', icon: 'key' },
+      { key: 'ci-algorithms', tab: 'algorithm_inventory', label: 'Algorithm Inventory', icon: 'flask' },
+      { key: 'ci-certs', tab: 'certificate_inventory', label: 'Certificate Inventory', icon: 'shield-check' },
+      { key: 'ci-keys', tab: 'cryptographic_keys', label: 'Cryptographic Keys', icon: 'key' },
+      { key: 'ci-deps', tab: 'dependencies', label: 'Dependencies', icon: 'network' },
+    ],
+  },
+  {
+    id: 'diagnose',
+    title: '04 Diagnose',
     icon: 'pulse',
     items: [
       { key: 'diag-pqc', tab: 'readiness', label: 'PQC Readiness', icon: 'shield-check' },
@@ -94,7 +109,8 @@ const SIDEBAR_GROUPS = [
     ],
   },
   {
-    title: '04 Design',
+    id: 'design',
+    title: '05 Design',
     icon: 'layers',
     items: [
       { key: 'des-req', tab: 'requirements', label: 'Target Requirements', icon: 'target' },
@@ -103,7 +119,8 @@ const SIDEBAR_GROUPS = [
     ],
   },
   {
-    title: '05 Drive',
+    id: 'drive',
+    title: '06 Drive',
     icon: 'bars',
     items: [
       { key: 'drv-act', tab: 'treatment', label: 'Actions & Milestones', icon: 'check-circle' },
@@ -112,7 +129,8 @@ const SIDEBAR_GROUPS = [
     ],
   },
   {
-    title: '06 Administration',
+    id: 'admin',
+    title: '07 Administration',
     icon: 'gear',
     items: [
       { key: 'admin-users', tab: 'users', label: 'Users', icon: 'users' },
@@ -122,7 +140,29 @@ const SIDEBAR_GROUPS = [
   },
 ];
 
-export default function Sidebar({ tab, activeKey, onSelect, onOpenAdmin }) {
+export default function Sidebar({ tab, activeKey, onSelect }) {
+  const [openGroups, setOpenGroups] = useState(() => {
+    const init = {};
+    SIDEBAR_GROUPS.forEach((g, i) => {
+      init[g.id] = i === 0;
+    });
+    return init;
+  });
+
+  // Automatically open the group containing the currently active tab
+  useEffect(() => {
+    const match = SIDEBAR_GROUPS.find((g) =>
+      g.items.some((it) => (activeKey ? it.key === activeKey : it.tab === tab))
+    );
+    if (match) {
+      setOpenGroups((prev) => (prev[match.id] ? prev : { ...prev, [match.id]: true }));
+    }
+  }, [tab, activeKey]);
+
+  const toggleGroup = (id) => {
+    setOpenGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
   return (
     <aside className="sidebar">
       <div className="brand" onClick={() => onSelect('overview', 'overview')}>
@@ -135,7 +175,7 @@ export default function Sidebar({ tab, activeKey, onSelect, onOpenAdmin }) {
         <button
           type="button"
           className="nav-root-btn"
-          aria-current={activeKey === 'overview' ? 'page' : undefined}
+          aria-current={activeKey === 'overview' || (!activeKey && tab === 'overview') ? 'page' : undefined}
           onClick={() => onSelect('overview', 'overview')}
         >
           <Icon name="home" />
@@ -143,32 +183,61 @@ export default function Sidebar({ tab, activeKey, onSelect, onOpenAdmin }) {
         </button>
       </nav>
 
-      {SIDEBAR_GROUPS.map((group) => (
-        <div key={group.title} className="sidebar-group">
-          <hr className="sidebar-divider" />
-          <div className="nav-stage-head">
-            <Icon name={group.icon} className="nav-stage-icon" />
-            <span>{group.title}</span>
-          </div>
-          <nav className="nav-sublist" aria-label={group.title}>
-            {group.items.map((item) => {
-              const isCurrent = activeKey ? activeKey === item.key : tab === item.tab;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  className="nav-sub-btn"
-                  aria-current={isCurrent ? 'page' : undefined}
-                  onClick={() => onSelect(item.tab, item.key)}
-                >
-                  <Icon name={item.icon} className="nav-sub-icon" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-      ))}
+      <div style={{ flex: 1, overflowY: 'auto', paddingRight: 2 }}>
+        {SIDEBAR_GROUPS.map((group) => {
+          const isOpen = Boolean(openGroups[group.id]);
+          const hasActiveChild = group.items.some((it) => (activeKey ? it.key === activeKey : it.tab === tab));
+          return (
+            <div key={group.id} className="sidebar-group">
+              <hr className="sidebar-divider" />
+              <button
+                type="button"
+                className="nav-stage-head"
+                onClick={() => toggleGroup(group.id)}
+                aria-expanded={isOpen}
+                style={{
+                  width: '100%',
+                  background: 'transparent',
+                  border: 'none',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  textAlign: 'left',
+                  color: hasActiveChild ? '#ffffff' : undefined,
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <Icon name={group.icon} className="nav-stage-icon" />
+                  <span>{group.title}</span>
+                </span>
+                <span style={{ fontSize: 11, opacity: 0.75 }} aria-hidden="true">
+                  {isOpen ? '▾' : '▸'}
+                </span>
+              </button>
+              {isOpen && (
+                <nav className="nav-sublist" aria-label={group.title}>
+                  {group.items.map((item) => {
+                    const isCurrent = activeKey ? activeKey === item.key : tab === item.tab;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        className="nav-sub-btn"
+                        aria-current={isCurrent ? 'page' : undefined}
+                        onClick={() => onSelect(item.tab, item.key)}
+                      >
+                        <Icon name={item.icon} className="nav-sub-icon" />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </aside>
   );
 }
