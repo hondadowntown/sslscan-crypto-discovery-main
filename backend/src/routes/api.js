@@ -629,6 +629,59 @@ router.post('/scopes', requireAdminAuth, async (req, res) => {
   }
 });
 
+router.put('/scopes/:id', requireAdminAuth, async (req, res) => {
+  const {
+    application_name: applicationName = '',
+    environment = 'Production',
+    deployment_model: deploymentModel = 'Hybrid',
+    items,
+  } = req.body || {};
+  if (!String(applicationName).trim()) {
+    return res.status(400).json({ error: 'Application / System Name is required.' });
+  }
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'Provide at least one target or subnet.' });
+  }
+
+  const { expandedItems, errors } = expandScopeItems(items);
+  if (expandedItems.length === 0 && errors.length > 0) {
+    return res.status(400).json({ error: errors[0].error, errors });
+  }
+  if (expandedItems.length > 500) {
+    return res.status(400).json({ error: 'Maximum 500 targets per scope.' });
+  }
+
+  for (const item of expandedItems) {
+    const scanMode = String(item.scan_mode || 'tls').trim().toLowerCase();
+    if (scanMode !== 'cbom-lens') {
+      parseTarget(item.host || item.hostname || item.ip_address, item.port ?? 0);
+    }
+  }
+
+  try {
+    const [result] = await pool.execute(
+      `UPDATE scan_scopes
+       SET application_name = ?, environment = ?, deployment_model = ?, items_json = ?, target_count = ?
+       WHERE id = ?`,
+      [
+        String(applicationName).trim(),
+        String(environment).trim(),
+        String(deploymentModel).trim(),
+        JSON.stringify(expandedItems),
+        expandedItems.length,
+        req.params.id,
+      ]
+    );
+    if (!result.affectedRows) {
+      return res.status(404).json({ error: 'Scope not found.' });
+    }
+    await recordAudit(req.actor || 'admin', 'scope_updated', req.params.id, `Updated scope "${applicationName}" (${expandedItems.length} target(s))`);
+    res.json({ ok: true, id: req.params.id, target_count: expandedItems.length, status: 'Updated' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.post('/scopes/start', requireAdminAuth, async (req, res) => {
   const scopeIds = Array.isArray(req.body?.scope_ids) ? req.body.scope_ids.filter(Boolean) : [];
   if (scopeIds.length === 0) {

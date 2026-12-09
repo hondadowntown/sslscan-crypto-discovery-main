@@ -176,6 +176,7 @@ export default function App() {
   const [scopes, setScopes] = useState(() => defaultScopesForModel(INITIAL_SCOPE_FORM.deployment_model));
   const [savedScopes, setSavedScopes] = useState([]);
   const [activeScopeId, setActiveScopeId] = useState('');
+  const [editingScopeId, setEditingScopeId] = useState('');
   const [startingScopes, setStartingScopes] = useState(false);
 
   async function loadAll() {
@@ -256,6 +257,120 @@ export default function App() {
     setAdminTokenInput('');
     setIsAuthenticated(false);
     setShowAccountDrawer(false);
+  }
+
+  function handleEditScope(savedScope) {
+    if (!savedScope) return;
+    const rawItems = Array.isArray(savedScope.items)
+      ? savedScope.items
+      : (typeof savedScope.items_json === 'string' ? JSON.parse(savedScope.items_json || '[]') : []);
+    const first = rawItems[0] || {};
+    const ec = first.engine_configs && typeof first.engine_configs === 'object' ? first.engine_configs : {};
+    const authC = ec.authenticated || {};
+    const cloudC = ec.cloud || {};
+    const swC = ec.software || {};
+    const kmsC = ec.key_management || {};
+
+    const nextForm = {
+      ...INITIAL_SCOPE_FORM,
+      application_name: savedScope.application_name || first.application_name || '',
+      environment: savedScope.environment || first.environment || 'Production',
+      deployment_model: savedScope.deployment_model || first.deployment_type || 'Hybrid',
+      application_criticality: first.application_criticality || 'Unknown',
+      data_classification: first.data_classification || 'Unknown',
+      confidentiality_period: first.confidentiality_period || 'Unknown',
+      timeout: first.timeout ?? 10,
+      certificate: first.certificate !== undefined ? Boolean(first.certificate) : true,
+      groups: first.groups !== undefined ? Boolean(first.groups) : true,
+      signatures: first.signatures !== undefined ? Boolean(first.signatures) : true,
+      authorized: true,
+      discovery_engines: Array.isArray(first.discovery_engines) && first.discovery_engines.length
+        ? first.discovery_engines
+        : INITIAL_SCOPE_FORM.discovery_engines,
+      engine_configs: {
+        authenticated: {
+          separately_authorized: Boolean(authC.separately_authorized),
+          domains: Array.isArray(authC.domains) && authC.domains.length ? authC.domains : ['linux'],
+          username: authC.username || '',
+          credential_ref: authC.credential_ref || '',
+          target_override: authC.target_override || '',
+        },
+        cloud: {
+          separately_authorized: Boolean(cloudC.separately_authorized),
+          provider_id: cloudC.provider_id || 'aws',
+          account_id: cloudC.account_id || '',
+          regions_text: Array.isArray(cloudC.regions) ? cloudC.regions.join(', ') : '',
+          credential_ref: cloudC.credential_ref || '',
+        },
+        software: {
+          separately_authorized: Boolean(swC.separately_authorized),
+          artifact_type: swC.artifact_type || 'source',
+          paths_text: Array.isArray(swC.paths) && swC.paths.length ? swC.paths.join(', ') : '/app',
+        },
+        key_management: {
+          separately_authorized: Boolean(kmsC.separately_authorized),
+          provider: kmsC.provider || 'Enterprise PKI / X.509 CA Hierarchy',
+          endpoint: kmsC.endpoint || '',
+          credential_ref: kmsC.credential_ref || '',
+        },
+      },
+    };
+
+    // Group items back into infrastructure scopes by hosting_platform + location
+    const groupMap = new Map();
+    for (const it of rawItems) {
+      const platform = it.hosting_type || (nextForm.deployment_model === 'On-premises' ? 'On-premises' : 'Amazon Web Services (AWS)');
+      const loc = it.location || '';
+      const key = `${platform}||${loc}`;
+      if (!groupMap.has(key)) {
+        groupMap.set(key, {
+          hosting_platform: platform,
+          location: loc,
+          subnets: [],
+          assets: [],
+        });
+      }
+      const g = groupMap.get(key);
+      const target = String(it.ip_address || it.hostname || it.host || '').trim();
+      const isSubnet = target.includes('/') || it.discovery_method === 'subnet';
+      if (isSubnet && target) {
+        if (!g.subnets.includes(target)) g.subnets.push(target);
+      } else if (target) {
+        g.assets.push({
+          ip_address: target,
+          asset_name: it.asset_name || '',
+          asset_type: it.asset_type || 'Auto-detect',
+          service_ports: it.port && Number(it.port) > 0 ? String(it.port) : '',
+        });
+      }
+    }
+
+    const rebuiltScopes = Array.from(groupMap.values()).map((g) => {
+      const hasSub = g.subnets.length > 0;
+      const hasInd = g.assets.length > 0;
+      return {
+        hosting_platform: g.hosting_platform,
+        location: g.location,
+        discovery_method: hasSub && hasInd ? 'both' : hasSub ? 'subnet' : 'individual',
+        subnet_cidr: g.subnets.join('\n'),
+        fs_paths: '',
+        container_images: '',
+        cbom_version: '1.7',
+        assets: hasInd ? g.assets : [{ ip_address: '', asset_name: '', asset_type: 'Auto-detect', service_ports: '' }],
+      };
+    });
+
+    setEditingScopeId(savedScope.id);
+    setScopeForm(nextForm);
+    setScopes(rebuiltScopes.length ? rebuiltScopes : defaultScopesForModel(nextForm.deployment_model));
+    setMessage({ type: 'ok', text: `Loaded scope "${nextForm.application_name}" for editing.` });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function handleCancelEditScope() {
+    setEditingScopeId('');
+    setScopeForm({ ...INITIAL_SCOPE_FORM });
+    setScopes(defaultScopesForModel(INITIAL_SCOPE_FORM.deployment_model));
   }
 
   async function handleStartScan(e) {
@@ -442,8 +557,9 @@ export default function App() {
         }
       }
 
-      const res = await apiFetch('/api/scopes', {
-        method: 'POST',
+      const isEditing = Boolean(editingScopeId);
+      const res = await apiFetch(isEditing ? `/api/scopes/${editingScopeId}` : '/api/scopes', {
+        method: isEditing ? 'PUT' : 'POST',
         body: JSON.stringify({
           application_name: scopeForm.application_name,
           environment: scopeForm.environment,
@@ -454,13 +570,18 @@ export default function App() {
       });
       setMessage({
         type: 'ok',
-        text: `Scope saved for "${scopeForm.application_name}" (${res.target_count} target(s)). Complete Business Priorities next.`,
+        text: isEditing
+          ? `Scope "${scopeForm.application_name}" updated (${res.target_count} target(s)).`
+          : `Scope saved for "${scopeForm.application_name}" (${res.target_count} target(s)). Complete Business Priorities next.`,
       });
-      setActiveScopeId(res.id);
+      setActiveScopeId(res.id || editingScopeId);
+      setEditingScopeId('');
       setScopeForm({ ...INITIAL_SCOPE_FORM });
       setScopes(defaultScopesForModel(INITIAL_SCOPE_FORM.deployment_model));
       await loadAll();
-      navigate('priorities', 'define-priorities');
+      if (!isEditing) {
+        navigate('priorities', 'define-priorities');
+      }
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
     }
@@ -748,6 +869,11 @@ export default function App() {
             setScopeForm={setScopeForm}
             scopes={scopes}
             setScopes={setScopes}
+            savedScopes={savedScopes}
+            editingScopeId={editingScopeId}
+            onEditScope={handleEditScope}
+            onCancelEdit={handleCancelEditScope}
+            onDeleteScope={handleDeleteScope}
             handleStartScan={handleStartScan}
           />
         )}

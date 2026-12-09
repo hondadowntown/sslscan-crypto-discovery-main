@@ -99,7 +99,18 @@ function countCidrs(raw) {
     .filter(Boolean).length;
 }
 
-export default function NewScanPage({ scopeForm, setScopeForm, scopes, setScopes, handleStartScan }) {
+export default function NewScanPage({
+  scopeForm,
+  setScopeForm,
+  scopes,
+  setScopes,
+  savedScopes = [],
+  editingScopeId = '',
+  onEditScope,
+  onCancelEdit,
+  onDeleteScope,
+  handleStartScan,
+}) {
   const hostingOptions = hostingOptionsForModel(scopeForm.deployment_model);
   const selectedEngines = Array.isArray(scopeForm.discovery_engines)
     ? scopeForm.discovery_engines
@@ -833,9 +844,80 @@ export default function NewScanPage({ scopeForm, setScopeForm, scopes, setScopes
             </div>
 
             <button type="submit" className="eng-submit-btn">
-              <span>Save Scope &amp; Continue</span>
+              <span>{editingScopeId ? 'Update Scope' : 'Save Scope & Continue'}</span>
               <span aria-hidden="true">&rarr;</span>
             </button>
+            {editingScopeId && (
+              <button
+                type="button"
+                className="eng-dashed-btn"
+                style={{ width: '100%', marginTop: 8 }}
+                onClick={onCancelEdit}
+              >
+                Cancel Edit / Create New Scope
+              </button>
+            )}
+          </div>
+
+          {/* Saved / Old Scopes List */}
+          <div className="eng-rail-card" style={{ marginTop: 16 }}>
+            <div className="eng-rail-head" style={{ marginBottom: 12 }}>
+              <span className="eng-rail-kicker">SAVED SCOPES ({savedScopes.length})</span>
+              <h4 style={{ fontSize: 15, marginTop: 2 }}>Existing Assessment Scopes</h4>
+            </div>
+
+            {savedScopes.length === 0 ? (
+              <p className="eng-hint" style={{ margin: 0 }}>
+                No saved scopes yet. Save your first scope to see it listed here for quick editing.
+              </p>
+            ) : (
+              <div className="eng-topo-list" style={{ maxHeight: 360, overflowY: 'auto' }}>
+                {savedScopes.map((sc) => {
+                  const isEditingThis = editingScopeId === sc.id;
+                  return (
+                    <div
+                      className="eng-topo-item"
+                      key={sc.id}
+                      style={{
+                        borderColor: isEditingThis ? 'var(--accent, #2563eb)' : undefined,
+                        background: isEditingThis ? 'rgba(37,99,235,0.06)' : undefined,
+                      }}
+                    >
+                      <div className="eng-topo-line">
+                        <strong style={{ fontSize: 13 }}>{sc.application_name || 'Untitled Scope'}</strong>
+                        <span className="eng-topo-count">{sc.target_count ?? (sc.items?.length || 0)} target(s)</span>
+                      </div>
+                      <small style={{ display: 'block', marginBottom: 8 }}>
+                        {sc.environment || 'Production'} · {sc.deployment_model || 'Hybrid'} · {sc.status || 'Saved'}
+                      </small>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className={`button ${isEditingThis ? 'primary' : ''}`}
+                          style={{ padding: '4px 10px', fontSize: 12 }}
+                          onClick={() => onEditScope && onEditScope(sc)}
+                        >
+                          {isEditingThis ? 'Editing…' : 'Edit'}
+                        </button>
+                        {onDeleteScope && (
+                          <button
+                            type="button"
+                            className="eng-remove-link"
+                            style={{ fontSize: 12 }}
+                            onClick={() => {
+                              if (isEditingThis && onCancelEdit) onCancelEdit();
+                              onDeleteScope(sc.id);
+                            }}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </aside>
       </form>
