@@ -1,0 +1,9 @@
+{
+  "schema_version": "2.0",
+  "job_id": "b1b80b4200b6",
+  "run_id": "RUN-20261203T170217Z-b1b80b4200b6",
+  "stage": "delivery",
+  "generated_at": "2026-12-03T17:08:53.775608+00:00",
+  "status": "succeeded",
+  "idempotency_key": "a932ee6b7a23d0898a586ecee5ca1b7d0f18b6d4417b366e179583d69090c315"
+}

@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document title="SSLScan Results" version="2.2.3-static" web="http://github.com/rbsec/sslscan">
+ <ssltest host="vestoncore.com" sniname="vestoncore.com" port="443">
+  <protocol type="ssl" version="2" enabled="0" />
+  <protocol type="ssl" version="3" enabled="0" />
+  <protocol type="tls" version="1.0" enabled="0" />
+  <protocol type="tls" version="1.1" enabled="0" />
+  <protocol type="tls" version="1.2" enabled="1" />
+  <protocol type="tls" version="1.3" enabled="1" />
+  <fallback supported="1" />
+  <renegotiation supported="0" secure="0" />
+  <compression supported="0" />
+  <heartbleed sslversion="TLSv1.3" vulnerable="0" />
+  <heartbleed sslversion="TLSv1.2" vulnerable="0" />
+  <cipher status="preferred" sslversion="TLSv1.3" bits="128" cipher="TLS_AES_128_GCM_SHA256" id="0x1301" strength="strong" />
+  <cipher status="accepted" sslversion="TLSv1.3" bits="256" cipher="TLS_AES_256_GCM_SHA384" id="0x1302" strength="strong" />
+  <cipher status="accepted" sslversion="TLSv1.3" bits="256" cipher="TLS_CHACHA20_POLY1305_SHA256" id="0x1303" strength="strong" />
+  <cipher status="preferred" sslversion="TLSv1.2" bits="128" cipher="ECDHE-RSA-AES128-GCM-SHA256" id="0xC02F" strength="strong" curve="25519" ecdhebits="253" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="256" cipher="ECDHE-RSA-AES256-GCM-SHA384" id="0xC030" strength="strong" curve="25519" ecdhebits="253" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="256" cipher="ECDHE-RSA-CHACHA20-POLY1305" id="0xCCA8" strength="strong" curve="25519" ecdhebits="253" />
+  <group sslversion="TLSv1.3" bits="128" name="secp256r1 (NIST P-256)" id="0x0017" strength="good" />
+  <group sslversion="TLSv1.3" bits="192" name="secp384r1 (NIST P-384)" id="0x0018" strength="good" />
+  <group sslversion="TLSv1.3" bits="128" name="x25519" id="0x001d" strength="good" />
+  <group sslversion="TLSv1.3" bits="192" name="X25519MLKEM768" id="0x11ec" strength="good" />
+  <group sslversion="TLSv1.2" bits="128" name="secp256r1 (NIST P-256)" id="0x0017" strength="good" />
+  <group sslversion="TLSv1.2" bits="192" name="secp384r1 (NIST P-384)" id="0x0018" strength="good" />
+  <group sslversion="TLSv1.2" bits="128" name="x25519" id="0x001d" strength="good" />
+ <certificates>
+  <certificate type="full">
+   <certificate-blob>
+-----BEGIN CERTIFICATE-----
+MIIFCTCCA/GgAwIBAgISBfjEsgSrZXz05OX3sctthjLnMA0GCSqGSIb3DQEBCwUA
+MDMxCzAJBgNVBAYTAlVTMRYwFAYDVQQKEw1MZXQncyBFbmNyeXB0MQwwCgYDVQQD
+EwNZUjEwHhcNMjYxMDE2MDE0NjE4WhcNMjcwMTE0MDE0NjE3WjAZMRcwFQYDVQQD
+Ew52ZXN0b25jb3JlLmNvbTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEB
+AKzTydN9ZZURcbug5sBM25XPOovFotuUEFQ5O7luLiyrVnWQ73gpkL4/hW/oC9Xk
+fnUHm8VGLGUJO2mm/39GC8MAZSGjZRaVRhIbfFfSup67MNbashcWomHDI5U0xvVx
+Xjx9PYV7YUUih/qFuzuYYLX17aNA1S1YM4jl1kS+jdcIOUiskCteebvHGbxZuo7I
+tMhLjGiClJTRuGoNCDNuiy5Fj7ll2kGmVuFx9FuwQ853BOBrCaxcaUvwQUKrN69D
+jrIzMGY5uwjDYCb6Vfz19kkN0HjNpo3pc60Q6vDRbUpyByAnL0lxrFxg81oZkZO5
+eORo3LIOL3lai5sL7Tail6ECAwEAAaOCAi8wggIrMA4GA1UdDwEB/wQEAwIFoDAT
+BgNVHSUEDDAKBggrBgEFBQcDATAMBgNVHRMBAf8EAjAAMB0GA1UdDgQWBBSlLAEV
+aMvvlIT0v1U/yhIpXaN92TAfBgNVHSMEGDAWgBQfLzW+RhSCzUCxrnksVXj699Ro
++zAzBggrBgEFBQcBAQQnMCUwIwYIKwYBBQUHMAKGF2h0dHA6Ly95cjEuaS5sZW5j
+ci5vcmcvMCsGA1UdEQQkMCKCECoudmVzdG9uY29yZS5jb22CDnZlc3RvbmNvcmUu
+Y29tMBMGA1UdIAQMMAowCAYGZ4EMAQIBMC8GA1UdHwQoMCYwJKAioCCGHmh0dHA6
+Ly95cjEuYy5sZW5jci5vcmcvMTA0LmNybDCCAQwGCisGAQQB1nkCBAIEgf0EgfoA
++AB1AAAaXRocLZN1tkhVePgvcaGubu85fSl8iuMVe8re4aAeAAABoUKZCwoAAAQD
+AEYwRAIgTMpW6OubWzdT4tfjn/zWbsKrxdwIPFLmVUQea7b+w78CIEiOnhPMvStZ
+pOx8vvC//uCwZYHdttO5mzeqzMXhQjabAH8AGouda43XkdHNBUnttgNV1ga2T60w
+23H+eI8Px8j7xLEAAAGhQpkPKwAIAAAFAAk/k8wEAwBIMEYCIQDPQdn1SoJXUMfm
+Jx1/dmmXaPFJyi3Rt3UJ6IvxfyvqhAIhAJPzEvfrkvLv0CjdA8JkU2mmMihXBMtZ
+5E+WeZPc2fVIMA0GCSqGSIb3DQEBCwUAA4IBAQBNLr6AtBz1Ca/ZFPtsb4Xi5YhY
+ZBFsTBsUb5olBgwSLbdrsND48Fzjl9VhvyI3xjvatsfFOEDz98CQVtl88Ynk7yN/
+kST3f0L/f2VYKq88D6FgtZThgCFiM1ZjlhSG2Z2Bxt1PKEndZdYCGWNg1PhiwhZU
+57O+u0EJMJxYO+P8ECONXW+4el+tHp+gxJ20IrtysNLzQhs/7Vm5A3i3VjX4RLxZ
+GnH2gDFvptpO+vCgik1Pk3hJ08mKMBhdFRTjS3z3en1M3jRHg7Ho0yQgFCva95C1
+O1/UQ5Vr6vaU90idfSX/JVgDQ5hwMRb5gr/Dg+L5G1QiFuw59N2dlQR8ZNSM
+-----END CERTIFICATE-----
+   </certificate-blob>
+   <version>2</version>
+   <serial>05:f8:c4:b2:04:ab:65:7c:f4:e4:e5:f7:b1:cb:6d:86:32:e7</serial>
+   <signature-algorithm>    Signature Algorithm: sha256WithRSAEncryption
+</signature-algorithm>
+   <issuer><![CDATA[/C=US/O=Let's Encrypt/CN=YR1]]></issuer>
+   <not-valid-before>Oct 16 01:46:18 2026 GMT</not-valid-before>
+   <not-valid-after>Jan 14 01:46:17 2027 GMT</not-valid-after>
+   <subject><![CDATA[/CN=vestoncore.com]]></subject>
+   <pk-algorithm>NULL</pk-algorithm>
+   <pk error="false" type="RSA" bits="2048">
+    RSA Public-Key: (2048 bit)
+    Modulus:
+        00:ac:d3:c9:d3:7d:65:95:11:71:bb:a0:e6:c0:4c:
+        db:95:cf:3a:8b:c5:a2:db:94:10:54:39:3b:b9:6e:
+        2e:2c:ab:56:75:90:ef:78:29:90:be:3f:85:6f:e8:
+        0b:d5:e4:7e:75:07:9b:c5:46:2c:65:09:3b:69:a6:
+        ff:7f:46:0b:c3:00:65:21:a3:65:16:95:46:12:1b:
+        7c:57:d2:ba:9e:bb:30:d6:da:b2:17:16:a2:61:c3:
+        23:95:34:c6:f5:71:5e:3c:7d:3d:85:7b:61:45:22:
+        87:fa:85:bb:3b:98:60:b5:f5:ed:a3:40:d5:2d:58:
+        33:88:e5:d6:44:be:8d:d7:08:39:48:ac:90:2b:5e:
+        79:bb:c7:19:bc:59:ba:8e:c8:b4:c8:4b:8c:68:82:
+        94:94:d1:b8:6a:0d:08:33:6e:8b:2e:45:8f:b9:65:
+        da:41:a6:56:e1:71:f4:5b:b0:43:ce:77:04:e0:6b:
+        09:ac:5c:69:4b:f0:41:42:ab:37:af:43:8e:b2:33:
+        30:66:39:bb:08:c3:60:26:fa:55:fc:f5:f6:49:0d:
+        d0:78:cd:a6:8d:e9:73:ad:10:ea:f0:d1:6d:4a:72:
+        07:20:27:2f:49:71:ac:5c:60:f3:5a:19:91:93:b9:
+        78:e4:68:dc:b2:0e:2f:79:5a:8b:9b:0b:ed:36:a2:
+        97:a1
+    Exponent: 65537 (0x10001)
+   </pk>
+   <X509v3-Extensions>
+    <extension name="X509v3 Key Usage" level="critical"><![CDATA[Digital Signature, Key Encipherment]]></extension>
+    <extension name="X509v3 Extended Key Usage"><![CDATA[TLS Web Server Authentication]]></extension>
+    <extension name="X509v3 Basic Constraints" level="critical"><![CDATA[CA:FALSE]]></extension>
+    <extension name="X509v3 Subject Key Identifier"><![CDATA[A5:2C:01:15:68:CB:EF:94:84:F4:BF:55:3F:CA:12:29:5D:A3:7D:D9]]></extension>
+    <extension name="X509v3 Authority Key Identifier"><![CDATA[1F:2F:35:BE:46:14:82:CD:40:B1:AE:79:2C:55:78:FA:F7:D4:68:FB]]></extension>
+    <extension name="Authority Information Access"><![CDATA[CA Issuers - URI:http://yr1.i.lencr.org/]]></extension>
+    <extension name="X509v3 Subject Alternative Name"><![CDATA[DNS:*.vestoncore.com, DNS:vestoncore.com]]></extension>
+    <extension name="X509v3 Certificate Policies"><![CDATA[Policy: 2.23.140.1.2.1]]></extension>
+    <extension name="X509v3 CRL Distribution Points"><![CDATA[Full Name:
+  URI:http://yr1.c.lencr.org/104.crl
+]]></extension>
+    <extension name="CT Precertificate SCTs"><![CDATA[Signed Certificate Timestamp:
+    Version   : v1 (0x0)
+    Log ID    : 00:1A:5D:1A:1C:2D:93:75:B6:48:55:78:F8:2F:71:A1:
+                AE:6E:EF:39:7D:29:7C:8A:E3:15:7B:CA:DE:E1:A0:1E
+    Timestamp : Oct 16 02:44:48.522 2026 GMT
+    Extensions: none
+    Signature : ecdsa-with-SHA256
+                30:44:02:20:4C:CA:56:E8:EB:9B:5B:37:53:E2:D7:E3:
+                9F:FC:D6:6E:C2:AB:C5:DC:08:3C:52:E6:55:44:1E:6B:
+                B6:FE:C3:BF:02:20:48:8E:9E:13:CC:BD:2B:59:A4:EC:
+                7C:BE:F0:BF:FE:E0:B0:65:81:DD:B6:D3:B9:9B:37:AA:
+                CC:C5:E1:42:36:9B
+Signed Certificate Timestamp:
+    Version   : v1 (0x0)
+    Log ID    : 1A:8B:9D:6B:8D:D7:91:D1:CD:05:49:ED:B6:03:55:D6:
+                06:B6:4F:AD:30:DB:71:FE:78:8F:0F:C7:C8:FB:C4:B1
+    Timestamp : Oct 16 02:44:49.579 2026 GMT
+    Extensions: 00:00:05:00:09:3F:93:CC
+    Signature : ecdsa-with-SHA256
+                30:46:02:21:00:CF:41:D9:F5:4A:82:57:50:C7:E6:27:
+                1D:7F:76:69:97:68:F1:49:CA:2D:D1:B7:75:09:E8:8B:
+                F1:7F:2B:EA:84:02:21:00:93:F3:12:F7:EB:92:F2:EF:
+                D0:28:DD:03:C2:64:53:69:A6:32:28:57:04:CB:59:E4:
+                4F:96:79:93:DC:D9:F5:48]]></extension>
+   </X509v3-Extensions>
+  </certificate>
+  <certificate type="short">
+   <signature-algorithm>sha256WithRSAEncryption</signature-algorithm>
+   <pk error="false" type="RSA" bits="2048" />
+   <subject><![CDATA[vestoncore.com]]></subject>
+   <altnames><![CDATA[DNS:*.vestoncore.com, DNS:vestoncore.com]]></altnames>
+   <issuer><![CDATA[YR1]]></issuer>
+   <self-signed>false</self-signed>
+   <not-valid-before>Oct 16 01:46:18 2026 GMT</not-valid-before>
+   <not-yet-valid>false</not-yet-valid>
+   <not-valid-after>Jan 14 01:46:17 2027 GMT</not-valid-after>
+   <expired>false</expired>
+  </certificate>
+ </certificates>
+ </ssltest>
+</document>

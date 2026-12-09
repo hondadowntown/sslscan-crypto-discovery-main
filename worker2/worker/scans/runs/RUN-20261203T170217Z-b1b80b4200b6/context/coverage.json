@@ -1,0 +1,10 @@
+{
+  "status": "discovered",
+  "live_assets_count": 20,
+  "observations_count": 282,
+  "attempted_checks": 13,
+  "unsupported_checks": 2,
+  "unsupported_tools": [
+    "nmap"
+  ]
+}

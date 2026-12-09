@@ -1,0 +1,778 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:14ddd3b1-e87e-405d-a331-ac269e238e9d",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-03T11:58:23.092038+00:00",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "cryptoinv-agent-standalone",
+          "version": "2.0"
+        },
+        {
+          "type": "application",
+          "name": "sslscan",
+          "version": "2.2.3-static"
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "collector.job_id",
+        "value": "429d6956a61c"
+      },
+      {
+        "name": "collector.mode",
+        "value": "standalone"
+      }
+    ]
+  },
+  "components": [
+    {
+      "bom-ref": "cert:a38a0f7ad17e62fb",
+      "type": "cryptographic-asset",
+      "name": "/CN=example.com",
+      "cryptoProperties": {
+        "assetType": "certificate",
+        "certificateProperties": {
+          "subjectName": "/CN=example.com",
+          "issuerName": "/C=US/O=SSL Corporation/CN=Cloudflare TLS Issuing ECC CA 3",
+          "notValidBefore": "Nov 24 23:48:34 2026 GMT",
+          "notValidAfter": "Feb 22 23:53:08 2027 GMT",
+          "certificateFormat": "X.509"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "cert:485836f9882525a9",
+      "type": "cryptographic-asset",
+      "name": "example.com",
+      "cryptoProperties": {
+        "assetType": "certificate",
+        "certificateProperties": {
+          "subjectName": "example.com",
+          "issuerName": "Cloudflare TLS Issuing ECC CA 3",
+          "notValidBefore": "Nov 24 23:48:34 2026 GMT",
+          "notValidAfter": "Feb 22 23:53:08 2027 GMT",
+          "certificateFormat": "X.509"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:e5deff7e9e95a75d",
+      "type": "cryptographic-asset",
+      "name": "secp256r1 (NIST P-256)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:1b9303f8e1f94eb7",
+      "type": "cryptographic-asset",
+      "name": "secp384r1 (NIST P-384)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:6e9e6c56b27647e0",
+      "type": "cryptographic-asset",
+      "name": "secp521r1 (NIST P-521)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:5b8c05664827f0ee",
+      "type": "cryptographic-asset",
+      "name": "x25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:1242a7563d14c3f9",
+      "type": "cryptographic-asset",
+      "name": "X25519MLKEM768",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem",
+          "algorithmFamily": "ML-KEM"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:a049651d0f83c990",
+      "type": "cryptographic-asset",
+      "name": "TLS_AES_128_GCM_SHA256 (TLSv1.3)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "parameterSetIdentifier": "128"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:5bd5db0ff14fdf9b",
+      "type": "cryptographic-asset",
+      "name": "TLS_AES_256_GCM_SHA384 (TLSv1.3)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:f14987c2c2f8ec49",
+      "type": "cryptographic-asset",
+      "name": "TLS_CHACHA20_POLY1305_SHA256 (TLSv1.3)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:fa711ef42197b9c3",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-ECDSA-CHACHA20-POLY1305 (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:ff023913301b16a3",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-ECDSA-AES128-GCM-SHA256 (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "parameterSetIdentifier": "128"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:9453a32a52b7cefa",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-ECDSA-AES128-SHA (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "128"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:b1888bc828db9773",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-ECDSA-AES256-GCM-SHA384 (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:5aacd70b7d04df66",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-ECDSA-AES256-SHA (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:4bf576a8f4c8650b",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-ECDSA-AES128-SHA256 (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "128"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:88c32a10cdfc195f",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-ECDSA-AES256-SHA384 (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:10bb642ac03c398a",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-RSA-CHACHA20-POLY1305 (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:ddf18b197d6b8829",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-RSA-AES128-GCM-SHA256 (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "parameterSetIdentifier": "128"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:b93a8932d9333325",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-RSA-AES128-SHA (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "128"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:59cb31be33d12094",
+      "type": "cryptographic-asset",
+      "name": "AES128-GCM-SHA256 (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "parameterSetIdentifier": "128"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:26e0ff650deae0b7",
+      "type": "cryptographic-asset",
+      "name": "AES128-SHA (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "128"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:c588ee6eeb564795",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-RSA-AES256-GCM-SHA384 (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:87bdc6489c4a152e",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-RSA-AES256-SHA (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:6379c10f8c548b46",
+      "type": "cryptographic-asset",
+      "name": "AES256-GCM-SHA384 (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:f523354f8516d5bb",
+      "type": "cryptographic-asset",
+      "name": "AES256-SHA (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:c6d4e01ac5eadc9f",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-RSA-AES128-SHA256 (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "128"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:3b4423e3364b3cd9",
+      "type": "cryptographic-asset",
+      "name": "AES128-SHA256 (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "128"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:67b4516bc6e9c48f",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-RSA-AES256-SHA384 (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:bf765e3b6b70f30a",
+      "type": "cryptographic-asset",
+      "name": "AES256-SHA256 (TLSv1.2)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:00f50e9cabdba50c",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-RSA-AES128-SHA (TLSv1.1)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "128"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:b1904e97e7c3879d",
+      "type": "cryptographic-asset",
+      "name": "AES128-SHA (TLSv1.1)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "128"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:be25644b4b4ee2b6",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-RSA-AES256-SHA (TLSv1.1)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:98c8465869259923",
+      "type": "cryptographic-asset",
+      "name": "AES256-SHA (TLSv1.1)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:1c78b4fb3404a15d",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-RSA-AES128-SHA (TLSv1.0)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "128"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:6c9d34a7337c1f1e",
+      "type": "cryptographic-asset",
+      "name": "AES128-SHA (TLSv1.0)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "128"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:3f168e70f8a377c6",
+      "type": "cryptographic-asset",
+      "name": "ECDHE-RSA-AES256-SHA (TLSv1.0)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:8afb97a5d219f58d",
+      "type": "cryptographic-asset",
+      "name": "AES256-SHA (TLSv1.0)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "alg:0e604c8c2dd519b6",
+      "type": "cryptographic-asset",
+      "name": "DES-CBC3-SHA (TLSv1.0)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "112"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "example.com:443"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document title="SSLScan Results" version="2.1.5" web="http://github.com/rbsec/sslscan">
+ <ssltest host="192.168.2.105" sniname="192.168.2.105" port="443">
+  <protocol type="ssl" version="2" enabled="0" />
+  <protocol type="ssl" version="3" enabled="0" />
+  <protocol type="tls" version="1.0" enabled="0" />
+  <protocol type="tls" version="1.1" enabled="1" />
+  <protocol type="tls" version="1.2" enabled="1" />
+  <protocol type="tls" version="1.3" enabled="0" />
+  <fallback supported="1" />
+  <renegotiation supported="0" secure="0" />
+  <compression supported="0" />
+  <heartbleed sslversion="TLSv1.2" vulnerable="0" />
+  <heartbleed sslversion="TLSv1.1" vulnerable="0" />
+  <cipher status="preferred" sslversion="TLSv1.2" bits="256" cipher="DHE-RSA-AES256-GCM-SHA384" id="0x009F" strength="strong" dhebits="2048" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="128" cipher="DHE-RSA-AES128-GCM-SHA256" id="0x009E" strength="strong" dhebits="2048" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="256" cipher="DHE-RSA-AES256-SHA256" id="0x006B" strength="acceptable" dhebits="2048" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="128" cipher="DHE-RSA-AES128-SHA256" id="0x0067" strength="acceptable" dhebits="2048" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="256" cipher="DHE-RSA-AES256-SHA" id="0x0039" strength="acceptable" dhebits="2048" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="128" cipher="DHE-RSA-AES128-SHA" id="0x0033" strength="acceptable" dhebits="2048" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="256" cipher="AES256-GCM-SHA384" id="0x009D" strength="acceptable" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="128" cipher="AES128-GCM-SHA256" id="0x009C" strength="acceptable" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="256" cipher="AES256-SHA256" id="0x003D" strength="acceptable" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="128" cipher="AES128-SHA256" id="0x003C" strength="acceptable" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="256" cipher="AES256-SHA" id="0x0035" strength="acceptable" />
+  <cipher status="accepted" sslversion="TLSv1.2" bits="128" cipher="AES128-SHA" id="0x002F" strength="acceptable" />
+  <cipher status="preferred" sslversion="TLSv1.1" bits="256" cipher="DHE-RSA-AES256-SHA" id="0x0039" strength="acceptable" dhebits="2048" />
+  <cipher status="accepted" sslversion="TLSv1.1" bits="128" cipher="DHE-RSA-AES128-SHA" id="0x0033" strength="acceptable" dhebits="2048" />
+  <cipher status="accepted" sslversion="TLSv1.1" bits="256" cipher="AES256-SHA" id="0x0035" strength="acceptable" />
+  <cipher status="accepted" sslversion="TLSv1.1" bits="128" cipher="AES128-SHA" id="0x002F" strength="acceptable" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="rsa_pkcs1_sha1" id="0x0201" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="dsa_sha1" id="0x0202" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="rsa_pkcs1_sha224" id="0x0301" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="dsa_sha224" id="0x0302" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="rsa_pkcs1_sha256" id="0x0401" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="dsa_sha256" id="0x0402" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="rsa_pkcs1_sha384" id="0x0501" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="dsa_sha384" id="0x0502" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="rsa_pkcs1_sha512" id="0x0601" />
+  <connection-signature-algorithm sslversion="TLSv1.2" name="dsa_sha512" id="0x0602" />
+ <certificates>
+  <certificate type="full">
+   <certificate-blob>
+-----BEGIN CERTIFICATE-----
+MIICgDCCAemgAwIBAgIBATANBgkqhkiG9w0BAQsFADCBhTELMAkGA1UEBhMCQ04x
+CzAJBgNVBAgMAlpKMQswCQYDVQQHDAJIWjEpMCcGA1UEAwwgMzg3ZWYxZGQxY2E2
+MDI0N2Y5OTIxODMyMzZhZDY5ZTgxGjAYBgNVBAsMEWVtYmVkZGVkc29mdGV3YXJl
+MRUwEwYJKoZIhvcNAQkBFgZjb20uY24wHhcNMjEwNDIzMTAyMjE5WhcNMjQwNDIy
+MTAyMjE5WjCBhTELMAkGA1UEBhMCQ04xCzAJBgNVBAgMAlpKMQswCQYDVQQHDAJI
+WjEpMCcGA1UEAwwgMzg3ZWYxZGQxY2E2MDI0N2Y5OTIxODMyMzZhZDY5ZTgxGjAY
+BgNVBAsMEWVtYmVkZGVkc29mdGV3YXJlMRUwEwYJKoZIhvcNAQkBFgZjb20uY24w
+gZ8wDQYJKoZIhvcNAQEBBQADgY0AMIGJAoGBAMHdMKScET0C4XH7hRizxkeDUplM
+VCqAlUDDOKcJmbUS1gPHALNgbR/bUmTHvjSDQy1bDx/TvPJtGJ8Mm5I1l7szFT2/
+7OpjfVaW+opcr0jgbluPYadjHbU2vyNahNVejd1wzv/KT4bz7+lkDeFaRkgICnu8
+PyqwYN3H0RlRhY9hAgMBAAEwDQYJKoZIhvcNAQELBQADgYEAtQwXCQq91GqtUuAv
+npVb+BS9M5tr54rq/YH5J0oxGfo24mToCmZTXyaTJqb3q4GzaSiKWgzrCoyc2MHJ
+RqzZJjXn0AkfMXuj3cxq+7kXCcSy3HegxcnIvgL3Lo1AN5BjLGlcXxarz3ASfmKs
+N3NtY8yZkCSrE4V95B5iXdlsLtw=
+-----END CERTIFICATE-----
+   </certificate-blob>
+   <version>2</version>
+   <serial>1 (0x1)</serial>
+   <signature-algorithm>    Signature Algorithm: sha256WithRSAEncryption
+</signature-algorithm>
+   <issuer><![CDATA[/C=CN/ST=ZJ/L=HZ/CN=387ef1dd1ca60247f992183236ad69e8/OU=embeddedsofteware/emailAddress=com.cn]]></issuer>
+   <not-valid-before>Apr 23 10:22:19 2021 GMT</not-valid-before>
+   <not-valid-after>Apr 22 10:22:19 2024 GMT</not-valid-after>
+   <subject><![CDATA[/C=CN/ST=ZJ/L=HZ/CN=387ef1dd1ca60247f992183236ad69e8/OU=embeddedsofteware/emailAddress=com.cn]]></subject>
+   <pk-algorithm>NULL</pk-algorithm>
+   <pk error="false" type="RSA" bits="1024">
+    RSA Public-Key: (1024 bit)
+    Modulus:
+        00:c1:dd:30:a4:9c:11:3d:02:e1:71:fb:85:18:b3:
+        c6:47:83:52:99:4c:54:2a:80:95:40:c3:38:a7:09:
+        99:b5:12:d6:03:c7:00:b3:60:6d:1f:db:52:64:c7:
+        be:34:83:43:2d:5b:0f:1f:d3:bc:f2:6d:18:9f:0c:
+        9b:92:35:97:bb:33:15:3d:bf:ec:ea:63:7d:56:96:
+        fa:8a:5c:af:48:e0:6e:5b:8f:61:a7:63:1d:b5:36:
+        bf:23:5a:84:d5:5e:8d:dd:70:ce:ff:ca:4f:86:f3:
+        ef:e9:64:0d:e1:5a:46:48:08:0a:7b:bc:3f:2a:b0:
+        60:dd:c7:d1:19:51:85:8f:61
+    Exponent: 65537 (0x10001)
+   </pk>
+  </certificate>
+  <certificate type="short">
+   <signature-algorithm>sha256WithRSAEncryption</signature-algorithm>
+   <pk error="false" type="RSA" bits="1024" />
+   <subject><![CDATA[387ef1dd1ca60247f992183236ad69e8]]></subject>
+   <issuer><![CDATA[387ef1dd1ca60247f992183236ad69e8]]></issuer>
+   <self-signed>true</self-signed>
+   <not-valid-before>Apr 23 10:22:19 2021 GMT</not-valid-before>
+   <not-yet-valid>false</not-yet-valid>
+   <not-valid-after>Apr 22 10:22:19 2024 GMT</not-valid-after>
+   <expired>true</expired>
+  </certificate>
+ </certificates>
+ </ssltest>
+</document>

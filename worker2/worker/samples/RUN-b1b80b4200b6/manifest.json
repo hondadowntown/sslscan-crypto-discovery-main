@@ -1,0 +1,103 @@
+{
+  "job_id": "b1b80b4200b6",
+  "timestamp": "2026-12-03T16:08:53Z",
+  "status": "Completed with Warnings",
+  "scope": "192.168.2.0/24",
+  "network_id": "lan-192-168-2",
+  "scanner_id": "docker-sslscan-worker",
+  "agent_version": "2.0.0",
+  "cbom_schema_version": "1.7",
+  "rules_version": "1.0.0",
+  "application": "RentCar",
+  "environment": "Development",
+  "hosting_type": "On-premises",
+  "timing": {
+    "created_at": "2026-12-03T16:00:17Z",
+    "queued_at": "2026-12-03T16:00:17Z",
+    "started_at": "2026-12-03T16:02:17Z",
+    "finished_at": "2026-12-03T16:08:53Z",
+    "execution_duration_seconds": 396.26,
+    "queue_duration_seconds": 119.58,
+    "total_wall_seconds": 515.85
+  },
+  "counts": {
+    "live_hosts": 20,
+    "total_addresses": 254,
+    "tls_hosts": 16,
+    "non_tls_hosts": 4,
+    "endpoints": 22,
+    "distinct_certificates": 15,
+    "findings": 10,
+    "observations": 299,
+    "diagnostics": 11,
+    "warnings": 11
+  },
+  "warnings": [
+    {
+      "code": "DEPRECATED_PROTOCOL",
+      "target": "192.168.2.100:443",
+      "stage": "evaluate",
+      "message": "Deprecated protocol(s) enabled: TLS 1.1"
+    },
+    {
+      "code": "DEPRECATED_PROTOCOL",
+      "target": "192.168.2.105:443",
+      "stage": "evaluate",
+      "message": "Deprecated protocol(s) enabled: TLS 1.1"
+    },
+    {
+      "code": "DEPRECATED_PROTOCOL",
+      "target": "192.168.2.108:8443",
+      "stage": "evaluate",
+      "message": "Deprecated protocol(s) enabled: TLS 1.1"
+    },
+    {
+      "code": "TLS_PROBE_UNSUPPORTED",
+      "target": "192.168.2.15",
+      "stage": "collect",
+      "message": "not_assessed: TLS probe unsupported for this protocol (SMB:445, MYSQL:3306); no protocol-specific STARTTLS/encryption negotiation probe was executed."
+    },
+    {
+      "code": "DEPRECATED_PROTOCOL",
+      "target": "192.168.2.2:443",
+      "stage": "evaluate",
+      "message": "Deprecated protocol(s) enabled: TLS 1.0, TLS 1.1"
+    },
+    {
+      "code": "DEPRECATED_PROTOCOL",
+      "target": "192.168.2.23:443",
+      "stage": "evaluate",
+      "message": "Deprecated protocol(s) enabled: TLS 1.0, TLS 1.1"
+    },
+    {
+      "code": "DEPRECATED_PROTOCOL",
+      "target": "192.168.2.36:443",
+      "stage": "evaluate",
+      "message": "Deprecated protocol(s) enabled: TLS 1.0, TLS 1.1"
+    },
+    {
+      "code": "DEPRECATED_PROTOCOL",
+      "target": "192.168.2.40:443",
+      "stage": "evaluate",
+      "message": "Deprecated protocol(s) enabled: TLS 1.0, TLS 1.1"
+    },
+    {
+      "code": "DEPRECATED_PROTOCOL",
+      "target": "192.168.2.45:443",
+      "stage": "evaluate",
+      "message": "Deprecated protocol(s) enabled: TLS 1.0, TLS 1.1"
+    },
+    {
+      "code": "DEPRECATED_PROTOCOL",
+      "target": "192.168.2.55:8080",
+      "stage": "evaluate",
+      "message": "Deprecated protocol(s) enabled: TLS 1.0"
+    },
+    {
+      "code": "DEPRECATED_PROTOCOL",
+      "target": "192.168.2.98:443",
+      "stage": "evaluate",
+      "message": "Deprecated protocol(s) enabled: TLS 1.1"
+    }
+  ]
+}

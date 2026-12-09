@@ -1,0 +1,6690 @@
+[
+  {
+    "observation_id": "OBS-9b7ce8f71136cc09",
+    "component_ref": "alg:sha256-rsa:9e35ee4d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_signature",
+    "algorithm": "SHA256-RSA",
+    "parameters": {},
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.signature_algorithm",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-0be088ef76a256d0",
+    "component_ref": "key:pub:a4da808ffbc62331",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_public_key",
+    "algorithm": "RSA",
+    "parameters": {
+      "key_bits": 1024
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.subject_public_key",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-3ae0d9e6743ed3b7",
+    "component_ref": "cert:sha256:a4da808ffbc62331",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate",
+    "algorithm": "/CN=70465d7842478c48cedcb9c679bdf07b",
+    "parameters": {
+      "sha256": "a4da808ffbc62331fde2069561506def509b7526717fb4ad5afea20869a0cc54",
+      "not_valid_before": "1969-12-31T16:00:24Z",
+      "not_valid_after": "1972-12-30T16:00:24Z"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-6ec8ae3eb947b968",
+    "component_ref": "proto:tls:1.1:e022cdac0b",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-e0593110fad99ae6",
+    "component_ref": "proto:tls:1.1:e022cdac0b",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-bebaadf3c1b80aa0",
+    "component_ref": "proto:tls:1.1:e022cdac0b",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-92669f46a7b36014",
+    "component_ref": "proto:tls:1.1:e022cdac0b",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-7b0d7a9ce22d75c7",
+    "component_ref": "proto:tls:1.2:113c7fbadf",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-7acd4af08d94cde2",
+    "component_ref": "proto:tls:1.2:113c7fbadf",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-281b1a8abdca6902",
+    "component_ref": "proto:tls:1.2:113c7fbadf",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_CBC_SHA256",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-ba6314aee2e58d42",
+    "component_ref": "proto:tls:1.2:113c7fbadf",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-bfb80870c2f50767",
+    "component_ref": "proto:tls:1.2:113c7fbadf",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-ad409c3666b21eb0",
+    "component_ref": "proto:tls:1.2:113c7fbadf",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-c732d9da536cd59a",
+    "component_ref": "proto:tls:1.2:113c7fbadf",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-f8ae88e013482b4d",
+    "component_ref": "proto:tls:1.2:113c7fbadf",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-bccdb97e18a843e0",
+    "component_ref": "proto:tls:1.2:113c7fbadf",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_CBC_SHA256",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_256_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-d828475b5a63e9a7",
+    "component_ref": "proto:tls:1.2:113c7fbadf",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_CBC_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_128_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-74ea883489fcaf92",
+    "component_ref": "proto:tls:1.2:113c7fbadf",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-ad416f03372781cc",
+    "component_ref": "proto:tls:1.2:113c7fbadf",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.100",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-71cbcd8e072e1e8b",
+    "component_ref": "alg:sha256-rsa:9e35ee4d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_signature",
+    "algorithm": "SHA256-RSA",
+    "parameters": {},
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.signature_algorithm",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-684fa53ec7a8b797",
+    "component_ref": "key:pub:8f9c9604617223b2",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_public_key",
+    "algorithm": "RSA",
+    "parameters": {
+      "key_bits": 1024
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.subject_public_key",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-8b031a7e1023aba3",
+    "component_ref": "cert:sha256:8f9c9604617223b2",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate",
+    "algorithm": "/C=CN/ST=ZJ/L=HZ/CN=387ef1dd1ca60247f992183236ad69e8/OU=embeddedsofteware/emailAddress=com.cn",
+    "parameters": {
+      "sha256": "8f9c9604617223b2df57a7518262892de9e750579cc138aab0ab3557e5ed867e",
+      "not_valid_before": "2021-04-23T10:22:19Z",
+      "not_valid_after": "2024-04-22T10:22:19Z"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-c63d6b331218d065",
+    "component_ref": "proto:tls:1.1:7f739b29e8",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-ca7e6a7156220bf2",
+    "component_ref": "proto:tls:1.1:7f739b29e8",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-b4cd99f4234cf47a",
+    "component_ref": "proto:tls:1.1:7f739b29e8",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-4073f3a1025a25d4",
+    "component_ref": "proto:tls:1.1:7f739b29e8",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-bcb7dc93d9718d8f",
+    "component_ref": "proto:tls:1.2:bc6f094713",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-cfadc19cafc06d3c",
+    "component_ref": "proto:tls:1.2:bc6f094713",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-6dd6ee0a13073814",
+    "component_ref": "proto:tls:1.2:bc6f094713",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_CBC_SHA256",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-c01dd23a13a4f55e",
+    "component_ref": "proto:tls:1.2:bc6f094713",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-05391058300f67af",
+    "component_ref": "proto:tls:1.2:bc6f094713",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-3f9d88856d816a21",
+    "component_ref": "proto:tls:1.2:bc6f094713",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-e3581002d7ea3ca0",
+    "component_ref": "proto:tls:1.2:bc6f094713",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-fca506c7beef1c6b",
+    "component_ref": "proto:tls:1.2:bc6f094713",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-a29bcb212e1e128e",
+    "component_ref": "proto:tls:1.2:bc6f094713",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_CBC_SHA256",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_256_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-d9dffc684d2c4e8b",
+    "component_ref": "proto:tls:1.2:bc6f094713",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_CBC_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_128_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-4ab66b6d6eadbc74",
+    "component_ref": "proto:tls:1.2:bc6f094713",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-49397bbf1e75a628",
+    "component_ref": "proto:tls:1.2:bc6f094713",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.105",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-8dc8d900c2ec0efb",
+    "component_ref": "alg:sha256-rsa:9e35ee4d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.108",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_signature",
+    "algorithm": "SHA256-RSA",
+    "parameters": {},
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.signature_algorithm",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-a82151346d483431",
+    "component_ref": "key:pub:126d0b767e004bee",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.108",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_public_key",
+    "algorithm": "RSA",
+    "parameters": {
+      "key_bits": 1024
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.subject_public_key",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-271b88e152a74a57",
+    "component_ref": "cert:sha256:126d0b767e004bee",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.108",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate",
+    "algorithm": "/C=CN/ST=ZJ/L=HZ/CN=299806ddb49a9a37fb545a68fc32b862/OU=embeddedsofteware/emailAddress=com.cn",
+    "parameters": {
+      "sha256": "126d0b767e004bee49ceb673b29ed708dd18ac77967515770f4111e570434692",
+      "not_valid_before": "2021-04-23T10:26:16Z",
+      "not_valid_after": "2024-04-22T10:26:16Z"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-bb54d08e512d555e",
+    "component_ref": "proto:tls:1.1:72f8d89edd",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.108",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-369284799a1c4f2f",
+    "component_ref": "proto:tls:1.1:72f8d89edd",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.108",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-d585b20363e4f69e",
+    "component_ref": "proto:tls:1.2:c7a8151082",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.108",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-61e9dddb7a037215",
+    "component_ref": "proto:tls:1.2:c7a8151082",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.108",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-f6d5077e77d5a276",
+    "component_ref": "proto:tls:1.2:c7a8151082",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.108",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_CBC_SHA256",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_256_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-e3d8aafd786bd2c9",
+    "component_ref": "proto:tls:1.2:c7a8151082",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.108",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_CBC_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_128_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-952cf78ebada3baf",
+    "component_ref": "proto:tls:1.2:c7a8151082",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.108",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-c8da21fb6839c2d0",
+    "component_ref": "proto:tls:1.2:c7a8151082",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.108",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-63b85b3188ba8da5",
+    "component_ref": "alg:sha256-rsa:9e35ee4d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_signature",
+    "algorithm": "SHA256-RSA",
+    "parameters": {},
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.signature_algorithm",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-b9d8b91091af4cf6",
+    "component_ref": "key:pub:9bb04e7ab7a02ead",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_public_key",
+    "algorithm": "RSA",
+    "parameters": {
+      "key_bits": 1024
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.subject_public_key",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-f78af53105b51d55",
+    "component_ref": "cert:sha256:9bb04e7ab7a02ead",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate",
+    "algorithm": "/CN=caa47b1a59f6062dafc636dd8177ba1e",
+    "parameters": {
+      "sha256": "9bb04e7ab7a02eadf3d79299e0e5cdeeffea8dbdd7908ca37d3fe81ddfb8056b",
+      "not_valid_before": "1969-12-31T16:00:27Z",
+      "not_valid_after": "1972-12-30T16:00:27Z"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-dc1066ac5f1b95c1",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-56f43f436ef0897a",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-12964a67e63b5560",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": null
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-eea7e69df205d07d",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": null
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-2bf9e7eb61f0007e",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_CCM",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "ccm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_CCM",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-57a284f05395835b",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-68b0667247f9cea4",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-3e5b41477af7a23d",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CCM",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "ccm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CCM",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-12e35266ae21cab0",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_CCM_8",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 64,
+      "mode": "ccm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_CCM_8",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-2dc1a229c0b2c6a2",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CCM_8",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 64,
+      "mode": "ccm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CCM_8",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-b1bb724b5d72e0ee",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-57f5fc4b873fc66e",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_CBC_SHA256",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-b421988c9bb054f5",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-e625f1deb1d43dd0",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-0c2fe7c45d7f973c",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-5f0d5f8f3545e890",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-a5b7d63dec868589",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-a3e8a84b89c4f4e1",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-059f6100851e9acc",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-3420a1739895c19a",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_CCM",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "ccm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_256_CCM",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-754943febdf6640c",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-01052665fa8bac0d",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_CCM",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "ccm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_128_CCM",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-7d9eac00e910060c",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_CCM_8",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 64,
+      "mode": "ccm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_256_CCM_8",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-7be94ab2b80fb1e8",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_CCM_8",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 64,
+      "mode": "ccm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_128_CCM_8",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-64a2188553fe32f7",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_CBC_SHA256",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_256_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-12dad73833909a9f",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_CBC_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_128_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-40b8b20e6fac3ad1",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-6955290773eea227",
+    "component_ref": "proto:tls:1.2:b82a877f35",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-749603b1d14849bd",
+    "component_ref": "proto:tls:1.3:c40de62e25",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.3:TLS_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-c8dcc00714eebefc",
+    "component_ref": "proto:tls:1.3:c40de62e25",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.3:TLS_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-0f747c1d270ea79d",
+    "component_ref": "proto:tls:1.3:c40de62e25",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_CHACHA20_POLY1305_SHA256",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": null
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.3:TLS_CHACHA20_POLY1305_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-bb908c0eda311e3f",
+    "component_ref": "alg:secp256r1-nist-p-256:de7b3ef7",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp256r1 (NIST P-256)",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp256r1 (NIST P-256)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-d27b68d16893619d",
+    "component_ref": "alg:secp384r1-nist-p-384:9ea572bb",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp384r1 (NIST P-384)",
+    "parameters": {
+      "bits": 192,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp384r1 (NIST P-384)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-53ffef58ba8f8b4a",
+    "component_ref": "alg:secp521r1-nist-p-521:2bdc6315",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp521r1 (NIST P-521)",
+    "parameters": {
+      "bits": 260,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp521r1 (NIST P-521)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-7cfc06bdd8a7d1d9",
+    "component_ref": "alg:x25519:e0c0ca5c",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "x25519",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:x25519",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-3d2bcf7597746b3d",
+    "component_ref": "alg:x448:6c6b57ac",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "x448",
+    "parameters": {
+      "bits": 224,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:x448",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-bb908c0eda311e3f",
+    "component_ref": "alg:secp256r1-nist-p-256:de7b3ef7",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp256r1 (NIST P-256)",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp256r1 (NIST P-256)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-d27b68d16893619d",
+    "component_ref": "alg:secp384r1-nist-p-384:9ea572bb",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp384r1 (NIST P-384)",
+    "parameters": {
+      "bits": 192,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp384r1 (NIST P-384)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-53ffef58ba8f8b4a",
+    "component_ref": "alg:secp521r1-nist-p-521:2bdc6315",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp521r1 (NIST P-521)",
+    "parameters": {
+      "bits": 260,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp521r1 (NIST P-521)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-7cfc06bdd8a7d1d9",
+    "component_ref": "alg:x25519:e0c0ca5c",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "x25519",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:x25519",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-3d2bcf7597746b3d",
+    "component_ref": "alg:x448:6c6b57ac",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.122",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "x448",
+    "parameters": {
+      "bits": 224,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:x448",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-f1f20cda9da44b3f",
+    "component_ref": "alg:sha256-rsa:9e35ee4d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_signature",
+    "algorithm": "SHA256-RSA",
+    "parameters": {},
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.signature_algorithm",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-945b90033b6da1f3",
+    "component_ref": "key:pub:e26bc2dfc4325c80",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_public_key",
+    "algorithm": "RSA",
+    "parameters": {
+      "key_bits": 2048
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.subject_public_key",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-0571a9dafa1ce718",
+    "component_ref": "cert:sha256:e26bc2dfc4325c80",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate",
+    "algorithm": "/C=US/ST=California/L=San Jose/O=Netgear/CN=www.routerlogin.net",
+    "parameters": {
+      "sha256": "e26bc2dfc4325c808fcfdce70cc2e84daa070578c10802bf04f2d876e06a7a44",
+      "not_valid_before": "2024-03-19T14:16:12Z",
+      "not_valid_after": "2044-03-14T14:16:12Z"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-04022df0e3d02f4a",
+    "component_ref": "proto:tls:1.0:a112133cfd",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.0:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-f3459054898e50b2",
+    "component_ref": "proto:tls:1.1:b42b3e2b47",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-3356ef34b033e103",
+    "component_ref": "proto:tls:1.2:617e90d401",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-2e8da624688ad727",
+    "component_ref": "proto:tls:1.2:617e90d401",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-e36153ad8e679390",
+    "component_ref": "proto:tls:1.2:617e90d401",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-346e30c80d7f05cb",
+    "component_ref": "proto:tls:1.2:617e90d401",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-5907b9ea56f40262",
+    "component_ref": "proto:tls:1.2:617e90d401",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-d724b62211264112",
+    "component_ref": "proto:tls:1.2:617e90d401",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-52af7c8d01679d72",
+    "component_ref": "alg:sect283k1:2ee20c8d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect283k1",
+    "parameters": {
+      "bits": 141,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect283k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-e494916557b27a26",
+    "component_ref": "alg:sect283r1:d5f9b2f9",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect283r1",
+    "parameters": {
+      "bits": 141,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect283r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-e597f56dcb912c91",
+    "component_ref": "alg:sect409k1:dc57ef0d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect409k1",
+    "parameters": {
+      "bits": 204,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect409k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-a1ead10173ddbc2d",
+    "component_ref": "alg:sect409r1:1ac6bbb9",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect409r1",
+    "parameters": {
+      "bits": 204,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect409r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-ee9aef9a9fa68601",
+    "component_ref": "alg:sect571k1:3740871a",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect571k1",
+    "parameters": {
+      "bits": 285,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect571k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-370c878a8b2fa644",
+    "component_ref": "alg:sect571r1:f6bff0c4",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect571r1",
+    "parameters": {
+      "bits": 285,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect571r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-e98b346305a52252",
+    "component_ref": "alg:secp256k1:b5822c6e",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp256k1",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp256k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-8a978ae88a3879ad",
+    "component_ref": "alg:secp256r1-nist-p-256:de7b3ef7",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp256r1 (NIST P-256)",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp256r1 (NIST P-256)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-e676f14473501566",
+    "component_ref": "alg:secp384r1-nist-p-384:9ea572bb",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp384r1 (NIST P-384)",
+    "parameters": {
+      "bits": 192,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp384r1 (NIST P-384)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-28b64edf4d6a4cd2",
+    "component_ref": "alg:secp521r1-nist-p-521:2bdc6315",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp521r1 (NIST P-521)",
+    "parameters": {
+      "bits": 260,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp521r1 (NIST P-521)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-31c72bcd815ef434",
+    "component_ref": "alg:brainpoolp256r1:d12ea0c6",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "brainpoolP256r1",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:brainpoolP256r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-3e4e33eafe7d27bc",
+    "component_ref": "alg:brainpoolp384r1:10e1ff59",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "brainpoolP384r1",
+    "parameters": {
+      "bits": 192,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:brainpoolP384r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-7ffdf389405e80cc",
+    "component_ref": "alg:brainpoolp512r1:4467da68",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.2",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "brainpoolP512r1",
+    "parameters": {
+      "bits": 256,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:brainpoolP512r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-58cb8fc9be69e1a6",
+    "component_ref": "alg:sha256-rsa:9e35ee4d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_signature",
+    "algorithm": "SHA256-RSA",
+    "parameters": {},
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.signature_algorithm",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-9f33305557849f9b",
+    "component_ref": "key:pub:c34aaf20973ce813",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_public_key",
+    "algorithm": "RSA",
+    "parameters": {
+      "key_bits": 2048
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.subject_public_key",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-e3cbfa0f948c9569",
+    "component_ref": "cert:sha256:c34aaf20973ce813",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate",
+    "algorithm": "/C=US/ST=California/L=San Jose/O=Netgear/CN=www.routerlogin.net",
+    "parameters": {
+      "sha256": "c34aaf20973ce813de1dab772692d5fd71f1e6da4e45d829a9c7c8ecd4833da8",
+      "not_valid_before": "2024-03-19T14:14:37Z",
+      "not_valid_after": "2044-03-14T14:14:37Z"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-feaf9d576ca35ff4",
+    "component_ref": "proto:tls:1.0:0bfacae978",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.0:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-1a5e90a491199c7b",
+    "component_ref": "proto:tls:1.1:ab576f1d12",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-955bb52f0550b297",
+    "component_ref": "proto:tls:1.2:8cc3167cbd",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-903d3e27ba2321e2",
+    "component_ref": "proto:tls:1.2:8cc3167cbd",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-2ce4ca84d523c47f",
+    "component_ref": "proto:tls:1.2:8cc3167cbd",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-67e1064a8e7ef1c8",
+    "component_ref": "proto:tls:1.2:8cc3167cbd",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-006c81a76177a116",
+    "component_ref": "proto:tls:1.2:8cc3167cbd",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-28180f289e1c8844",
+    "component_ref": "proto:tls:1.2:8cc3167cbd",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-d5ac3cf3113d782a",
+    "component_ref": "alg:sect283k1:2ee20c8d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect283k1",
+    "parameters": {
+      "bits": 141,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect283k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-e4c958f2a6be3b02",
+    "component_ref": "alg:sect283r1:d5f9b2f9",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect283r1",
+    "parameters": {
+      "bits": 141,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect283r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-1864224f807c873f",
+    "component_ref": "alg:sect409k1:dc57ef0d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect409k1",
+    "parameters": {
+      "bits": 204,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect409k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-ef23055f81a98026",
+    "component_ref": "alg:sect409r1:1ac6bbb9",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect409r1",
+    "parameters": {
+      "bits": 204,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect409r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-d9f6ee77162c68eb",
+    "component_ref": "alg:sect571k1:3740871a",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect571k1",
+    "parameters": {
+      "bits": 285,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect571k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-ec9bdeafc10d2e90",
+    "component_ref": "alg:sect571r1:f6bff0c4",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect571r1",
+    "parameters": {
+      "bits": 285,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect571r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-996f63025fd5ec43",
+    "component_ref": "alg:secp256k1:b5822c6e",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp256k1",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp256k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-4e74c3f0f8f7c3a6",
+    "component_ref": "alg:secp256r1-nist-p-256:de7b3ef7",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp256r1 (NIST P-256)",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp256r1 (NIST P-256)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-6ce726d7f0b9eda7",
+    "component_ref": "alg:secp384r1-nist-p-384:9ea572bb",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp384r1 (NIST P-384)",
+    "parameters": {
+      "bits": 192,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp384r1 (NIST P-384)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-f50b01a2bc2b4f48",
+    "component_ref": "alg:secp521r1-nist-p-521:2bdc6315",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp521r1 (NIST P-521)",
+    "parameters": {
+      "bits": 260,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp521r1 (NIST P-521)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-586ac7a6a168501c",
+    "component_ref": "alg:brainpoolp256r1:d12ea0c6",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "brainpoolP256r1",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:brainpoolP256r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-7ab4f069d7a4d59b",
+    "component_ref": "alg:brainpoolp384r1:10e1ff59",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "brainpoolP384r1",
+    "parameters": {
+      "bits": 192,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:brainpoolP384r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-028c48cca6e11303",
+    "component_ref": "alg:brainpoolp512r1:4467da68",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.23",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "brainpoolP512r1",
+    "parameters": {
+      "bits": 256,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:brainpoolP512r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-760ac54397cdb550",
+    "component_ref": "alg:sha256-rsa:9e35ee4d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.26",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_signature",
+    "algorithm": "SHA256-RSA",
+    "parameters": {},
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.signature_algorithm",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-fb96d5898ea92a43",
+    "component_ref": "key:pub:d1fd5c37437f07bd",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.26",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_public_key",
+    "algorithm": "RSA",
+    "parameters": {
+      "key_bits": 2048
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.subject_public_key",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-1f902a74f6717044",
+    "component_ref": "cert:sha256:d1fd5c37437f07bd",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.26",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate",
+    "algorithm": "/C=US/ST=Washington/L=Kirkland/O=Google Inc/OU=Widevine/CN=2954809833040316208",
+    "parameters": {
+      "sha256": "d1fd5c37437f07bd60329cb83a6ce5b17f89bea313c003aff3a2bb9e01071605",
+      "not_valid_before": "2023-10-03T17:12:08Z",
+      "not_valid_after": "2043-10-03T17:12:08Z"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-c846cbbb6f8b8b24",
+    "component_ref": "proto:tls:1.2:590fc2a032",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.26",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-9ca66a48cc5c4e1b",
+    "component_ref": "proto:tls:1.2:590fc2a032",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.26",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": null
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-f783312db9624e0d",
+    "component_ref": "proto:tls:1.2:590fc2a032",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.26",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-66199c8bbb7cb909",
+    "component_ref": "proto:tls:1.2:590fc2a032",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.26",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-3cd2257f154b7f6a",
+    "component_ref": "proto:tls:1.2:590fc2a032",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.26",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-ae8d876dc60bbb85",
+    "component_ref": "alg:secp256r1-nist-p-256:de7b3ef7",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.26",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp256r1 (NIST P-256)",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp256r1 (NIST P-256)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-175c29ae65c74f86",
+    "component_ref": "alg:secp384r1-nist-p-384:9ea572bb",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.26",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp384r1 (NIST P-384)",
+    "parameters": {
+      "bits": 192,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp384r1 (NIST P-384)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-3084ced619bbf3a9",
+    "component_ref": "alg:x25519:e0c0ca5c",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.26",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "x25519",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:x25519",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-b29ab5177a462b82",
+    "component_ref": "alg:sha256-rsa:9e35ee4d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.3",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_signature",
+    "algorithm": "SHA256-RSA",
+    "parameters": {},
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.signature_algorithm",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-cdb8f24b3b2bd3c7",
+    "component_ref": "key:pub:7428d70d6908abaf",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.3",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_public_key",
+    "algorithm": "RSA",
+    "parameters": {
+      "key_bits": 2048
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.subject_public_key",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-9122c6ccb59c03ce",
+    "component_ref": "cert:sha256:7428d70d6908abaf",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.3",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate",
+    "algorithm": "/C=US/ST=Washington/L=Kirkland/O=Google Inc/OU=Widevine/CN=3214535988288345279",
+    "parameters": {
+      "sha256": "7428d70d6908abaf0cb2e768fe45e3d4c1b83e36ec581b9b7b721e9899048b8a",
+      "not_valid_before": "2025-07-29T13:22:44Z",
+      "not_valid_after": "2045-07-29T13:22:44Z"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-32bef75229d93b9f",
+    "component_ref": "proto:tls:1.2:e545200932",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.3",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": null
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-a61c12802a604811",
+    "component_ref": "proto:tls:1.2:e545200932",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.3",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-44a53677718377e1",
+    "component_ref": "proto:tls:1.2:e545200932",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.3",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-a849524f10bca039",
+    "component_ref": "proto:tls:1.2:e545200932",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.3",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-d69e97cb6f6bc34b",
+    "component_ref": "alg:secp256r1-nist-p-256:de7b3ef7",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.3",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp256r1 (NIST P-256)",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp256r1 (NIST P-256)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-724cc77a572a671e",
+    "component_ref": "alg:secp384r1-nist-p-384:9ea572bb",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.3",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp384r1 (NIST P-384)",
+    "parameters": {
+      "bits": 192,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp384r1 (NIST P-384)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-cfe45ff427715a45",
+    "component_ref": "alg:x25519:e0c0ca5c",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.3",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "x25519",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:x25519",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-d07cab9fdbf452ac",
+    "component_ref": "alg:sha256-rsa:9e35ee4d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_signature",
+    "algorithm": "SHA256-RSA",
+    "parameters": {},
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.signature_algorithm",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-7c6163635ec69963",
+    "component_ref": "key:pub:54678ab480442914",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_public_key",
+    "algorithm": "RSA",
+    "parameters": {
+      "key_bits": 2048
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.subject_public_key",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-9714c7919d301871",
+    "component_ref": "cert:sha256:54678ab480442914",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate",
+    "algorithm": "/C=US/ST=California/L=San Jose/O=Netgear/CN=www.routerlogin.net",
+    "parameters": {
+      "sha256": "54678ab48044291449f12586d973ade7db6a81229c9224ca8d49aef614dc1e33",
+      "not_valid_before": "2024-03-19T14:14:42Z",
+      "not_valid_after": "2044-03-14T14:14:42Z"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-0750c458d4b79e88",
+    "component_ref": "proto:tls:1.0:213dcc0bf9",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.0:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-161b025452d137b7",
+    "component_ref": "proto:tls:1.1:0fe4756f08",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-c47fde8372fac575",
+    "component_ref": "proto:tls:1.2:92bfa9362e",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-cf208104c9cffa0a",
+    "component_ref": "proto:tls:1.2:92bfa9362e",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-d58fd60315dff62f",
+    "component_ref": "proto:tls:1.2:92bfa9362e",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-3d597e6797f04568",
+    "component_ref": "proto:tls:1.2:92bfa9362e",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-3f662a6a1ce6a591",
+    "component_ref": "proto:tls:1.2:92bfa9362e",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-ca6fd3c60fb1e2df",
+    "component_ref": "proto:tls:1.2:92bfa9362e",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-27cb394da914af9f",
+    "component_ref": "alg:sect283k1:2ee20c8d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect283k1",
+    "parameters": {
+      "bits": 141,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect283k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-27ac621238eb8cca",
+    "component_ref": "alg:sect283r1:d5f9b2f9",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect283r1",
+    "parameters": {
+      "bits": 141,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect283r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-50af31f0f7966911",
+    "component_ref": "alg:sect409k1:dc57ef0d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect409k1",
+    "parameters": {
+      "bits": 204,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect409k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-53f7d8186f9c605f",
+    "component_ref": "alg:sect409r1:1ac6bbb9",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect409r1",
+    "parameters": {
+      "bits": 204,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect409r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-ebc0e33c7893bb74",
+    "component_ref": "alg:sect571k1:3740871a",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect571k1",
+    "parameters": {
+      "bits": 285,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect571k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-cdc4740d80ef7c10",
+    "component_ref": "alg:sect571r1:f6bff0c4",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect571r1",
+    "parameters": {
+      "bits": 285,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect571r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-62b65f3f0aa9f6ba",
+    "component_ref": "alg:secp256k1:b5822c6e",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp256k1",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp256k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-a6086e3ae1443bc8",
+    "component_ref": "alg:secp256r1-nist-p-256:de7b3ef7",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp256r1 (NIST P-256)",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp256r1 (NIST P-256)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-829b96852130bee6",
+    "component_ref": "alg:secp384r1-nist-p-384:9ea572bb",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp384r1 (NIST P-384)",
+    "parameters": {
+      "bits": 192,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp384r1 (NIST P-384)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-bc3cf220a37ee55e",
+    "component_ref": "alg:secp521r1-nist-p-521:2bdc6315",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp521r1 (NIST P-521)",
+    "parameters": {
+      "bits": 260,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp521r1 (NIST P-521)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-7561100687202f40",
+    "component_ref": "alg:brainpoolp256r1:d12ea0c6",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "brainpoolP256r1",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:brainpoolP256r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-417962587fd722e8",
+    "component_ref": "alg:brainpoolp384r1:10e1ff59",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "brainpoolP384r1",
+    "parameters": {
+      "bits": 192,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:brainpoolP384r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-cf243e6911e69a8a",
+    "component_ref": "alg:brainpoolp512r1:4467da68",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.36",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "brainpoolP512r1",
+    "parameters": {
+      "bits": 256,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:brainpoolP512r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-a6d85193cd19b63b",
+    "component_ref": "alg:sha256-rsa:9e35ee4d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_signature",
+    "algorithm": "SHA256-RSA",
+    "parameters": {},
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.signature_algorithm",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-e593abf558ee58d4",
+    "component_ref": "key:pub:e26bc2dfc4325c80",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_public_key",
+    "algorithm": "RSA",
+    "parameters": {
+      "key_bits": 2048
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.subject_public_key",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-50dddfa43e601d02",
+    "component_ref": "cert:sha256:e26bc2dfc4325c80",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate",
+    "algorithm": "/C=US/ST=California/L=San Jose/O=Netgear/CN=www.routerlogin.net",
+    "parameters": {
+      "sha256": "e26bc2dfc4325c808fcfdce70cc2e84daa070578c10802bf04f2d876e06a7a44",
+      "not_valid_before": "2024-03-19T14:16:12Z",
+      "not_valid_after": "2044-03-14T14:16:12Z"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-492f25dd0f232c95",
+    "component_ref": "proto:tls:1.0:c2a07f271b",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.0:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-31a6a2c928c398f3",
+    "component_ref": "proto:tls:1.1:3575664bb9",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-620d1e5de6e8e881",
+    "component_ref": "proto:tls:1.2:9e589b3997",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-4e835b4bcf6cfc04",
+    "component_ref": "proto:tls:1.2:9e589b3997",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-bdef92d2844a206a",
+    "component_ref": "proto:tls:1.2:9e589b3997",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-5858d4b47ab34081",
+    "component_ref": "proto:tls:1.2:9e589b3997",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-8a83da80fd0eca3d",
+    "component_ref": "proto:tls:1.2:9e589b3997",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-c6359b2292a78399",
+    "component_ref": "proto:tls:1.2:9e589b3997",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-d2928e98f09bb20b",
+    "component_ref": "alg:sect283k1:2ee20c8d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect283k1",
+    "parameters": {
+      "bits": 141,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect283k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-9179e1a2e94408c0",
+    "component_ref": "alg:sect283r1:d5f9b2f9",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect283r1",
+    "parameters": {
+      "bits": 141,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect283r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-7e80fb5ff1f65b49",
+    "component_ref": "alg:sect409k1:dc57ef0d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect409k1",
+    "parameters": {
+      "bits": 204,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect409k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-609dfe535efb8800",
+    "component_ref": "alg:sect409r1:1ac6bbb9",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect409r1",
+    "parameters": {
+      "bits": 204,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect409r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-9bc5c5df88e59baf",
+    "component_ref": "alg:sect571k1:3740871a",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect571k1",
+    "parameters": {
+      "bits": 285,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect571k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-9edcd18ebac5146b",
+    "component_ref": "alg:sect571r1:f6bff0c4",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect571r1",
+    "parameters": {
+      "bits": 285,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect571r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-58c296a0e21698af",
+    "component_ref": "alg:secp256k1:b5822c6e",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp256k1",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp256k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-73601354207a49f2",
+    "component_ref": "alg:secp256r1-nist-p-256:de7b3ef7",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp256r1 (NIST P-256)",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp256r1 (NIST P-256)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-089f3183652e4b9b",
+    "component_ref": "alg:secp384r1-nist-p-384:9ea572bb",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp384r1 (NIST P-384)",
+    "parameters": {
+      "bits": 192,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp384r1 (NIST P-384)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-9f2f582d5a87a939",
+    "component_ref": "alg:secp521r1-nist-p-521:2bdc6315",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp521r1 (NIST P-521)",
+    "parameters": {
+      "bits": 260,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp521r1 (NIST P-521)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-972e2fad30da95f3",
+    "component_ref": "alg:brainpoolp256r1:d12ea0c6",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "brainpoolP256r1",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:brainpoolP256r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-a93243d3a66b227b",
+    "component_ref": "alg:brainpoolp384r1:10e1ff59",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "brainpoolP384r1",
+    "parameters": {
+      "bits": 192,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:brainpoolP384r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-2ada792c4fba3835",
+    "component_ref": "alg:brainpoolp512r1:4467da68",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.40",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "brainpoolP512r1",
+    "parameters": {
+      "bits": 256,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:brainpoolP512r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-f20a6039b0fb57cf",
+    "component_ref": "alg:sha256-rsa:9e35ee4d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.41",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_signature",
+    "algorithm": "SHA256-RSA",
+    "parameters": {},
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.signature_algorithm",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-3ab82884ad4e3c55",
+    "component_ref": "key:pub:6d2b3ebc19c25af5",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.41",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_public_key",
+    "algorithm": "RSA",
+    "parameters": {
+      "key_bits": 2048
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.subject_public_key",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-a331586919a2502c",
+    "component_ref": "cert:sha256:6d2b3ebc19c25af5",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.41",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate",
+    "algorithm": "/C=US/ST=Washington/L=Kirkland/O=Google Inc/OU=Widevine/CN=-1390690766539221580",
+    "parameters": {
+      "sha256": "6d2b3ebc19c25af5c04309a9d0213032e52bc8ff61bdbb90af6db8560fd9d31d",
+      "not_valid_before": "2023-02-24T13:18:45Z",
+      "not_valid_after": "2043-02-24T13:18:45Z"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-71ecbdda5ea67c2c",
+    "component_ref": "proto:tls:1.2:714ffe814b",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.41",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-facdb7f8ba556d80",
+    "component_ref": "proto:tls:1.2:714ffe814b",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.41",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": null
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-f08dbb0d8f67c333",
+    "component_ref": "proto:tls:1.2:714ffe814b",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.41",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-62fbdf77caaf92ab",
+    "component_ref": "proto:tls:1.2:714ffe814b",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.41",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-d7494e541fc173c4",
+    "component_ref": "proto:tls:1.2:714ffe814b",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.41",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-eb6338ecce471cd6",
+    "component_ref": "alg:secp256r1-nist-p-256:de7b3ef7",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.41",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp256r1 (NIST P-256)",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp256r1 (NIST P-256)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-b106d97f9e839007",
+    "component_ref": "alg:secp384r1-nist-p-384:9ea572bb",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.41",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp384r1 (NIST P-384)",
+    "parameters": {
+      "bits": 192,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp384r1 (NIST P-384)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-a8b2ffb12db7a08c",
+    "component_ref": "alg:x25519:e0c0ca5c",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.41",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "x25519",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:x25519",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-b227a3a5eed99e74",
+    "component_ref": "alg:sha256-rsa:9e35ee4d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_signature",
+    "algorithm": "SHA256-RSA",
+    "parameters": {},
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.signature_algorithm",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-bc7cbee10c65bd98",
+    "component_ref": "key:pub:314f7dd5328c1455",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_public_key",
+    "algorithm": "RSA",
+    "parameters": {
+      "key_bits": 2048
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.subject_public_key",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-b9e3b8468a1ea5e5",
+    "component_ref": "cert:sha256:314f7dd5328c1455",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate",
+    "algorithm": "/C=US/ST=California/L=San Jose/O=Netgear/CN=www.routerlogin.net",
+    "parameters": {
+      "sha256": "314f7dd5328c1455c6e1ca0cb31b6ad577200bfb4a3541a890e68a22ac70c1b8",
+      "not_valid_before": "2024-03-19T14:16:13Z",
+      "not_valid_after": "2044-03-14T14:16:13Z"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-5031692571bf03ba",
+    "component_ref": "proto:tls:1.0:b5ddb51876",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.0:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-3a8e4e6627e9c32c",
+    "component_ref": "proto:tls:1.1:4d84cb2cd8",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-82ad8c3e1662c87a",
+    "component_ref": "proto:tls:1.2:7cebf4b823",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-733f1be8402ab2ae",
+    "component_ref": "proto:tls:1.2:7cebf4b823",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-e9b6a06f1d55a7fd",
+    "component_ref": "proto:tls:1.2:7cebf4b823",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-f1bcd54062f7a9af",
+    "component_ref": "proto:tls:1.2:7cebf4b823",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-821084df00b8cd0a",
+    "component_ref": "proto:tls:1.2:7cebf4b823",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-f18b8fedd404a3a9",
+    "component_ref": "proto:tls:1.2:7cebf4b823",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-32e9682262547f39",
+    "component_ref": "alg:sect283k1:2ee20c8d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect283k1",
+    "parameters": {
+      "bits": 141,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect283k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-14baaa0f59f4ecf0",
+    "component_ref": "alg:sect283r1:d5f9b2f9",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect283r1",
+    "parameters": {
+      "bits": 141,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect283r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-320bbae2512a843e",
+    "component_ref": "alg:sect409k1:dc57ef0d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect409k1",
+    "parameters": {
+      "bits": 204,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect409k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-5fdc5aac9ea6f13f",
+    "component_ref": "alg:sect409r1:1ac6bbb9",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect409r1",
+    "parameters": {
+      "bits": 204,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect409r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-cae5e86ad3b50dce",
+    "component_ref": "alg:sect571k1:3740871a",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect571k1",
+    "parameters": {
+      "bits": 285,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect571k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-f368121d8a199e77",
+    "component_ref": "alg:sect571r1:f6bff0c4",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "sect571r1",
+    "parameters": {
+      "bits": 285,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:sect571r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-953277facff5debb",
+    "component_ref": "alg:secp256k1:b5822c6e",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp256k1",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp256k1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-b204a9eb0bbe1f05",
+    "component_ref": "alg:secp256r1-nist-p-256:de7b3ef7",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp256r1 (NIST P-256)",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp256r1 (NIST P-256)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-255106343d65a953",
+    "component_ref": "alg:secp384r1-nist-p-384:9ea572bb",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp384r1 (NIST P-384)",
+    "parameters": {
+      "bits": 192,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp384r1 (NIST P-384)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-f833811ccca6154b",
+    "component_ref": "alg:secp521r1-nist-p-521:2bdc6315",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp521r1 (NIST P-521)",
+    "parameters": {
+      "bits": 260,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp521r1 (NIST P-521)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-62cc2b069b0ef6c8",
+    "component_ref": "alg:brainpoolp256r1:d12ea0c6",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "brainpoolP256r1",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:brainpoolP256r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-ebe8e301fccfb134",
+    "component_ref": "alg:brainpoolp384r1:10e1ff59",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "brainpoolP384r1",
+    "parameters": {
+      "bits": 192,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:brainpoolP384r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-ecd920ec0a3e5434",
+    "component_ref": "alg:brainpoolp512r1:4467da68",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.45",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "brainpoolP512r1",
+    "parameters": {
+      "bits": 256,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:brainpoolP512r1",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-2eaee7261f9d23be",
+    "component_ref": "alg:md5-rsa:50f02c6a",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.55",
+      "port": 8080,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_signature",
+    "algorithm": "MD5-RSA",
+    "parameters": {},
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.signature_algorithm",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-f04d341decb70129",
+    "component_ref": "key:pub:65d5551a2a8afc83",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.55",
+      "port": 8080,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_public_key",
+    "algorithm": "RSA",
+    "parameters": {
+      "key_bits": 1024
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.subject_public_key",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-fa430b28edbfa228",
+    "component_ref": "cert:sha256:65d5551a2a8afc83",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.55",
+      "port": 8080,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate",
+    "algorithm": "/ST=Surrey/C=GB/emailAddress=contact@samsung.com/O=Samsung SERI/OU=DTV/CN=server1",
+    "parameters": {
+      "sha256": "65d5551a2a8afc83b5614ac975127a8504b79177057bc4a2ec2f55f1ed98f140",
+      "not_valid_before": "1970-01-01T00:00:00Z",
+      "not_valid_after": "2030-01-01T00:00:00Z"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-b7ae066e4d77f75a",
+    "component_ref": "proto:tls:1.0:7c06f733ac",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.55",
+      "port": 8080,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.0:TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-c4701a6df56112cb",
+    "component_ref": "proto:tls:1.0:7c06f733ac",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.55",
+      "port": 8080,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.0:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-06b07fc0b5f81f12",
+    "component_ref": "proto:tls:1.0:7c06f733ac",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.55",
+      "port": 8080,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.0:TLS_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-98c9a294bbe423dd",
+    "component_ref": "proto:tls:1.0:7c06f733ac",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.55",
+      "port": 8080,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.0:TLS_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-691e5ec2231421c8",
+    "component_ref": "proto:tls:1.0:7c06f733ac",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.55",
+      "port": 8080,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_RC4_128_MD5",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": null
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.0:TLS_RSA_WITH_RC4_128_MD5",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-45abccd1869686e5",
+    "component_ref": "proto:tls:1.0:7c06f733ac",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.55",
+      "port": 8080,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_RC4_128_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": null
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.0:TLS_RSA_WITH_RC4_128_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-7fe9ed5b9f88f852",
+    "component_ref": "proto:tls:1.0:7c06f733ac",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.55",
+      "port": 8080,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_IDEA_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.0:TLS_RSA_WITH_IDEA_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-8949c67b49b2a443",
+    "component_ref": "proto:tls:1.0:7c06f733ac",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.55",
+      "port": 8080,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_DES_CBC_SHA",
+    "parameters": {
+      "key_size": 56,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.0:TLS_RSA_WITH_DES_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-4b8a30bdb9ab7ba0",
+    "component_ref": "proto:tls:1.0:7c06f733ac",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.55",
+      "port": 8080,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_3DES_EDE_CBC_SHA",
+    "parameters": {
+      "key_size": 112,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.0:TLS_RSA_WITH_3DES_EDE_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-187a5a83817f66cf",
+    "component_ref": "proto:tls:1.0:7c06f733ac",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.55",
+      "port": 8080,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_DES_CBC_SHA",
+    "parameters": {
+      "key_size": 56,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.0:TLS_DHE_RSA_WITH_DES_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-f0b629b020524473",
+    "component_ref": "proto:tls:1.0:7c06f733ac",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.55",
+      "port": 8080,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_3DES_EDE_CBC_SHA",
+    "parameters": {
+      "key_size": 112,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.0:TLS_DHE_RSA_WITH_3DES_EDE_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-c4c28cc97ee5f02e",
+    "component_ref": "alg:sha256-rsa:9e35ee4d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.57",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_signature",
+    "algorithm": "SHA256-RSA",
+    "parameters": {},
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.signature_algorithm",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-4ec70e6068c87cb6",
+    "component_ref": "key:pub:4b09b2edb6bf0db7",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.57",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_public_key",
+    "algorithm": "RSA",
+    "parameters": {
+      "key_bits": 2048
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.subject_public_key",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-4c1d787fe02ed701",
+    "component_ref": "cert:sha256:4b09b2edb6bf0db7",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.57",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate",
+    "algorithm": "/C=US/ST=Washington/L=Kirkland/O=Google Inc/OU=Widevine/CN=4792181164789387498",
+    "parameters": {
+      "sha256": "4b09b2edb6bf0db70f482b4c87b0ae6b4237ce0f5835ca26de6dcb01844fbcc3",
+      "not_valid_before": "2025-06-24T10:22:13Z",
+      "not_valid_after": "2045-06-24T10:22:13Z"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-43615225365f72ea",
+    "component_ref": "proto:tls:1.2:56f4b45a2c",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.57",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": null
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-4f34a2d2c9fa1ee1",
+    "component_ref": "proto:tls:1.2:56f4b45a2c",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.57",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-9b2f994648bad759",
+    "component_ref": "proto:tls:1.2:56f4b45a2c",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.57",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-5747bd475dfc72d7",
+    "component_ref": "proto:tls:1.2:56f4b45a2c",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.57",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-64b648eb14cd80ee",
+    "component_ref": "alg:secp256r1-nist-p-256:de7b3ef7",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.57",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp256r1 (NIST P-256)",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp256r1 (NIST P-256)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-4b1ee76d949445ce",
+    "component_ref": "alg:secp384r1-nist-p-384:9ea572bb",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.57",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp384r1 (NIST P-384)",
+    "parameters": {
+      "bits": 192,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp384r1 (NIST P-384)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-20d6cdb20e050036",
+    "component_ref": "alg:x25519:e0c0ca5c",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.57",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "x25519",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:x25519",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-1787b7544a79c917",
+    "component_ref": "alg:sha256-rsa:9e35ee4d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.9",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_signature",
+    "algorithm": "SHA256-RSA",
+    "parameters": {},
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.signature_algorithm",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-38c5e1c84851c1d4",
+    "component_ref": "key:pub:2322fb31c7fb087b",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.9",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_public_key",
+    "algorithm": "RSA",
+    "parameters": {
+      "key_bits": 2048
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.subject_public_key",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-48fc8cfd4b55ab11",
+    "component_ref": "cert:sha256:2322fb31c7fb087b",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.9",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate",
+    "algorithm": "/C=US/ST=Washington/L=Kirkland/O=Google Inc/OU=Widevine/CN=-6829553946193694095",
+    "parameters": {
+      "sha256": "2322fb31c7fb087b912a6f720eea696abbf9eb565decb7c03bface3c41ceec48",
+      "not_valid_before": "2020-01-07T12:48:26Z",
+      "not_valid_after": "2040-01-07T12:48:26Z"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-07c84b83410698cc",
+    "component_ref": "proto:tls:1.2:8a8751cacd",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.9",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": null
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-561b528c111b2ccd",
+    "component_ref": "proto:tls:1.2:8a8751cacd",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.9",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-489433c001f2d241",
+    "component_ref": "proto:tls:1.2:8a8751cacd",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.9",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-cfaf56c060b7db97",
+    "component_ref": "proto:tls:1.2:8a8751cacd",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.9",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-fc1a01c73fe80d36",
+    "component_ref": "alg:secp256r1-nist-p-256:de7b3ef7",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.9",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp256r1 (NIST P-256)",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp256r1 (NIST P-256)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-cb75b70cfce62ac8",
+    "component_ref": "alg:secp384r1-nist-p-384:9ea572bb",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.9",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "secp384r1 (NIST P-384)",
+    "parameters": {
+      "bits": 192,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:secp384r1 (NIST P-384)",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-1a95620e323d9284",
+    "component_ref": "alg:x25519:e0c0ca5c",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.9",
+      "port": 8443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "key_exchange_group",
+    "algorithm": "x25519",
+    "parameters": {
+      "bits": 128,
+      "hybrid_pqc": false
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "group:x25519",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-d4de7e3bfe7a993c",
+    "component_ref": "alg:sha256-rsa:9e35ee4d",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_signature",
+    "algorithm": "SHA256-RSA",
+    "parameters": {},
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.signature_algorithm",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-e77c8be497c30c2f",
+    "component_ref": "key:pub:a05220525d16fc87",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate_public_key",
+    "algorithm": "RSA",
+    "parameters": {
+      "key_bits": 1024
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate.subject_public_key",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-2716837d46873552",
+    "component_ref": "cert:sha256:a05220525d16fc87",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "present_in_certificate",
+    "function": "certificate",
+    "algorithm": "/CN=cd15bd7843ebf28aff267bea6bb7ce72",
+    "parameters": {
+      "sha256": "a05220525d16fc87ea7ff87cb3bc3360ef19701aca66a805df29a5d89427ec6d",
+      "not_valid_before": "1969-12-31T16:00:25Z",
+      "not_valid_after": "1972-12-30T16:00:25Z"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "certificate",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-c9976888b45af7f1",
+    "component_ref": "proto:tls:1.1:fdf7309281",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-b11f3b0b4618a027",
+    "component_ref": "proto:tls:1.1:fdf7309281",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-df0190b753878df6",
+    "component_ref": "proto:tls:1.1:fdf7309281",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-6837de882f071a42",
+    "component_ref": "proto:tls:1.1:fdf7309281",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.1:TLS_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-0e086ffbacbb83a6",
+    "component_ref": "proto:tls:1.2:484fd5c5a4",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "negotiated",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-6c32005ed8b0ca3d",
+    "component_ref": "proto:tls:1.2:484fd5c5a4",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-2a00728a46b35621",
+    "component_ref": "proto:tls:1.2:484fd5c5a4",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_CBC_SHA256",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-c9dd0d814246318c",
+    "component_ref": "proto:tls:1.2:484fd5c5a4",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-07b44e9220a85fff",
+    "component_ref": "proto:tls:1.2:484fd5c5a4",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-243e05b70f914c99",
+    "component_ref": "proto:tls:1.2:484fd5c5a4",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-a066032ce7c43ad2",
+    "component_ref": "proto:tls:1.2:484fd5c5a4",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_GCM_SHA384",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_256_GCM_SHA384",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-33c6f9c970f57461",
+    "component_ref": "proto:tls:1.2:484fd5c5a4",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_GCM_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": 128,
+      "mode": "gcm"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_128_GCM_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-2e235c6e477d5b1a",
+    "component_ref": "proto:tls:1.2:484fd5c5a4",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_CBC_SHA256",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_256_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-1ba6c29ce5a41494",
+    "component_ref": "proto:tls:1.2:484fd5c5a4",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_CBC_SHA256",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_128_CBC_SHA256",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-df8db25e50ec7c85",
+    "component_ref": "proto:tls:1.2:484fd5c5a4",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_256_CBC_SHA",
+    "parameters": {
+      "key_size": 256,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_256_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-0b899be6293b0bb6",
+    "component_ref": "proto:tls:1.2:484fd5c5a4",
+    "scope_network_id": "lan-192-168-2",
+    "endpoint": {
+      "address": "192.168.2.98",
+      "port": 443,
+      "protocol": "tls"
+    },
+    "claim_type": "offered",
+    "function": "cipher_suite",
+    "algorithm": "TLS_RSA_WITH_AES_128_CBC_SHA",
+    "parameters": {
+      "key_size": 128,
+      "tag_length": null,
+      "mode": "cbc"
+    },
+    "tool": "sslscan",
+    "tool_version": "2.1.5",
+    "raw_evidence_file": null,
+    "locator": "cipher:1.2:TLS_RSA_WITH_AES_128_CBC_SHA",
+    "timestamp": "2026-12-03T16:08:53Z"
+  },
+  {
+    "observation_id": "OBS-414828cec61a3bde",
+    "component_ref": "cert:sha256:e26bc2dfc4325c80",
+    "scope_network_id": "lan-192-168-2",
+    "claim_type": "present_in_certificate",
+    "function": "shared_certificate",
+    "algorithm": "/C=US/ST=California/L=San Jose/O=Netgear/CN=www.routerlogin.net",
+    "parameters": {
+      "endpoints": [
+        "192.168.2.2:443",
+        "192.168.2.40:443"
+      ],
+      "endpoint_count": 2
+    },
+    "tool": "docker-sslscan-worker",
+    "tool_version": "2.0.0",
+    "raw_evidence_file": null,
+    "locator": "certificate.shared",
+    "timestamp": "2026-12-03T16:08:53Z"
+  }
+]

@@ -1,0 +1,76 @@
+# ==============================================================================
+# cryptoinv-agent Findings Ruleset (Configurable & Versioned — Group B2)
+# Categories are strictly separated:
+#   - classical_weakness
+#   - certificate_hygiene
+#   - quantum_vulnerability
+#   - service_posture
+# ==============================================================================
+
+rules_version: "1.0.0"
+
+rules:
+  - rule_id: CERT-WEAK-KEY
+    category: certificate_hygiene
+    severity: high
+    title: "Weak public key size (< 2048-bit RSA)"
+    min_rsa_bits: 2048
+    description: "Certificate uses an RSA public key shorter than 2048 bits (for example 1024-bit RSA)."
+
+  - rule_id: CERT-WEAK-SIG
+    category: certificate_hygiene
+    severity: high
+    title: "Weak certificate signature algorithm (MD5 / SHA-1)"
+    weak_hashes: ["MD5", "SHA-1"]
+    description: "Certificate is signed using a cryptographically broken hash (MD5 or SHA-1)."
+
+  - rule_id: TLS-DEPRECATED-PROTO
+    category: classical_weakness
+    severity: high
+    title: "Deprecated SSL/TLS protocol version enabled"
+    deprecated_versions: ["SSLv2", "SSLv3", "1.0", "1.1"]
+    description: "Endpoint accepts SSL 2.0, SSL 3.0, TLS 1.0, or TLS 1.1."
+
+  - rule_id: TLS-WEAK-CIPHER
+    category: classical_weakness
+    severity: high
+    title: "Weak or broken TLS cipher suite enabled"
+    weak_ciphers: ["RC4", "DES", "3DES", "EXPORT", "NULL", "ANON", "IDEA"]
+    description: "Endpoint offers RC4, DES, 3DES, EXPORT, NULL, anonymous, or IDEA cipher suites."
+
+  - rule_id: CERT-EXPIRED
+    category: certificate_hygiene
+    severity: high
+    title: "Certificate expired at scan time"
+    description: "Certificate notValidAfter timestamp is earlier than the UTC scan timestamp."
+
+  - rule_id: CERT-INVALID-VALIDITY
+    category: certificate_hygiene
+    severity: high
+    title: "Certificate has implausible or epoch-default validity period"
+    min_plausible_year: 1990
+    description: "Certificate notValidBefore is prior to 1990 (for example 1969–1972 epoch-default clock)."
+
+  - rule_id: CERT-SELF-SIGNED
+    category: certificate_hygiene
+    severity: medium
+    title: "Self-signed certificate detected"
+    description: "Certificate subject and issuer are identical or marked self-signed."
+
+  - rule_id: CERT-SHARED
+    category: certificate_hygiene
+    severity: medium
+    title: "Certificate shared across multiple endpoints"
+    description: "Identical certificate (same DER SHA-256) is served by more than one endpoint."
+
+  - rule_id: SVC-NO-TLS-OBSERVED
+    category: service_posture
+    severity: medium
+    title: "No TLS observed on scanned ports"
+    description: "Scanned ports responded without TLS/SSL encryption in transit."
+
+  - rule_id: QUANTUM-CLASSICAL-KEX
+    category: quantum_vulnerability
+    severity: medium
+    title: "No hybrid or post-quantum key exchange observed"
+    description: "TLS endpoint negotiates only classical key exchange (RSA/DHE/ECDHE) vulnerable to Harvest-Now-Decrypt-Later."
