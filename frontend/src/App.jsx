@@ -24,6 +24,9 @@ import ValidationPlanPage from './pages/ValidationPlanPage.jsx';
 import ActionsMilestonesPage from './pages/ActionsMilestonesPage.jsx';
 import InventoryRefreshPage from './pages/InventoryRefreshPage.jsx';
 import ProgressReportingPage from './pages/ProgressReportingPage.jsx';
+import UsersAdminPage from './pages/UsersAdminPage.jsx';
+import RolesPermissionsPage from './pages/RolesPermissionsPage.jsx';
+import SettingsPage from './pages/SettingsPage.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import ScanInspectDrawer from './components/ScanInspectDrawer.jsx';
 
@@ -59,6 +62,12 @@ const NAV_DRIVE = [
   { id: 'reporting', label: 'Progress & Reporting' },
 ];
 
+const NAV_ADMIN = [
+  { id: 'users', label: 'Users' },
+  { id: 'roles', label: 'Role / Permission' },
+  { id: 'settings', label: 'Settings' },
+];
+
 const STAGES = [
   { id: 'define', label: 'Define', defaultTab: 'new' },
   { id: 'discover', label: 'Discover', defaultTab: 'assets' },
@@ -74,6 +83,7 @@ const ALL_TABS = [
   ...NAV_DIAGNOSE.map((t) => ({ ...t, group: '03 Diagnose', stage: 'diagnose' })),
   ...NAV_DESIGN.map((t) => ({ ...t, group: '04 Design', stage: 'design' })),
   ...NAV_DRIVE.map((t) => ({ ...t, group: '05 Drive', stage: 'drive' })),
+  ...NAV_ADMIN.map((t) => ({ ...t, group: '06 Administration', stage: 'admin' })),
 ];
 
 function getTabFromHash() {
@@ -140,6 +150,13 @@ function buildCryptoRows(result) {
 
 export default function App() {
   const [tab, setTab] = useState(getTabFromHash);
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('zeno_ui_theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [activeMenuKey, setActiveMenuKey] = useState('');
   const navigate = (nextTab, menuKey = '') => {
     setTab(nextTab);
@@ -207,6 +224,15 @@ export default function App() {
       setMessage({ type: 'error', text: err.message });
     }
   }
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('zeno_ui_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
 
   useEffect(() => {
     const onUnauth = () => {
@@ -1014,6 +1040,18 @@ export default function App() {
             workers={workers}
             navigate={navigate}
           />
+        )}
+
+        {tab === 'users' && (
+          <UsersAdminPage setMessage={setMessage} navigate={navigate} />
+        )}
+
+        {tab === 'roles' && (
+          <RolesPermissionsPage navigate={navigate} />
+        )}
+
+        {tab === 'settings' && (
+          <SettingsPage theme={theme} setTheme={setTheme} username={loginForm.username} />
         )}
       </main>
 

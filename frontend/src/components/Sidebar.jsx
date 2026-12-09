@@ -55,6 +55,8 @@ function Icon({ name, className = 'nav-icon' }) {
       return <svg {...props}><polyline points="23 4 23 10 17 10" /><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10" /></svg>;
     case 'gear':
       return <svg {...props}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>;
+    case 'users':
+      return <svg {...props}><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>;
     default:
       return <svg {...props}><circle cx="12" cy="12" r="4" /></svg>;
   }
@@ -107,6 +109,15 @@ const SIDEBAR_GROUPS = [
       { key: 'drv-act', tab: 'treatment', label: 'Actions & Milestones', icon: 'check-circle' },
       { key: 'drv-ref', tab: 'refresh', label: 'Inventory Refresh', icon: 'refresh' },
       { key: 'drv-prog', tab: 'reporting', label: 'Progress & Reporting', icon: 'bars' },
+    ],
+  },
+  {
+    title: '06 Administration',
+    icon: 'gear',
+    items: [
+      { key: 'admin-users', tab: 'users', label: 'Users', icon: 'users' },
+      { key: 'admin-roles', tab: 'roles', label: 'Role / Permission', icon: 'shield-check' },
+      { key: 'admin-settings', tab: 'settings', label: 'Settings', icon: 'gear' },
     ],
   },
 ];

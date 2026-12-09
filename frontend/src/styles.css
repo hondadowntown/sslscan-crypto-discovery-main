@@ -5626,3 +5626,134 @@ summary { color: #17447e; font-weight: 650; padding: 4px 0; }
   color: #78350f;
   margin-top: 2px;
 }
+
+
+/* ==========================================================================
+   DARK VIEW THEME (Toggled from 06 Administration -> Settings)
+   ========================================================================== */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --base: #0b1120;
+  --panel: #111827;
+  --border: #1f2937;
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --blue: #60a5fa;
+}
+
+[data-theme="dark"] body {
+  background: #0b1120;
+  color: #f1f5f9;
+}
+
+[data-theme="dark"] .app-topbar,
+[data-theme="dark"] .eng-panel,
+[data-theme="dark"] .eng-rail-card,
+[data-theme="dark"] .ov-kpi-card,
+[data-theme="dark"] .ov-control-bar,
+[data-theme="dark"] .ov-method-strip,
+[data-theme="dark"] .panel,
+[data-theme="dark"] .insp-drawer,
+[data-theme="dark"] .insp-body,
+[data-theme="dark"] .insp-detail-block,
+[data-theme="dark"] .insp-tabs {
+  background: #111827 !important;
+  border-color: #1f2937 !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .eng-infra-card,
+[data-theme="dark"] .eng-subbox,
+[data-theme="dark"] .eng-asset-row,
+[data-theme="dark"] .eng-metric-box,
+[data-theme="dark"] .eng-topo-item,
+[data-theme="dark"] .eng-model-tile,
+[data-theme="dark"] .eng-method-tile,
+[data-theme="dark"] .ov-stat-pill,
+[data-theme="dark"] .ov-empty-state,
+[data-theme="dark"] .app-org-chip {
+  background: #162033 !important;
+  border-color: #243247 !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .eng-model-tile.active,
+[data-theme="dark"] .eng-method-tile.active {
+  border-color: #3b82f6 !important;
+  background: rgba(59, 130, 246, 0.16) !important;
+}
+
+[data-theme="dark"] h1,
+[data-theme="dark"] h2,
+[data-theme="dark"] h3,
+[data-theme="dark"] h4,
+[data-theme="dark"] strong,
+[data-theme="dark"] .eng-label,
+[data-theme="dark"] .ov-kpi-val,
+[data-theme="dark"] .ov-cell-strong,
+[data-theme="dark"] .app-crumb-page {
+  color: #f8fafc !important;
+}
+
+[data-theme="dark"] .muted,
+[data-theme="dark"] small,
+[data-theme="dark"] .ov-kpi-sub,
+[data-theme="dark"] .ov-kpi-label,
+[data-theme="dark"] .eng-hint,
+[data-theme="dark"] .eng-panel-head p,
+[data-theme="dark"] .ov-panel-title-wrap p {
+  color: #94a3b8 !important;
+}
+
+[data-theme="dark"] .table,
+[data-theme="dark"] table {
+  background: #111827 !important;
+  border-color: #1f2937 !important;
+  color: #e2e8f0 !important;
+}
+
+[data-theme="dark"] th {
+  background: #0f172a !important;
+  color: #cbd5e1 !important;
+  border-color: #1f2937 !important;
+}
+
+[data-theme="dark"] td {
+  border-color: #1f2937 !important;
+  color: #e2e8f0 !important;
+}
+
+[data-theme="dark"] tr:hover td {
+  background: rgba(30, 41, 59, 0.55) !important;
+}
+
+[data-theme="dark"] input,
+[data-theme="dark"] select,
+[data-theme="dark"] textarea {
+  background: #0f172a !important;
+  color: #f8fafc !important;
+  border-color: #334155 !important;
+}
+
+[data-theme="dark"] .button:not(.primary),
+[data-theme="dark"] .cbom-act-btn:not(.primary),
+[data-theme="dark"] .app-signout-btn,
+[data-theme="dark"] .ov-seg-btn:not(.active),
+[data-theme="dark"] .insp-tab:not(.active) {
+  background: #1e293b !important;
+  color: #e2e8f0 !important;
+  border-color: #334155 !important;
+}
+
+[data-theme="dark"] .insp-tab.active {
+  background: #2563eb !important;
+  color: #ffffff !important;
+  border-color: #3b82f6 !important;
+}
+
+[data-theme="dark"] code,
+[data-theme="dark"] .hist-id-chip {
+  background: #1e293b !important;
+  color: #93c5fd !important;
+  border-color: #334155 !important;
+}
