@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zeno.vestoncore.com/contracts/scanner-saas-contract.v2.json",
+  "title": "Zeno Quantum Clarity — Outbound HTTPS Scanner-to-SaaS Protocol Contract",
+  "contract_version": "2.0.0",
+  "supported_schema_versions": ["1.0", "2.0"],
+  "transport_direction": "scanner_initiates_outbound_https_only",
+  "lease_defaults": {
+    "lease_ttl_seconds": 300,
+    "max_renewal_seconds": 600
+  },
+  "operations": {
+    "register": {
+      "method": "POST",
+      "path": "/api/worker/register",
+      "required_request_fields": ["worker_id", "hostname"],
+      "optional_request_fields": ["schema_version", "org_id", "network_zone", "location", "hosting_provider", "scanner_version", "max_concurrent_jobs", "capabilities", "tools"],
+      "required_response_fields": ["ok", "worker_id", "registration_state", "api_compatibility"]
+    },
+    "heartbeat": {
+      "method": "POST",
+      "path": "/api/worker/heartbeat",
+      "required_request_fields": ["worker_id", "hostname"],
+      "optional_request_fields": ["schema_version", "scanner_version", "docker_available", "active_jobs", "max_concurrent_jobs", "metadata"],
+      "required_response_fields": ["ok", "server_time", "registration_state", "api_compatibility"]
+    },
+    "poll_jobs": {
+      "method": "GET",
+      "path": "/api/worker/jobs",
+      "required_query_fields": ["worker_id"],
+      "required_response_fields": ["job"],
+      "job_lease_fields": ["id", "host", "port", "org_id", "network_zone", "lease_id", "lease_expires_at", "request"]
+    },
+    "renew_lease": {
+      "method": "POST",
+      "path": "/api/worker/jobs/:id/lease",
+      "required_request_fields": ["worker_id", "lease_id"],
+      "required_response_fields": ["ok", "scan_id", "lease_id", "lease_expires_at", "control_action"]
+    },
+    "report_progress": {
+      "method": "POST",
+      "path": "/api/worker/progress",
+      "required_request_fields": ["scan_id", "worker_id", "current_stage"],
+      "optional_request_fields": ["lease_id", "completed_stages", "counters", "message"],
+      "required_response_fields": ["ok", "control_action", "status"]
+    },
+    "asset_decisions": {
+      "method": "GET",
+      "path": "/api/worker/asset-decisions",
+      "required_query_fields": ["worker_id"],
+      "required_response_fields": ["ok", "org_id", "decisions", "exclusions"]
+    },
+    "submit_results": {
+      "method": "POST",
+      "path": "/api/worker/results",
+      "required_headers": ["Authorization", "Idempotency-Key"],
+      "required_request_fields": ["scan_id", "worker_id", "result"],
+      "required_result_fields": ["target"],
+      "supported_completion_modes": ["Completed", "Completed with Warnings", "Partially Completed"],
+      "supported_entity_domains": [
+        "assets",
+        "services",
+        "protocols",
+        "ciphers",
+        "groups",
+        "certificates",
+        "pqc_probes",
+        "dependencies",
+        "cloud_resources",
+        "software",
+        "key_management",
+        "cbom_document",
+        "coverage",
+        "warnings",
+        "observations"
+      ],
+      "required_response_fields": ["ok", "ingestion_accepted", "receipt_id", "scan_id", "asset_id", "final_status", "processed_counts"]
+    },
+    "submit_failure": {
+      "method": "POST",
+      "path": "/api/worker/fail",
+      "required_request_fields": ["scan_id", "worker_id", "message"],
+      "required_response_fields": ["ok", "scan_id", "final_status"]
+    },
+    "poll_control": {
+      "method": "GET",
+      "path": "/api/worker/control/:id",
+      "required_response_fields": ["ok", "status", "control_action"]
+    },
+    "ack_control": {
+      "method": "POST",
+      "path": "/api/worker/control-ack",
+      "required_request_fields": ["scan_id", "worker_id", "ack_state"],
+      "allowed_ack_states": ["paused", "running", "cancelled"],
+      "required_response_fields": ["ok", "scan_id", "status", "control_action", "acknowledged_at"]
+    }
+  }
+}

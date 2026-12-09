@@ -7,13 +7,44 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const CONTRACT_V2_PATH = path.resolve(__dirname, '../../../contracts/scanner-saas-contract.v2.json');
+const CONTRACT_CANDIDATE_PATHS = [
+  path.resolve(__dirname, '../contracts/scanner-saas-contract.v2.json'),
+  path.resolve(__dirname, '../../contracts/scanner-saas-contract.v2.json'),
+  path.resolve(__dirname, '../../../contracts/scanner-saas-contract.v2.json'),
+];
+export const CONTRACT_V2_PATH =
+  CONTRACT_CANDIDATE_PATHS.find((p) => fs.existsSync(p)) || CONTRACT_CANDIDATE_PATHS[0];
+
+const EMBEDDED_FALLBACK_CONTRACT = {
+  contract_version: '2.0.0',
+  supported_schema_versions: ['1.0', '2.0'],
+  transport_direction: 'scanner_initiates_outbound_https_only',
+  lease_defaults: { lease_ttl_seconds: 300, max_renewal_seconds: 600 },
+  operations: {
+    register: { required_request_fields: ['worker_id', 'hostname'], required_response_fields: ['ok', 'worker_id', 'registration_state', 'api_compatibility'] },
+    heartbeat: { required_request_fields: ['worker_id', 'hostname'], required_response_fields: ['ok', 'server_time', 'registration_state', 'api_compatibility'] },
+    poll_jobs: { required_query_fields: ['worker_id'], required_response_fields: ['job'] },
+    renew_lease: { required_request_fields: ['worker_id', 'lease_id'], required_response_fields: ['ok', 'scan_id', 'lease_id', 'lease_expires_at', 'control_action'] },
+    report_progress: { required_request_fields: ['scan_id', 'worker_id', 'current_stage'], required_response_fields: ['ok', 'control_action', 'status'] },
+    asset_decisions: { required_query_fields: ['worker_id'], required_response_fields: ['ok', 'org_id', 'decisions', 'exclusions'] },
+    submit_results: { required_request_fields: ['scan_id', 'worker_id', 'result'], required_result_fields: ['target'], required_response_fields: ['ok', 'ingestion_accepted', 'receipt_id', 'scan_id', 'asset_id', 'final_status', 'processed_counts'] },
+    submit_failure: { required_request_fields: ['scan_id', 'worker_id', 'message'], required_response_fields: ['ok', 'scan_id', 'final_status'] },
+    poll_control: { required_response_fields: ['ok', 'status', 'control_action'] },
+    ack_control: { required_request_fields: ['scan_id', 'worker_id', 'ack_state'], allowed_ack_states: ['paused', 'running', 'cancelled'], required_response_fields: ['ok', 'scan_id', 'status', 'control_action', 'acknowledged_at'] },
+  },
+};
 
 let cachedContract = null;
 
 export function loadScannerSaasContract() {
   if (cachedContract) return cachedContract;
-  cachedContract = JSON.parse(fs.readFileSync(CONTRACT_V2_PATH, 'utf8'));
+  for (const candidate of CONTRACT_CANDIDATE_PATHS) {
+    if (fs.existsSync(candidate)) {
+      cachedContract = JSON.parse(fs.readFileSync(candidate, 'utf8'));
+      return cachedContract;
+    }
+  }
+  cachedContract = EMBEDDED_FALLBACK_CONTRACT;
   return cachedContract;
 }
 
