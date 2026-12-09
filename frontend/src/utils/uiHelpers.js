@@ -72,6 +72,34 @@ export const INITIAL_SCOPE_FORM = {
   groups: true,
   signatures: true,
   authorized: true,
+  discovery_engines: ['tls_handshake', 'x509_certificates', 'pqc_groups', 'service_banners'],
+  engine_configs: {
+    authenticated: {
+      separately_authorized: false,
+      domains: ['linux'],
+      username: '',
+      credential_ref: '',
+      target_override: '',
+    },
+    cloud: {
+      separately_authorized: false,
+      provider_id: 'aws',
+      account_id: '',
+      regions_text: '',
+      credential_ref: '',
+    },
+    software: {
+      separately_authorized: false,
+      artifact_type: 'source',
+      paths_text: '/app',
+    },
+    key_management: {
+      separately_authorized: false,
+      provider: 'Enterprise PKI / X.509 CA Hierarchy',
+      endpoint: '',
+      credential_ref: '',
+    },
+  },
 };
 
 function bandForCell(impact, likelihood) {

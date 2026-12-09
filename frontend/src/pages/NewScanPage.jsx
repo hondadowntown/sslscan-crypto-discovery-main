@@ -46,6 +46,52 @@ const DEPLOYMENT_META = {
   },
 };
 
+const DISCOVERY_ENGINES = [
+  { id: 'tls_handshake', label: '01/02 — Infrastructure & Network TLS/SSL/SSH Discovery', requiresAuth: false },
+  { id: 'x509_certificates', label: '02 — X.509 Certificate, Chain & DER/SPKI Fingerprint Extraction', requiresAuth: false },
+  { id: 'pqc_groups', label: '03 — Post-Quantum & Hybrid KEM Named-Group Probing (ML-KEM / Kyber)', requiresAuth: false },
+  { id: 'service_banners', label: '01 — Non-Intrusive Service & Protocol Identification', requiresAuth: false },
+  { id: 'authenticated', label: '04 — Authenticated Discovery Engine (Host, DB, Network, Storage, Backup, K8s)', requiresAuth: true },
+  { id: 'cloud', label: '05 — Cloud Cryptographic Discovery Engine (AWS, Azure, GCP, OCI, Alibaba, Local KSA, Private, Custom)', requiresAuth: true },
+  { id: 'software', label: '06 — Software Cryptographic Discovery Engine (Source, Libraries, Packages, Containers, CBOM-Lens)', requiresAuth: true },
+  { id: 'key_management', label: '07 — Key Management Discovery Engine (PKI, CA, KMS, HSM Metadata)', requiresAuth: true },
+];
+
+const AUTH_DOMAINS = [
+  { id: 'linux', label: 'Linux Host (RO)' },
+  { id: 'windows', label: 'Windows Host (RO)' },
+  { id: 'databases', label: 'Databases (TDE)' },
+  { id: 'network_devices', label: 'Network Devices' },
+  { id: 'storage', label: 'Storage / SAN / NAS' },
+  { id: 'backups', label: 'Backup Systems' },
+  { id: 'virtualization', label: 'Virtualization' },
+  { id: 'kubernetes', label: 'Kubernetes' },
+];
+
+const SOFTWARE_ARTIFACT_TYPES = [
+  { id: 'source', label: 'Source Code / Repo Directory' },
+  { id: 'dependency', label: 'Dependency Manifests (package.json, requirements.txt)' },
+  { id: 'library', label: 'Cryptographic Libraries (OpenSSL, BouncyCastle, etc.)' },
+  { id: 'configuration', label: 'TLS / App Configuration Files' },
+  { id: 'certificate_file', label: 'Public Certificate Files (.pem / .crt)' },
+  { id: 'container_image', label: 'Container Image / Runtime' },
+  { id: 'sbom', label: 'SBOM (CycloneDX / SPDX)' },
+  { id: 'cbom', label: 'Existing CBOM JSON' },
+];
+
+const KMS_PROVIDERS = [
+  'Enterprise PKI / X.509 CA Hierarchy',
+  'ADCS (Microsoft CA)',
+  'EJBCA',
+  'AWS KMS',
+  'Azure Key Vault',
+  'GCP Cloud KMS',
+  'HashiCorp Vault',
+  'Thales Luna HSM',
+  'PKCS#11 / Local HSM',
+  'Custom KMS / HSM',
+];
+
 function countCidrs(raw) {
   return String(raw || '')
     .split(/[\n,]+/)
@@ -55,6 +101,40 @@ function countCidrs(raw) {
 
 export default function NewScanPage({ scopeForm, setScopeForm, scopes, setScopes, handleStartScan }) {
   const hostingOptions = hostingOptionsForModel(scopeForm.deployment_model);
+  const selectedEngines = Array.isArray(scopeForm.discovery_engines)
+    ? scopeForm.discovery_engines
+    : ['tls_handshake', 'x509_certificates', 'pqc_groups', 'service_banners'];
+  const engineConfigs = scopeForm.engine_configs || {};
+  const authCfg = engineConfigs.authenticated || { separately_authorized: false, domains: ['linux'], username: '', credential_ref: '', target_override: '' };
+  const cloudCfg = engineConfigs.cloud || { separately_authorized: false, provider_id: 'aws', account_id: '', regions_text: '', credential_ref: '' };
+  const swCfg = engineConfigs.software || { separately_authorized: false, artifact_type: 'source', paths_text: '/app' };
+  const kmsCfg = engineConfigs.key_management || { separately_authorized: false, provider: 'Enterprise PKI / X.509 CA Hierarchy', endpoint: '', credential_ref: '' };
+
+  const updateEngineCfg = (key, patch) => {
+    setScopeForm({
+      ...scopeForm,
+      engine_configs: {
+        ...engineConfigs,
+        [key]: { ...(engineConfigs[key] || {}), ...patch },
+      },
+    });
+  };
+
+  const toggleEngine = (engId) => {
+    const nextOn = !selectedEngines.includes(engId);
+    const nextEngines = nextOn
+      ? [...selectedEngines, engId]
+      : selectedEngines.filter((x) => x !== engId);
+    const nextConfigs = { ...engineConfigs };
+    if (nextOn && ['authenticated', 'cloud', 'software', 'key_management'].includes(engId)) {
+      nextConfigs[engId] = { ...(nextConfigs[engId] || {}), separately_authorized: true };
+    }
+    setScopeForm({
+      ...scopeForm,
+      discovery_engines: nextEngines,
+      engine_configs: nextConfigs,
+    });
+  };
 
   const handleModelChange = (model) => {
     setScopeForm({ ...scopeForm, deployment_model: model });
@@ -433,6 +513,257 @@ export default function NewScanPage({ scopeForm, setScopeForm, scopes, setScopes
               + Add Another Infrastructure Scope
             </button>
           </section>
+
+          {/* Card 03: Cryptographic Discovery Engines (01 -> 07) */}
+          <section className="eng-panel">
+            <div className="eng-panel-head">
+              <div className="eng-panel-title">
+                <span className="eng-badge-num">03</span>
+                <div>
+                  <h3>Cryptographic Discovery Engines (01 → 07)</h3>
+                  <p>
+                    Engines 01–03 run unauthenticated over the network. Engines 04–07 require separate authorization and read-only configuration below; credential references (<code>env:</code> / <code>file:</code>) are resolved locally on your Scanner Worker.
+                  </p>
+                </div>
+              </div>
+              <span className="eng-count-pill">{selectedEngines.length} Enabled</span>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {DISCOVERY_ENGINES.map((eng) => {
+                const checked = selectedEngines.includes(eng.id);
+                return (
+                  <div
+                    key={eng.id}
+                    className="eng-infra-card"
+                    style={{
+                      padding: '12px 14px',
+                      marginBottom: 0,
+                      borderColor: checked && eng.requiresAuth ? 'var(--accent, #2563eb)' : undefined,
+                    }}
+                  >
+                    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, cursor: 'pointer' }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleEngine(eng.id)}
+                        />
+                        <strong style={{ fontSize: 13.5 }}>{eng.label}</strong>
+                      </span>
+                      <span className={eng.requiresAuth ? 'badge status-warn' : 'badge status-completed'}>
+                        {eng.requiresAuth ? 'Requires Separate Auth' : 'Standard Network'}
+                      </span>
+                    </label>
+
+                    {checked && eng.id === 'authenticated' && (
+                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid rgba(148,163,184,0.22)' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 13, cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(authCfg.separately_authorized)}
+                            onChange={(e) => updateEngineCfg('authenticated', { separately_authorized: e.target.checked })}
+                          />
+                          <strong>Explicitly authorize read-only Engine 04 collection</strong>
+                        </label>
+                        <div style={{ marginBottom: 12 }}>
+                          <span className="eng-label" style={{ display: 'block', marginBottom: 6 }}>Target Domains (Read-Only)</span>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                            {AUTH_DOMAINS.map((d) => {
+                              const active = (authCfg.domains || ['linux']).includes(d.id);
+                              return (
+                                <button
+                                  key={d.id}
+                                  type="button"
+                                  className={`button ${active ? 'primary' : ''}`}
+                                  style={{ padding: '4px 10px', fontSize: 12 }}
+                                  onClick={() => {
+                                    const cur = authCfg.domains || ['linux'];
+                                    const next = active
+                                      ? (cur.length > 1 ? cur.filter((x) => x !== d.id) : cur)
+                                      : [...cur, d.id];
+                                    updateEngineCfg('authenticated', { domains: next });
+                                  }}
+                                >
+                                  {d.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="eng-grid-2">
+                          <label className="eng-field">
+                            <span className="eng-label">Read-Only Username / Role <span className="eng-opt">(optional)</span></span>
+                            <input
+                              type="text"
+                              value={authCfg.username || ''}
+                              onChange={(e) => updateEngineCfg('authenticated', { username: e.target.value })}
+                              placeholder="e.g. zeno-audit-ro"
+                            />
+                          </label>
+                          <label className="eng-field">
+                            <span className="eng-label">Local Worker Credential Ref (env: or file:)</span>
+                            <input
+                              type="text"
+                              value={authCfg.credential_ref || ''}
+                              onChange={(e) => updateEngineCfg('authenticated', { credential_ref: e.target.value })}
+                              placeholder="e.g. env:SSH_RO_KEY or file:/secrets/ro.key"
+                            />
+                          </label>
+                          <label className="eng-field">
+                            <span className="eng-label">Host / DB Target Override <span className="eng-opt">(optional)</span></span>
+                            <input
+                              type="text"
+                              value={authCfg.target_override || ''}
+                              onChange={(e) => updateEngineCfg('authenticated', { target_override: e.target.value })}
+                              placeholder="Leave blank to use Infrastructure Scope targets"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    )}
+
+                    {checked && eng.id === 'cloud' && (
+                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid rgba(148,163,184,0.22)' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 13, cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(cloudCfg.separately_authorized)}
+                            onChange={(e) => updateEngineCfg('cloud', { separately_authorized: e.target.checked })}
+                          />
+                          <strong>Explicitly authorize read-only Engine 05 cloud metadata collection</strong>
+                        </label>
+                        <div className="eng-grid-2">
+                          <label className="eng-field">
+                            <span className="eng-label">Primary Cloud Provider</span>
+                            <select
+                              value={cloudCfg.provider_id || 'aws'}
+                              onChange={(e) => updateEngineCfg('cloud', { provider_id: e.target.value })}
+                            >
+                              <option value="aws">Amazon Web Services (AWS)</option>
+                              <option value="azure">Microsoft Azure</option>
+                              <option value="gcp">Google Cloud Platform (GCP)</option>
+                              <option value="oci">Oracle Cloud Infrastructure (OCI)</option>
+                              <option value="alibaba">Alibaba Cloud</option>
+                              <option value="local_ksa">Local KSA Sovereign Cloud</option>
+                              <option value="private_cloud">Private Cloud (OpenStack / VMware / Nutanix)</option>
+                              <option value="custom">Custom Cloud Provider</option>
+                            </select>
+                          </label>
+                          <label className="eng-field">
+                            <span className="eng-label">Account / Subscription / Project / Tenancy ID</span>
+                            <input
+                              type="text"
+                              value={cloudCfg.account_id || ''}
+                              onChange={(e) => updateEngineCfg('cloud', { account_id: e.target.value })}
+                              placeholder="e.g. 123456789012 or sub-prod-01"
+                            />
+                          </label>
+                          <label className="eng-field">
+                            <span className="eng-label">Regions (Comma-separated)</span>
+                            <input
+                              type="text"
+                              value={cloudCfg.regions_text || ''}
+                              onChange={(e) => updateEngineCfg('cloud', { regions_text: e.target.value })}
+                              placeholder="e.g. me-central-1, eu-central-1"
+                            />
+                          </label>
+                          <label className="eng-field">
+                            <span className="eng-label">Local Worker Cloud Credential Ref (env: or file:)</span>
+                            <input
+                              type="text"
+                              value={cloudCfg.credential_ref || ''}
+                              onChange={(e) => updateEngineCfg('cloud', { credential_ref: e.target.value })}
+                              placeholder="e.g. env:AWS_PROFILE or file:/secrets/gcp-ro.json"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    )}
+
+                    {checked && eng.id === 'software' && (
+                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid rgba(148,163,184,0.22)' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 13, cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(swCfg.separately_authorized)}
+                            onChange={(e) => updateEngineCfg('software', { separately_authorized: e.target.checked })}
+                          />
+                          <strong>Explicitly authorize read-only Engine 06 software &amp; artifact inspection</strong>
+                        </label>
+                        <div className="eng-grid-2">
+                          <label className="eng-field">
+                            <span className="eng-label">Primary Artifact Category</span>
+                            <select
+                              value={swCfg.artifact_type || 'source'}
+                              onChange={(e) => updateEngineCfg('software', { artifact_type: e.target.value })}
+                            >
+                              {SOFTWARE_ARTIFACT_TYPES.map((t) => (
+                                <option key={t.id} value={t.id}>{t.label}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="eng-field">
+                            <span className="eng-label">Worker Local Paths / Container Images</span>
+                            <input
+                              type="text"
+                              value={swCfg.paths_text || ''}
+                              onChange={(e) => updateEngineCfg('software', { paths_text: e.target.value })}
+                              placeholder="e.g. /app, /workspace/package.json"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    )}
+
+                    {checked && eng.id === 'key_management' && (
+                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid rgba(148,163,184,0.22)' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 13, cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(kmsCfg.separately_authorized)}
+                            onChange={(e) => updateEngineCfg('key_management', { separately_authorized: e.target.checked })}
+                          />
+                          <strong>Explicitly authorize read-only Engine 07 PKI / KMS / HSM metadata collection</strong>
+                        </label>
+                        <div className="eng-grid-2">
+                          <label className="eng-field">
+                            <span className="eng-label">PKI / KMS / HSM Provider</span>
+                            <select
+                              value={kmsCfg.provider || 'Enterprise PKI / X.509 CA Hierarchy'}
+                              onChange={(e) => updateEngineCfg('key_management', { provider: e.target.value })}
+                            >
+                              {KMS_PROVIDERS.map((p) => (
+                                <option key={p} value={p}>{p}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="eng-field">
+                            <span className="eng-label">Read-Only Endpoint / CA / Slot <span className="eng-opt">(optional)</span></span>
+                            <input
+                              type="text"
+                              value={kmsCfg.endpoint || ''}
+                              onChange={(e) => updateEngineCfg('key_management', { endpoint: e.target.value })}
+                              placeholder="e.g. https://vault.internal:8200 or discovered-certs"
+                            />
+                          </label>
+                          <label className="eng-field">
+                            <span className="eng-label">Local Worker Credential Ref <span className="eng-opt">(optional)</span></span>
+                            <input
+                              type="text"
+                              value={kmsCfg.credential_ref || ''}
+                              onChange={(e) => updateEngineCfg('key_management', { credential_ref: e.target.value })}
+                              placeholder="e.g. env:VAULT_RO_TOKEN"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         </div>
 
         {/* Right Sticky Live Blueprint Sidebar */}
@@ -489,6 +820,10 @@ export default function NewScanPage({ scopeForm, setScopeForm, scopes, setScopes
                 <li className={liveStats.totalTargets > 0 ? 'ok' : ''}>
                   <span className="eng-check-dot">{liveStats.totalTargets > 0 ? '✓' : '○'}</span>
                   At least 1 target or subnet entered ({liveStats.totalTargets})
+                </li>
+                <li className="ok">
+                  <span className="eng-check-dot">✓</span>
+                  Discovery engines selected ({selectedEngines.length})
                 </li>
                 <li className="ok">
                   <span className="eng-check-dot">✓</span>

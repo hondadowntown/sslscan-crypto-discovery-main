@@ -169,6 +169,7 @@ export default function App() {
   const [risks, setRisks] = useState([]);
   const [workers, setWorkers] = useState([]);
   const [analytics, setAnalytics] = useState(null);
+  const [enterpriseDashboard, setEnterpriseDashboard] = useState(null);
   const [audit, setAudit] = useState([]);
 
   const [scopeForm, setScopeForm] = useState(INITIAL_SCOPE_FORM);
@@ -181,13 +182,14 @@ export default function App() {
     try {
       const qAsset = assetFilter ? `asset_id=${encodeURIComponent(assetFilter)}` : '';
       const ovQuery = [qAsset, `mode=${sevMode}`].filter(Boolean).join('&');
-      const [ov, sc, as, rk, wk, an, au, sp] = await Promise.all([
+      const [ov, sc, as, rk, wk, an, entDash, au, sp] = await Promise.all([
         apiFetch(`/api/risk/overview?${ovQuery}`).catch(() => null),
         apiFetch('/api/scans').catch(() => []),
         apiFetch('/api/assets').catch(() => []),
         apiFetch(`/api/risk/register${qAsset ? `?${qAsset}` : ''}`).catch(() => []),
         apiFetch('/api/workers').catch(() => []),
         apiFetch('/api/analytics/overview').catch(() => null),
+        apiFetch('/api/enterprise/dashboard').catch(() => null),
         apiFetch('/api/audit').catch(() => []),
         apiFetch('/api/scopes').catch(() => []),
       ]);
@@ -197,6 +199,7 @@ export default function App() {
       setRisks(rk);
       setWorkers(wk);
       setAnalytics(an);
+      setEnterpriseDashboard(entDash);
       setAudit(au);
       setSavedScopes(sp);
     } catch (err) {
@@ -260,6 +263,71 @@ export default function App() {
     setMessage(null);
     try {
       const items = [];
+      const selectedEngines = Array.isArray(scopeForm.discovery_engines) && scopeForm.discovery_engines.length
+        ? scopeForm.discovery_engines
+        : ['tls_handshake', 'x509_certificates', 'pqc_groups', 'service_banners'];
+      const ec = scopeForm.engine_configs || {};
+      const authCfg = ec.authenticated || {};
+      const cloudCfg = ec.cloud || {};
+      const swCfg = ec.software || {};
+      const kmsCfg = ec.key_management || {};
+
+      const authorizedEngines = [
+        'infrastructure',
+        'network_cryptography',
+        'post_quantum',
+        ...(selectedEngines.includes('authenticated') && authCfg.separately_authorized ? ['authenticated'] : []),
+        ...(selectedEngines.includes('cloud') && cloudCfg.separately_authorized ? ['cloud'] : []),
+        ...(selectedEngines.includes('software') && swCfg.separately_authorized ? ['software'] : []),
+        ...(selectedEngines.includes('key_management') && kmsCfg.separately_authorized ? ['key_management'] : []),
+      ];
+
+      const engineConfigsPayload = {
+        authenticated: selectedEngines.includes('authenticated')
+          ? {
+              enabled: true,
+              separately_authorized: Boolean(authCfg.separately_authorized),
+              domains: Array.isArray(authCfg.domains) && authCfg.domains.length ? authCfg.domains : ['linux'],
+              username: String(authCfg.username || '').trim() || null,
+              credential_ref: String(authCfg.credential_ref || '').trim() || null,
+              target_override: String(authCfg.target_override || '').trim() || null,
+            }
+          : null,
+        cloud: selectedEngines.includes('cloud')
+          ? {
+              enabled: true,
+              separately_authorized: Boolean(cloudCfg.separately_authorized),
+              provider_id: cloudCfg.provider_id || 'aws',
+              providers: [cloudCfg.provider_id || 'aws'],
+              account_id: String(cloudCfg.account_id || '').trim() || null,
+              regions: String(cloudCfg.regions_text || '')
+                .split(/[\r\n,;]+/)
+                .map((x) => x.trim())
+                .filter(Boolean),
+              credential_ref: String(cloudCfg.credential_ref || '').trim() || null,
+            }
+          : null,
+        software: selectedEngines.includes('software')
+          ? {
+              enabled: true,
+              separately_authorized: Boolean(swCfg.separately_authorized),
+              artifact_type: swCfg.artifact_type || 'source',
+              paths: String(swCfg.paths_text || '/app')
+                .split(/[\r\n,;]+/)
+                .map((x) => x.trim())
+                .filter(Boolean),
+            }
+          : null,
+        key_management: selectedEngines.includes('key_management')
+          ? {
+              enabled: true,
+              separately_authorized: Boolean(kmsCfg.separately_authorized),
+              provider: kmsCfg.provider || 'Enterprise PKI / X.509 CA Hierarchy',
+              endpoint: String(kmsCfg.endpoint || '').trim() || null,
+              credential_ref: String(kmsCfg.credential_ref || '').trim() || null,
+            }
+          : null,
+      };
 
       for (let sIdx = 0; sIdx < scopes.length; sIdx++) {
         const scope = scopes[sIdx];
@@ -290,6 +358,9 @@ export default function App() {
             asset_type: images.length ? 'Container' : 'Filesystem',
             service_ports: '0',
             port: 0,
+            discovery_engines: selectedEngines,
+            authorized_engines: authorizedEngines,
+            engine_configs: engineConfigsPayload,
           });
         }
 
@@ -326,6 +397,9 @@ export default function App() {
                 certificate: scopeForm.certificate,
                 groups: scopeForm.groups,
                 signatures: scopeForm.signatures,
+                discovery_engines: selectedEngines,
+                authorized_engines: authorizedEngines,
+                engine_configs: engineConfigsPayload,
               });
             }
           }
@@ -360,6 +434,9 @@ export default function App() {
               certificate: scopeForm.certificate,
               groups: scopeForm.groups,
               signatures: scopeForm.signatures,
+              discovery_engines: selectedEngines,
+              authorized_engines: authorizedEngines,
+              engine_configs: engineConfigsPayload,
             });
           }
         }
@@ -656,6 +733,8 @@ export default function App() {
         {tab === 'overview' && (
           <OverviewPage
             overview={overview}
+            enterpriseDashboard={enterpriseDashboard}
+            scans={scans}
             sevMode={sevMode}
             setSevMode={setSevMode}
             maxExposure={maxExposure}

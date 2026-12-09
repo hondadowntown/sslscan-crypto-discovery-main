@@ -220,7 +220,7 @@ export default function BusinessPrioritiesPage({
           <section className="eng-panel">
             <div className="eng-panel-head">
               <div className="eng-panel-title">
-                <span className="eng-badge-num">03</span>
+                <span className="eng-badge-num">04</span>
                 <div>
                   <h3>Quantum Risk Context (Optional)</h3>
                   <p>Used by the scanner &amp; risk engine to prioritize Harvest Now, Decrypt Later (HNDL) exposure.</p>
@@ -285,7 +285,7 @@ export default function BusinessPrioritiesPage({
           <section className="eng-panel">
             <div className="eng-panel-head">
               <div className="eng-panel-title">
-                <span className="eng-badge-num">04</span>
+                <span className="eng-badge-num">05</span>
                 <div>
                   <h3>Assessment Scope Summary &amp; Authorization</h3>
                   <p>Verify the exact footprint before approving this scope for cryptographic discovery.</p>

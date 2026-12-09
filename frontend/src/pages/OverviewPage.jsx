@@ -4,6 +4,13 @@ import TablePagination, { usePagination } from '../components/TablePagination.js
 
 function readinessTone(val) {
   const s = String(val || '').toLowerCase().trim();
+  const pctMatch = s.match(/^(\d+)\s*%/);
+  if (pctMatch) {
+    const p = Number(pctMatch[1]);
+    if (p >= 80) return 'good';
+    if (p >= 40) return 'warn';
+    return 'bad';
+  }
   const frac = s.match(/^(\d+)\s*\/\s*(\d+)/);
   if (frac) {
     const num = Number(frac[1]);
@@ -14,24 +21,56 @@ function readinessTone(val) {
     if (ratio >= 0.4) return 'warn';
     return 'bad';
   }
+  if (s.includes('suppressed') || s.includes('unavailable')) return 'neutral';
   if (s.includes('ready') || s.includes('high') || s.includes('strong') || s.includes('good')) return 'good';
   if (s.includes('partial') || s.includes('moderate') || s.includes('progress')) return 'warn';
   if (s.includes('low') || s.includes('at risk') || s.includes('critical') || s.includes('vulnerable')) return 'bad';
   return 'neutral';
 }
 
-export default function OverviewPage({ overview, sevMode, setSevMode, maxExposure, navigate }) {
-  const assessedAssets = overview?.assessed_assets ?? 0;
+export default function OverviewPage({ overview, enterpriseDashboard, scans = [], sevMode, setSevMode, maxExposure, navigate }) {
+  const kpis = enterpriseDashboard?.kpis || null;
+  const entReadiness = enterpriseDashboard?.readiness || null;
+  const entAssets = Array.isArray(enterpriseDashboard?.assets) ? enterpriseDashboard.assets : [];
+
+  const discoveredAssets = kpis?.discovered_assets?.value ?? overview?.assessed_assets ?? 0;
+  const assessedAssets = kpis?.assessed_assets?.value ?? overview?.assessed_assets ?? 0;
+  const discoveryCoveragePct = kpis?.discovery_coverage_pct?.value ?? null;
+  const totalServices = kpis?.total_services?.value ?? 0;
+  const totalCertificates = kpis?.certificates?.value ?? 0;
+  const expiredCertificates = kpis?.expired_certificates?.value ?? 0;
+  const pqcCapableServices = kpis?.pqc_capable_services?.value ?? 0;
+  const vulnerableImpls = kpis?.vulnerable_implementations?.value ?? 0;
+
   const criticalFindings = overview?.critical_findings ?? 0;
   const highFindings = overview?.high_findings ?? 0;
-  const quantumVulnAssets = overview?.quantum_vulnerable_assets ?? 0;
-  const quantumReadiness = overview?.quantum_readiness ?? 'Unavailable';
+  const entQuantumVulnAssets = entAssets.filter(
+    (a) => a.quantum_exposure === 'Quantum Vulnerable' || a.hndl_exposed
+  ).length;
+  const quantumVulnAssets = entAssets.length > 0
+    ? entQuantumVulnAssets
+    : (overview?.quantum_vulnerable_assets ?? 0);
+
+  let quantumReadiness = overview?.quantum_readiness ?? 'Unavailable';
+  let readinessSubtitle = 'NIST PQC migration maturity';
+  if (entReadiness) {
+    if (entReadiness.overall_score != null && !entReadiness.overall_suppressed) {
+      quantumReadiness = `${entReadiness.overall_score}%`;
+      readinessSubtitle = `${kpis?.validated_readiness_assets?.value ?? 0}/${assessedAssets} verified PQC/Hybrid ready`;
+    } else if (entReadiness.overall_suppressed) {
+      quantumReadiness = assessedAssets > 0 ? 'Suppressed' : 'No Evidence';
+      readinessSubtitle = entReadiness.suppression_reasons?.[0] || 'Minimum evidence gate not yet met';
+    }
+  }
+
   const totalFindings = overview?.total_findings ?? 0;
   const openClassical = overview?.open_classical_findings ?? 0;
   const openQuantum = Math.max(0, totalFindings - openClassical);
   const activeOverrides = overview?.active_overrides ?? 0;
   const priorityFindings = overview?.priority_findings || [];
-  const recentScans = overview?.recent_scans || [];
+  const recentScans = (overview?.recent_scans && overview.recent_scans.length > 0)
+    ? overview.recent_scans
+    : scans;
   const findingsPaged = usePagination(priorityFindings, 5);
   const scansPaged = usePagination(recentScans, 5);
   const heatmapRows = overview?.heatmap || DEFAULT_HEATMAP;
@@ -54,9 +93,10 @@ export default function OverviewPage({ overview, sevMode, setSevMode, maxExposur
           </div>
           <div className="diw-hero-actions">
             <div className="diw-hero-meta">
-              <span className="diw-hero-pill">{totalFindings} Total Findings</span>
-              <span className="diw-hero-pill">{openClassical} Classical</span>
-              <span className="diw-hero-pill">{openQuantum} Quantum</span>
+              <span className="diw-hero-pill">{totalServices} Services</span>
+              <span className="diw-hero-pill">{totalCertificates} Certificates{expiredCertificates > 0 ? ` (${expiredCertificates} Expired)` : ''}</span>
+              <span className="diw-hero-pill">{pqcCapableServices} PQC/Hybrid</span>
+              <span className="diw-hero-pill">{totalFindings} Findings ({openClassical} Classical · {openQuantum} Quantum)</span>
               {activeOverrides > 0 && (
                 <span className="diw-hero-pill diw-hero-pill-live">{activeOverrides} Active Overrides</span>
               )}
@@ -74,7 +114,11 @@ export default function OverviewPage({ overview, sevMode, setSevMode, maxExposur
             <span className="ov-kpi-tag">Inventory</span>
           </div>
           <strong className="ov-kpi-val">{assessedAssets}</strong>
-          <small className="ov-kpi-sub">Active endpoints &amp; hosts evaluated</small>
+          <small className="ov-kpi-sub">
+            {discoveryCoveragePct != null && discoveredAssets > 0
+              ? `${assessedAssets} of ${discoveredAssets} discovered (${discoveryCoveragePct}% coverage)`
+              : 'Active endpoints & hosts evaluated'}
+          </small>
         </div>
 
         <div className="ov-kpi-card ov-kpi-critical">
@@ -101,7 +145,11 @@ export default function OverviewPage({ overview, sevMode, setSevMode, maxExposur
             <span className="ov-kpi-tag">HNDL</span>
           </div>
           <strong className="ov-kpi-val">{quantumVulnAssets}</strong>
-          <small className="ov-kpi-sub">Assets lacking PQC key exchange</small>
+          <small className="ov-kpi-sub">
+            {vulnerableImpls > 0
+              ? `${vulnerableImpls} vulnerable crypto implementation(s)`
+              : 'Assets lacking PQC key exchange'}
+          </small>
         </div>
 
         <div className={`ov-kpi-card ov-kpi-readiness ov-readiness-${rTone}`}>
@@ -110,7 +158,7 @@ export default function OverviewPage({ overview, sevMode, setSevMode, maxExposur
             <span className="ov-kpi-tag">Posture</span>
           </div>
           <strong className="ov-kpi-val ov-kpi-val-text">{quantumReadiness}</strong>
-          <small className="ov-kpi-sub">NIST PQC migration maturity</small>
+          <small className="ov-kpi-sub">{readinessSubtitle}</small>
         </div>
       </section>
 
@@ -375,7 +423,7 @@ export default function OverviewPage({ overview, sevMode, setSevMode, maxExposur
                 <tbody>
                   {scansPaged.pageItems.map((s) => (
                     <tr key={s.id}>
-                      <td><code className="hist-id-chip">#{s.id}</code></td>
+                      <td><code className="hist-id-chip">{s.id}</code></td>
                       <td>
                         <strong className="ov-cell-strong">
                           {s.port > 0 ? `${s.host}:${s.port}` : s.host}
@@ -423,10 +471,12 @@ export default function OverviewPage({ overview, sevMode, setSevMode, maxExposur
             <span className="ov-method-sub">Trends, HNDL scoring &amp; remediation workflow</span>
           </summary>
           <p className="ov-method-body">
-            Remote Python collectors evaluate live TLS handshakes, cipher suites, certificate chains,
-            and PQC readiness via <code>risk_engine.py</code> and persist time-series cryptographic
-            assessments in MySQL. Manual severity overrides are tracked under Effective Severity mode
-            without altering raw automated evidence.
+            Independent customer-deployed Scanner Workers execute the 7-engine discovery pipeline
+            (Infrastructure, Network Crypto, PQC, Authenticated, Cloud, Software, Key Management)
+            and push CycloneDX 1.7 CBOM + canonical evidence to the SaaS control plane
+            (<code>{enterpriseDashboard?.methodology?.version || 'Zeno-QRM-v2.0'}</code>). Overall readiness scores
+            remain suppressed until minimum evidence gates are met, and manual severity overrides are
+            tracked under Effective Severity mode without altering raw automated evidence.
           </p>
         </details>
       </section>
