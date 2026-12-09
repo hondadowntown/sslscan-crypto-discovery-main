@@ -24,9 +24,19 @@ app.use(
 );
 app.use(express.json({ limit: '15mb' }));
 
-// Support both root (/api/...), cPanel subpath (/zeno/api/...), and stripped Passenger base path (/...)
-app.use(['/api/worker', '/zeno/api/worker', '/ssl/api/worker', '/worker'], workerRoutes);
-app.use(['/api', '/zeno/api', '/ssl/api'], apiRoutes);
+// Section 28: Strict HTTP Security Headers (Encryption-in-Transit / CSP / Anti-Clickjacking)
+app.use((_req, res, next) => {
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Content-Security-Policy', "default-src 'self' 'unsafe-inline' data: blob: https://vestoncore.com https://zeno.vestoncore.com;");
+  next();
+});
+
+// Support root (/api/...), cPanel subpaths (/zeno/api/..., /zeno2/api/...), and stripped Passenger base path (/...)
+app.use(['/api/worker', '/zeno/api/worker', '/zeno2/api/worker', '/ssl/api/worker', '/worker'], workerRoutes);
+app.use(['/api', '/zeno/api', '/zeno2/api', '/ssl/api'], apiRoutes);
 
 const frontendDist = path.resolve(__dirname, '../../frontend/dist');
 if (fs.existsSync(frontendDist)) {
@@ -35,21 +45,28 @@ if (fs.existsSync(frontendDist)) {
 
 app.use('/', apiRoutes);
 
-app.get(['/', '/zeno', '/zeno/api', '/ssl', '/ssl/api'], (_req, res) => {
+app.get(['/', '/zeno', '/zeno/api', '/zeno2', '/zeno2/api', '/ssl', '/ssl/api'], (_req, res) => {
   if (fs.existsSync(frontendDist)) {
     return res.sendFile(path.join(frontendDist, 'index.html'));
   }
   res.status(200).json({
     status: 'ok',
     service: 'SSLScan Node.js API',
-    api_base: 'https://vestoncore.com/zeno/api',
-    frontend_url: 'https://zeno.vestoncore.com/',
+    api_base: 'https://vestoncore.com/zeno2/api',
+    frontend_url: 'https://zeno.vestoncore.com/zeno-2/',
   });
 });
 
 if (fs.existsSync(frontendDist)) {
   app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api/') || req.path.startsWith('/zeno/api/') || req.path.startsWith('/ssl/api/')) return next();
+    if (
+      req.path.startsWith('/api/') ||
+      req.path.startsWith('/zeno/api/') ||
+      req.path.startsWith('/zeno2/api/') ||
+      req.path.startsWith('/ssl/api/')
+    ) {
+      return next();
+    }
     res.sendFile(path.join(frontendDist, 'index.html'));
   });
 }
