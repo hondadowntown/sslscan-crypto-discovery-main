@@ -5807,3 +5807,81 @@ body {
   width: max-content;
   min-width: 100%;
 }
+
+/* Sleek Dark Sidebar Scrollbar & Accordion Styling */
+.sidebar-nav-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+  margin-right: -4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+}
+
+.sidebar-nav-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.sidebar-nav-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-nav-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.26);
+  border-radius: 99px;
+}
+
+.sidebar-nav-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.48);
+}
+
+.nav-stage-toggle {
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #e2e8f0;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.nav-stage-toggle:hover,
+.nav-stage-toggle.has-active {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+
+.nav-stage-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.nav-stage-chevron {
+  flex: none;
+  color: #94a3b8;
+  transition: transform 0.16s ease, color 0.14s ease;
+}
+
+.nav-stage-chevron.open {
+  transform: rotate(90deg);
+  color: #38bdf8;
+}
+
+.nav-sub-btn {
+  line-height: 1.3;
+  padding-top: 7px !important;
+  padding-bottom: 7px !important;
+}

@@ -160,7 +160,14 @@ export default function Sidebar({ tab, activeKey, onSelect }) {
   }, [tab, activeKey]);
 
   const toggleGroup = (id) => {
-    setOpenGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+    setOpenGroups((prev) => {
+      const nextOpen = !prev[id];
+      const next = {};
+      SIDEBAR_GROUPS.forEach((g) => {
+        next[g.id] = g.id === id ? nextOpen : false;
+      });
+      return next;
+    });
   };
 
   return (
@@ -183,7 +190,7 @@ export default function Sidebar({ tab, activeKey, onSelect }) {
         </button>
       </nav>
 
-      <div style={{ flex: 1, overflowY: 'auto', paddingRight: 2 }}>
+      <div className="sidebar-nav-scroll">
         {SIDEBAR_GROUPS.map((group) => {
           const isOpen = Boolean(openGroups[group.id]);
           const hasActiveChild = group.items.some((it) => (activeKey ? it.key === activeKey : it.tab === tab));
@@ -192,28 +199,28 @@ export default function Sidebar({ tab, activeKey, onSelect }) {
               <hr className="sidebar-divider" />
               <button
                 type="button"
-                className="nav-stage-head"
+                className={`nav-stage-head nav-stage-toggle ${hasActiveChild ? 'has-active' : ''}`}
                 onClick={() => toggleGroup(group.id)}
                 aria-expanded={isOpen}
-                style={{
-                  width: '100%',
-                  background: 'transparent',
-                  border: 'none',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  textAlign: 'left',
-                  color: hasActiveChild ? '#ffffff' : undefined,
-                }}
               >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <span className="nav-stage-label">
                   <Icon name={group.icon} className="nav-stage-icon" />
                   <span>{group.title}</span>
                 </span>
-                <span style={{ fontSize: 11, opacity: 0.75 }} aria-hidden="true">
-                  {isOpen ? '▾' : '▸'}
-                </span>
+                <svg
+                  className={`nav-stage-chevron ${isOpen ? 'open' : ''}`}
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
               </button>
               {isOpen && (
                 <nav className="nav-sublist" aria-label={group.title}>
