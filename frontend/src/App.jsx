@@ -95,11 +95,11 @@ const ALL_TABS = [
   { id: 'overview', label: 'Overview', group: 'Overview', stage: 'discover' },
   ...NAV_DEFINE.map((t) => ({ ...t, group: '01 Define', stage: 'define' })),
   ...NAV_DISCOVER.map((t) => ({ ...t, group: '02 Discover', stage: 'discover' })),
-  ...NAV_CRYPTO_INV.map((t) => ({ ...t, group: '03 Cryptographic Inventory', stage: 'discover' })),
-  ...NAV_DIAGNOSE.map((t) => ({ ...t, group: '04 Diagnose', stage: 'diagnose' })),
-  ...NAV_DESIGN.map((t) => ({ ...t, group: '05 Design', stage: 'design' })),
-  ...NAV_DRIVE.map((t) => ({ ...t, group: '06 Drive', stage: 'drive' })),
-  ...NAV_ADMIN.map((t) => ({ ...t, group: '07 Administration', stage: 'admin' })),
+  ...NAV_CRYPTO_INV.map((t) => ({ ...t, group: '02 Discover / Cryptographic Inventory', stage: 'discover' })),
+  ...NAV_DIAGNOSE.map((t) => ({ ...t, group: '03 Diagnose', stage: 'diagnose' })),
+  ...NAV_DESIGN.map((t) => ({ ...t, group: '04 Design', stage: 'design' })),
+  ...NAV_DRIVE.map((t) => ({ ...t, group: '05 Drive', stage: 'drive' })),
+  ...NAV_ADMIN.map((t) => ({ ...t, group: '06 Administration', stage: 'admin' })),
 ];
 
 function getTabFromHash() {
@@ -174,6 +174,7 @@ export default function App() {
     }
   });
   const [activeMenuKey, setActiveMenuKey] = useState('');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const navigate = (nextTab, menuKey = '') => {
     setTab(nextTab);
     setActiveMenuKey(menuKey);
@@ -822,16 +823,35 @@ export default function App() {
   }
 
   return (
-    <div className="shell">
+    <div className={`shell ${mobileNavOpen ? 'mobile-nav-open' : ''}`}>
       <Sidebar
         tab={tab}
         activeKey={activeMenuKey}
-        onSelect={(nextTab, menuKey) => navigate(nextTab, menuKey)}
+        onSelect={(nextTab, menuKey) => {
+          navigate(nextTab, menuKey);
+          setMobileNavOpen(false);
+        }}
         onOpenAdmin={() => setShowAccountDrawer(true)}
       />
+      {mobileNavOpen && (
+        <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} aria-hidden="true" />
+      )}
 
       <main>
         <div className="app-topbar">
+          <button
+            type="button"
+            className="mobile-nav-toggle"
+            aria-label={mobileNavOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={mobileNavOpen}
+            onClick={() => setMobileNavOpen((v) => !v)}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <line x1="4" y1="6" x2="20" y2="6" />
+              <line x1="4" y1="12" x2="20" y2="12" />
+              <line x1="4" y1="18" x2="20" y2="18" />
+            </svg>
+          </button>
           <div className="app-topbar-left">
             <div className="app-breadcrumb">
               <span className="app-crumb-group">{currentTab.group}</span>

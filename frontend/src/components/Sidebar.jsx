@@ -82,25 +82,25 @@ const SIDEBAR_GROUPS = [
       { key: 'disc-run', tab: 'start', label: 'Run Scan / Import', icon: 'upload' },
       { key: 'disc-history', tab: 'history', label: 'Scan History', icon: 'clock' },
       { key: 'disc-cbom', tab: 'assets', label: 'CBOM Library', icon: 'layers' },
-      { key: 'disc-inv', tab: 'inventory', label: 'Cryptographic Inventory', icon: 'key' },
+      {
+        key: 'disc-inv',
+        tab: 'inventory',
+        label: 'Cryptographic Inventory',
+        icon: 'key',
+        children: [
+          { key: 'ci-register', tab: 'crypto_register', label: 'Cryptographic Asset Register', icon: 'key' },
+          { key: 'ci-algorithms', tab: 'algorithm_inventory', label: 'Algorithm Inventory', icon: 'flask' },
+          { key: 'ci-certs', tab: 'certificate_inventory', label: 'Certificate Inventory', icon: 'shield-check' },
+          { key: 'ci-keys', tab: 'cryptographic_keys', label: 'Cryptographic Keys', icon: 'key' },
+          { key: 'ci-deps', tab: 'dependencies', label: 'Dependencies', icon: 'network' },
+        ],
+      },
       { key: 'disc-cov', tab: 'analytics', label: 'Coverage & Evidence', icon: 'shield-check' },
     ],
   },
   {
-    id: 'crypto_inv',
-    title: '03 Cryptographic Inventory',
-    icon: 'key',
-    items: [
-      { key: 'ci-register', tab: 'crypto_register', label: 'Cryptographic Asset Register', icon: 'key' },
-      { key: 'ci-algorithms', tab: 'algorithm_inventory', label: 'Algorithm Inventory', icon: 'flask' },
-      { key: 'ci-certs', tab: 'certificate_inventory', label: 'Certificate Inventory', icon: 'shield-check' },
-      { key: 'ci-keys', tab: 'cryptographic_keys', label: 'Cryptographic Keys', icon: 'key' },
-      { key: 'ci-deps', tab: 'dependencies', label: 'Dependencies', icon: 'network' },
-    ],
-  },
-  {
     id: 'diagnose',
-    title: '04 Diagnose',
+    title: '03 Diagnose',
     icon: 'pulse',
     items: [
       { key: 'diag-pqc', tab: 'readiness', label: 'PQC Readiness', icon: 'shield-check' },
@@ -110,7 +110,7 @@ const SIDEBAR_GROUPS = [
   },
   {
     id: 'design',
-    title: '05 Design',
+    title: '04 Design',
     icon: 'layers',
     items: [
       { key: 'des-req', tab: 'requirements', label: 'Target Requirements', icon: 'target' },
@@ -120,7 +120,7 @@ const SIDEBAR_GROUPS = [
   },
   {
     id: 'drive',
-    title: '06 Drive',
+    title: '05 Drive',
     icon: 'bars',
     items: [
       { key: 'drv-act', tab: 'treatment', label: 'Actions & Milestones', icon: 'check-circle' },
@@ -130,7 +130,7 @@ const SIDEBAR_GROUPS = [
   },
   {
     id: 'admin',
-    title: '07 Administration',
+    title: '06 Administration',
     icon: 'gear',
     items: [
       { key: 'admin-users', tab: 'users', label: 'Users', icon: 'users' },
@@ -140,6 +140,15 @@ const SIDEBAR_GROUPS = [
   },
 ];
 
+function itemMatches(item, tab, activeKey) {
+  const selfMatch = activeKey ? item.key === activeKey : item.tab === tab;
+  if (selfMatch) return true;
+  if (Array.isArray(item.children)) {
+    return item.children.some((c) => (activeKey ? c.key === activeKey : c.tab === tab));
+  }
+  return false;
+}
+
 export default function Sidebar({ tab, activeKey, onSelect }) {
   const [openGroups, setOpenGroups] = useState(() => {
     const init = {};
@@ -148,14 +157,18 @@ export default function Sidebar({ tab, activeKey, onSelect }) {
     });
     return init;
   });
+  const [openSubMenus, setOpenSubMenus] = useState({ 'disc-inv': false });
 
-  // Automatically open the group containing the currently active tab
+  // Automatically open the group (and nested submenu) containing the currently active tab
   useEffect(() => {
-    const match = SIDEBAR_GROUPS.find((g) =>
-      g.items.some((it) => (activeKey ? it.key === activeKey : it.tab === tab))
-    );
+    const match = SIDEBAR_GROUPS.find((g) => g.items.some((it) => itemMatches(it, tab, activeKey)));
     if (match) {
       setOpenGroups((prev) => (prev[match.id] ? prev : { ...prev, [match.id]: true }));
+      match.items.forEach((it) => {
+        if (Array.isArray(it.children) && it.children.some((c) => (activeKey ? c.key === activeKey : c.tab === tab))) {
+          setOpenSubMenus((prev) => (prev[it.key] ? prev : { ...prev, [it.key]: true }));
+        }
+      });
     }
   }, [tab, activeKey]);
 
@@ -193,7 +206,7 @@ export default function Sidebar({ tab, activeKey, onSelect }) {
       <div className="sidebar-nav-scroll">
         {SIDEBAR_GROUPS.map((group) => {
           const isOpen = Boolean(openGroups[group.id]);
-          const hasActiveChild = group.items.some((it) => (activeKey ? it.key === activeKey : it.tab === tab));
+          const hasActiveChild = group.items.some((it) => itemMatches(it, tab, activeKey));
           return (
             <div key={group.id} className="sidebar-group">
               <hr className="sidebar-divider" />
@@ -226,17 +239,63 @@ export default function Sidebar({ tab, activeKey, onSelect }) {
                 <nav className="nav-sublist" aria-label={group.title}>
                   {group.items.map((item) => {
                     const isCurrent = activeKey ? activeKey === item.key : tab === item.tab;
+                    const hasChildren = Array.isArray(item.children) && item.children.length > 0;
+                    const subOpen = Boolean(openSubMenus[item.key]);
                     return (
-                      <button
-                        key={item.key}
-                        type="button"
-                        className="nav-sub-btn"
-                        aria-current={isCurrent ? 'page' : undefined}
-                        onClick={() => onSelect(item.tab, item.key)}
-                      >
-                        <Icon name={item.icon} className="nav-sub-icon" />
-                        <span>{item.label}</span>
-                      </button>
+                      <div key={item.key} className="nav-sub-wrap">
+                        <button
+                          type="button"
+                          className="nav-sub-btn"
+                          aria-current={isCurrent ? 'page' : undefined}
+                          aria-expanded={hasChildren ? subOpen : undefined}
+                          onClick={() => {
+                            if (hasChildren) {
+                              setOpenSubMenus((prev) => ({ ...prev, [item.key]: !prev[item.key] }));
+                              onSelect(item.tab, item.key);
+                            } else {
+                              onSelect(item.tab, item.key);
+                            }
+                          }}
+                        >
+                          <Icon name={item.icon} className="nav-sub-icon" />
+                          <span style={{ flex: 1 }}>{item.label}</span>
+                          {hasChildren && (
+                            <svg
+                              className={`nav-stage-chevron ${subOpen ? 'open' : ''}`}
+                              width="12"
+                              height="12"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <polyline points="9 18 15 12 9 6" />
+                            </svg>
+                          )}
+                        </button>
+                        {hasChildren && subOpen && (
+                          <div className="nav-nested-list">
+                            {item.children.map((child) => {
+                              const isChildCurrent = activeKey ? activeKey === child.key : tab === child.tab;
+                              return (
+                                <button
+                                  key={child.key}
+                                  type="button"
+                                  className="nav-nested-btn"
+                                  aria-current={isChildCurrent ? 'page' : undefined}
+                                  onClick={() => onSelect(child.tab, child.key)}
+                                >
+                                  <Icon name={child.icon} className="nav-sub-icon" />
+                                  <span>{child.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </nav>

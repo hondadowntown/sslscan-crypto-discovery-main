@@ -5885,3 +5885,285 @@ body {
   padding-top: 7px !important;
   padding-bottom: 7px !important;
 }
+
+/* Nested Sub-Menu under 02 Discover -> Cryptographic Inventory */
+.nav-sub-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.nav-nested-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 4px 18px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.nav-nested-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  padding: 6px 8px !important;
+  border: 1.5px solid transparent;
+  border-radius: 7px;
+  color: #aebfd4;
+  font-size: 12.5px !important;
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.nav-nested-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+
+.nav-nested-btn[aria-current="page"] {
+  background: linear-gradient(90deg, rgba(29, 78, 216, 0.35), rgba(14, 116, 144, 0.25));
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   MOBILE / TABLET RESPONSIVE VIEW
+   ========================================================================== */
+.mobile-nav-toggle,
+.mobile-nav-backdrop {
+  display: none;
+}
+
+@media (max-width: 1100px) {
+  .ov-kpi-grid {
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)) !important;
+  }
+  .ov-analytics-grid,
+  .ov-ops-grid,
+  .eng-layout {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .eng-rail {
+    position: static !important;
+  }
+}
+
+@media (max-width: 900px) {
+  .shell {
+    display: block !important;
+    grid-template-columns: none !important;
+  }
+
+  /* Off-canvas sidebar drawer */
+  .shell > .sidebar {
+    position: fixed !important;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 272px;
+    max-width: 84vw;
+    height: 100vh;
+    height: 100dvh;
+    z-index: 1200;
+    padding: 16px 12px 20px !important;
+    transform: translateX(-105%);
+    transition: transform 0.22s ease;
+    box-shadow: 8px 0 30px rgba(2, 6, 23, 0.45);
+    overflow: hidden;
+  }
+  .shell.mobile-nav-open > .sidebar {
+    transform: translateX(0);
+  }
+
+  /* Restore vertical nav inside drawer (overrides legacy 760px wrap rules) */
+  .shell > .sidebar nav {
+    flex-direction: column !important;
+    flex-wrap: nowrap !important;
+    gap: 2px !important;
+  }
+  .shell > .sidebar nav button {
+    width: 100% !important;
+  }
+
+  .mobile-nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
+    background: rgba(2, 6, 23, 0.55);
+    backdrop-filter: blur(2px);
+  }
+
+  .mobile-nav-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    border: 1px solid var(--border, #d6dfe9);
+    background: var(--panel, #fff);
+    color: var(--text, #11243a);
+    cursor: pointer;
+  }
+
+  main {
+    padding: 12px 12px 28px !important;
+  }
+
+  .app-topbar {
+    display: flex !important;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    position: sticky;
+    top: 0;
+    z-index: 900;
+  }
+  .app-topbar-left {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .app-topbar-left h1 {
+    font-size: 20px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .app-breadcrumb {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 11.5px;
+  }
+  .app-topbar-right {
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .app-org-chip {
+    display: none !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .ov-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+  .eng-grid-2,
+  .eng-model-grid,
+  .eng-method-grid,
+  .eng-asset-fields,
+  .eng-rail-metrics {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .eng-hero {
+    padding: 18px 16px !important;
+  }
+  .eng-hero-top {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 12px !important;
+  }
+  .eng-hero h2 {
+    font-size: 20px !important;
+  }
+  .eng-step-ribbon {
+    display: none !important;
+  }
+  .diw-hero-meta {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .eng-panel {
+    padding: 14px !important;
+  }
+  .eng-panel-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .ov-control-bar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+  .ov-seg-toggle {
+    width: 100%;
+  }
+  .ov-seg-btn {
+    flex: 1;
+  }
+
+  /* Tables scroll inside their own container */
+  .table,
+  .ov-table-wrap,
+  .ent-table-scroll {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ent-table-toolbar,
+  .ent-table-filters {
+    flex-direction: column !important;
+    align-items: stretch !important;
+  }
+  .ent-search-input,
+  .ent-filter-select {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .ent-pill-tabs,
+  .insp-tabs {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+  .ent-pill-tab,
+  .insp-tab {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  /* Drawers & modals full-width */
+  .drawer,
+  .insp-drawer,
+  .ent-drawer-panel,
+  .ent-modal-panel {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    border-radius: 0 !important;
+  }
+  .insp-header-top {
+    flex-direction: column !important;
+    gap: 10px;
+  }
+  .insp-kpi-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+
+  .app-signout-btn span,
+  .app-signout-btn {
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 400px) {
+  .ov-kpi-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .insp-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
