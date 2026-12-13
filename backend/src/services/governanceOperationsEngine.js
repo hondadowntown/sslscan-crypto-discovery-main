@@ -260,9 +260,74 @@ export function buildScanResultsWorkspace(scanRow, extraContext = {}) {
     return scanDone ? 'executed' : 'not_assessed';
   };
 
-  const cloudItems = localAnalytics.assets.filter(
-    (a) => a.hosting_model !== 'On-premises' && a.cloud_provider && a.cloud_provider !== 'On-premises' && a.cloud_provider !== 'Unspecified'
-  );
+  const pipelineStages = Array.isArray(res?.engine_pipeline?.stages) ? res.engine_pipeline.stages : [];
+  const findStage = (eid) => pipelineStages.find((s) => s.engine_id === eid) || null;
+  const authStage = findStage('authenticated');
+  const cloudStage = findStage('cloud');
+  const swStage = findStage('software');
+  const kmsStage = findStage('key_management');
+
+  const authItems = Array.isArray(authStage?.result?.results)
+    ? authStage.result.results.map((r) => ({
+        domain: r.domain,
+        target: r.target,
+        status: r.status,
+        least_privilege_role: r.least_privilege_role,
+        collected_metadata: r.collected_metadata || {},
+        limitations: [...(r.permission_limitations || []), ...(r.coverage_limitations || [])].join('; ') || 'None',
+      }))
+    : [];
+
+  const cloudStageItems = Array.isArray(cloudStage?.result?.results)
+    ? cloudStage.result.results.map((r) => ({
+        provider: r.provider,
+        account_or_tenancy_id: r.account_or_tenancy_id || '—',
+        region: r.region || 'default',
+        status: r.status,
+        resources_count: Array.isArray(r.resources) ? r.resources.length : 0,
+        limitations: (r.unavailable_capabilities || []).join('; ') || 'None',
+      }))
+    : [];
+
+  const swStageItems = Array.isArray(swStage?.result?.findings)
+    ? swStage.result.findings.map((f) => ({
+        name: f.component_or_algorithm || f.name || 'Artifact',
+        version: f.version || f.usage_state || 'Observed',
+        artifact_type: f.artifact_type || swStage?.result?.artifact_type || 'source',
+        endpoint: f.artifact_locator || scanRow.host,
+        asset: scanRow.host,
+        application: meta.application_name || 'Unassigned',
+        environment: meta.environment || 'Production',
+      }))
+    : [];
+
+  const kmsStageItems = [
+    ...(Array.isArray(kmsStage?.result?.ca_hierarchy)
+      ? kmsStage.result.ca_hierarchy.map((ca) => ({
+          id: ca.ca_id,
+          type: `CA (${ca.role})`,
+          algorithm: `${ca.signing_algorithm || 'X.509'}${ca.key_size_bits ? ` (${ca.key_size_bits}-bit)` : ''}`,
+          endpoints: ca.subject || ca.name,
+          provider: ca.product || 'Enterprise PKI',
+        }))
+      : []),
+    ...(Array.isArray(kmsStage?.result?.keys)
+      ? kmsStage.result.keys.map((k) => ({
+          id: k.key_id,
+          type: 'Managed Key Metadata',
+          algorithm: `${k.algorithm}${k.key_size_bits ? `-${k.key_size_bits}` : ''}`,
+          endpoints: (k.linked_service_endpoints || []).join(', ') || scanRow.host,
+          provider: k.provider,
+        }))
+      : []),
+  ];
+
+  const cloudItems = [
+    ...localAnalytics.assets.filter(
+      (a) => a.hosting_model !== 'On-premises' && a.cloud_provider && a.cloud_provider !== 'On-premises' && a.cloud_provider !== 'Unspecified'
+    ),
+    ...cloudStageItems,
+  ];
   const softwareItems = [
     ...localAnalytics.services.filter((s) => s.product_name).map((s) => ({
       name: s.product_name,
@@ -280,6 +345,7 @@ export function buildScanResultsWorkspace(scanRow, extraContext = {}) {
       application: meta.application_name || 'Unassigned',
       environment: meta.environment || 'Production',
     })),
+    ...swStageItems,
   ];
   const keyItems = [
     ...localAnalytics.certificates.spki_key_reuse.map((k) => ({
@@ -300,6 +366,7 @@ export function buildScanResultsWorkspace(scanRow, extraContext = {}) {
         environment: i.environment,
         asset: i.asset_name,
       })),
+    ...kmsStageItems,
   ];
 
   const vulnItems = localAnalytics.crypto_register.implementations.filter(
@@ -316,10 +383,17 @@ export function buildScanResultsWorkspace(scanRow, extraContext = {}) {
       asset: s.address,
       service: s.endpoint,
     })),
-    ...(!engines.includes('authenticated')
+    ...(!engines.includes('authenticated') && authItems.length === 0
       ? [{ target: scanRow.host, crypto_status: 'not_assessed', limitation: 'Authenticated OS/filesystem key & config inspection was not requested for this job.' }]
       : []),
   ];
+
+  const authTabState =
+    authStage?.status === 'completed' || authItems.length > 0
+      ? 'executed'
+      : engines.includes('authenticated')
+        ? (scanDone ? 'unsupported' : 'requested')
+        : 'not_assessed';
 
   const tabs = [
     { id: 'overview', label: 'Overview', count: localAnalytics.assets.length, state: scanDone ? 'executed' : 'requested', items: [buildScanJobRecord(scanRow)] },
@@ -330,10 +404,10 @@ export function buildScanResultsWorkspace(scanRow, extraContext = {}) {
     { id: 'certificates', label: 'Certificates', count: localAnalytics.certificates.items.length, state: req.certificate === false ? 'not_assessed' : engineState(['x509_certificates', 'tls_handshake'], true), items: localAnalytics.certificates.items },
     { id: 'pqc_evidence', label: 'PQC Evidence', count: localAnalytics.pqc_discovery.items.length, state: req.groups === false ? 'not_assessed' : engineState(['pqc_groups', 'tls_handshake'], true, hasUnsupportedProto && localAnalytics.pqc_discovery.funnel.completed === 0), items: localAnalytics.pqc_discovery.items },
     { id: 'quantum_vulnerabilities', label: 'Quantum Vulnerabilities', count: vulnItems.length, state: scanDone ? 'executed' : 'not_assessed', items: vulnItems },
-    { id: 'authenticated_discovery', label: 'Authenticated Discovery', count: 0, state: engines.includes('authenticated') ? 'unsupported' : 'not_assessed', state_reason: engines.includes('authenticated') ? 'Authenticated SSH/WinRM host credential vault was not attached to worker.' : 'Authenticated host engine was not requested for this job.', items: [] },
-    { id: 'cloud_resources', label: 'Cloud Resources', count: cloudItems.length, state: cloudItems.length > 0 ? 'executed' : engines.includes('cloud') ? 'executed' : 'not_assessed', state_reason: 'Cloud provider API discovery was not enabled or target is On-premises.', items: cloudItems },
-    { id: 'software_cryptography', label: 'Software Cryptography', count: softwareItems.length, state: softwareItems.length > 0 || req.scan_mode === 'cbom-lens' || engines.includes('cbom_lens') ? 'executed' : 'not_assessed', state_reason: 'CBOM-Lens host/container inspection was not run and service banners did not expose software versions.', items: softwareItems },
-    { id: 'key_management', label: 'Key Management', count: keyItems.length, state: keyItems.length > 0 ? 'executed' : 'not_assessed', state_reason: 'No public keys, ephemeral KEX parameters, or KMS/HSM key references were observed.', items: keyItems },
+    { id: 'authenticated_discovery', label: 'Authenticated Discovery', count: authItems.length, state: authTabState, state_reason: authTabState === 'unsupported' ? 'Authenticated SSH/WinRM host credential vault was not attached to worker.' : 'Authenticated host engine was not requested or returned zero records.', items: authItems },
+    { id: 'cloud_resources', label: 'Cloud Resources', count: cloudItems.length, state: cloudItems.length > 0 || cloudStage?.status === 'completed' || engines.includes('cloud') ? 'executed' : 'not_assessed', state_reason: 'Cloud provider API discovery was not enabled or target is On-premises.', items: cloudItems },
+    { id: 'software_cryptography', label: 'Software Cryptography', count: softwareItems.length, state: softwareItems.length > 0 || swStage?.status === 'completed' || req.scan_mode === 'cbom-lens' || engines.includes('cbom_lens') || engines.includes('software') ? 'executed' : 'not_assessed', state_reason: 'Software/artifact inspection was not run and service banners did not expose software versions.', items: softwareItems },
+    { id: 'key_management', label: 'Key Management', count: keyItems.length, state: keyItems.length > 0 || kmsStage?.status === 'completed' ? 'executed' : 'not_assessed', state_reason: 'No public keys, ephemeral KEX parameters, or KMS/HSM key references were observed.', items: keyItems },
     { id: 'dependencies', label: 'Dependencies', count: localAnalytics.dependency_graph.edges.length, state: scanDone ? 'executed' : 'not_assessed', items: localAnalytics.dependency_graph.edges },
     { id: 'cbom', label: 'CBOM', count: (cbomDoc.components || []).length, state: scanDone ? 'executed' : 'not_assessed', meta: cbomVal, items: cbomDoc.components || [] },
     { id: 'compliance', label: 'Compliance', count: localAnalytics.crypto_register.implementations.length, state: scanDone ? 'executed' : 'not_assessed', items: localAnalytics.crypto_register.implementations },

@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS workers (
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS scans (
-  id CHAR(12) PRIMARY KEY,
+  id VARCHAR(64) PRIMARY KEY,
   host VARCHAR(253) NOT NULL,
   port INT NOT NULL,
   status VARCHAR(32) NOT NULL DEFAULT 'Queued',
@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS assets (
   port INT NOT NULL,
   first_observed DATETIME(3) NOT NULL,
   last_observed DATETIME(3) NOT NULL,
-  latest_scan_id CHAR(12) NULL,
+  latest_scan_id VARCHAR(64) NULL,
   latest_json LONGTEXT NULL,
   context_json JSON NULL,
   context_revision INT NOT NULL DEFAULT 0,
@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS assets (
 CREATE TABLE IF NOT EXISTS assessments (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   asset_id VARCHAR(265) NOT NULL,
-  scan_id CHAR(12) NOT NULL,
+  scan_id VARCHAR(64) NOT NULL,
   rule_version VARCHAR(32) NOT NULL DEFAULT '1.0',
   context_revision INT NOT NULL DEFAULT 0,
   assessed_at DATETIME(3) NOT NULL,

@@ -186,23 +186,23 @@ export default function ScanInspectDrawer({
             </div>
           </div>
 
-          {/* Live Scan Summary KPI Strip (Old UI Design, New 20-Tab Enterprise Counts) */}
+          {/* Live Scan Summary KPI Strip (Old UI Design, Exact 20-Tab Enterprise Counts) */}
           <div className="insp-kpi-strip">
             <div className="insp-kpi">
               <span>Assets</span>
-              <strong>{tabCount('assets')}</strong>
+              <strong>{tabCount('infrastructure_assets')}</strong>
             </div>
             <div className="insp-kpi">
               <span>Services</span>
               <strong>{tabCount('services')}</strong>
             </div>
             <div className="insp-kpi">
-              <span>Protocols</span>
-              <strong>{tabCount('protocols')}</strong>
+              <span>Crypto Assets</span>
+              <strong>{tabCount('cryptographic_assets')}</strong>
             </div>
             <div className="insp-kpi">
-              <span>Ciphers</span>
-              <strong>{tabCount('ciphers')}</strong>
+              <span>Algorithms</span>
+              <strong>{tabCount('algorithms')}</strong>
             </div>
             <div className="insp-kpi">
               <span>Certificates</span>
@@ -210,7 +210,7 @@ export default function ScanInspectDrawer({
             </div>
             <div className="insp-kpi">
               <span>PQC / Hybrid</span>
-              <strong>{tabCount('pqc')}</strong>
+              <strong>{tabCount('pqc_evidence')}</strong>
             </div>
           </div>
         </div>
