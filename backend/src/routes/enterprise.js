@@ -702,7 +702,7 @@ router.get('/enterprise/coverage', async (_req, res) => {
   try {
     const [analytics, [scans], [scopes], [warningsRows]] = await Promise.all([
       loadEnterpriseAnalytics(pool),
-      pool.query('SELECT id, host, port, status, exit_code, message, created_at, completed_at FROM scans ORDER BY created_at DESC LIMIT 200'),
+      pool.query('SELECT id, host, port, status, exit_code, message, request_json, result_json, created_at, completed_at FROM scans ORDER BY created_at DESC LIMIT 200'),
       pool.query('SELECT * FROM scan_scopes ORDER BY created_at DESC'),
       pool.query('SELECT * FROM warnings_register ORDER BY created_at DESC'),
     ]);

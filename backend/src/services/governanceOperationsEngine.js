@@ -535,7 +535,13 @@ export function buildCoverageAndWarningsReport({
       ensureBucket('subnet', asset.subnet || 'Direct / Single Host'),
       ensureBucket('asset', asset.id || svc.asset_id, `${asset.display_name || svc.address} (${svc.address})`),
       ensureBucket('service', svc.id, `${svc.endpoint}/${svc.transport} (${svc.detected_protocol})`),
-      ensureBucket('engine', svc.detected_protocol === 'ssh' ? 'service_banners' : 'tls_handshake'),
+      ensureBucket(
+        'engine',
+        svc.detected_protocol === 'ssh' ? 'service_banners' : 'tls_handshake',
+        svc.detected_protocol === 'ssh'
+          ? '01 — Infrastructure & Service Banners'
+          : '02 — Network TLS/SSL & X.509 Certificates'
+      ),
       ensureBucket('check', svc.port === 80 || svc.port === 8080 ? 'plaintext_http_check' : svc.port === 22 ? 'ssh_banner_check' : 'tls_cipher_and_cert_probe'),
     ];
     if (scopes[0]) {
@@ -551,7 +557,7 @@ export function buildCoverageAndWarningsReport({
       // Also account for PQC named-group sub-check on TLS services
       if (svc.crypto_status === 'confirmed_tls') {
         const pqcBuckets = [
-          ensureBucket('engine', 'pqc_groups'),
+          ensureBucket('engine', 'pqc_groups', '03 — Post-Quantum & Hybrid KEM Probing'),
           ensureBucket('check', 'pqc_named_group_enumeration'),
         ];
         bump(pqcBuckets, 'planned', 1);
@@ -632,6 +638,42 @@ export function buildCoverageAndWarningsReport({
         reason: 'Registered target not yet assessed',
         recommended_action: 'Dispatch queued discovery scan to online worker.',
       });
+    }
+  }
+
+  // 2b. Account for Extended Discovery Engines (04–07) across scans
+  const EXTENDED_ENGINE_LABELS = [
+    ['authenticated', '04 — Authenticated Discovery Engine'],
+    ['cloud', '05 — Cloud Cryptographic Discovery Engine'],
+    ['software', '06 — Software Cryptographic Discovery Engine'],
+    ['key_management', '07 — Key Management Discovery Engine'],
+  ];
+  for (const scanRow of scans) {
+    const resObj = safeJson(scanRow.result_json, null);
+    const reqObj = safeJson(scanRow.request_json, {}) || {};
+    const stages = Array.isArray(resObj?.engine_pipeline?.stages) ? resObj.engine_pipeline.stages : [];
+    const reqEngines = Array.isArray(reqObj.discovery_engines) ? reqObj.discovery_engines : [];
+    if (!stages.length && !reqEngines.length) continue;
+
+    for (const [eid, elabel] of EXTENDED_ENGINE_LABELS) {
+      const stg = stages.find((s) => s.engine_id === eid);
+      if (!stg && !reqEngines.includes(eid)) continue;
+      const eb = ensureBucket('engine', eid, elabel);
+      bump([eb], 'planned', 1);
+      const st = String(stg?.status || '').toLowerCase();
+      if (st === 'completed') {
+        bump([eb], 'attempted', 1);
+        bump([eb], 'completed', 1);
+      } else if (st === 'requires_authorization' || st === 'denied') {
+        bump([eb], 'denied', 1);
+      } else if (st === 'failed') {
+        bump([eb], 'attempted', 1);
+        bump([eb], 'failed', 1);
+      } else if (st === 'skipped' || st === 'not_applicable') {
+        bump([eb], 'not_applicable', 1);
+      } else {
+        bump([eb], 'not_assessed', 1);
+      }
     }
   }
 

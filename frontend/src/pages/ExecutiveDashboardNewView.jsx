@@ -78,11 +78,15 @@ export default function ExecutiveDashboardNewView({
     return [...appComparison].sort((a, b) => (b.vulnerable_count || 0) - (a.vulnerable_count || 0))[0];
   }, [appComparison]);
 
-  // KPI 4: Operational & Gate Blockers
+  // KPI 4: Operational & Gate Blockers (Reconciled 1:1 with Assessment Coverage Dashboard)
   const failedOrUnsupServices = services.filter((s) =>
-    /(unsupported|failed|open_port|not_assessed)/i.test(String(s.crypto_status || ''))
+    /(unsupported|failed|open_port|not_assessed)/i.test(String(s.crypto_status || '')) ||
+    (s.crypto_status === 'identified_service' && ![80, 8080, 8000].includes(Number(s.port)))
   );
-  const reassessmentCandidates = unassessedTargets + failedOrUnsupServices.length;
+  const pqcMissingServices = services.filter(
+    (s) => s.crypto_status === 'confirmed_tls' && s.pqc_status === 'unknown'
+  );
+  const reassessmentCandidates = failedOrUnsupServices.length + pqcMissingServices.length;
   const suppressedGatesCount = dimensions.filter((d) => d.suppressed).length;
 
   // Portfolio Migration Posture (4 Tiers)
@@ -94,11 +98,16 @@ export default function ExecutiveDashboardNewView({
 
     for (const app of appComparison) {
       const st = String(app.readiness_state || '');
-      if (st.startsWith('Unknown') || app.assessed_count === 0 || (app.coverage_pct ?? 0) < minCovGate) {
+      if (
+        st.startsWith('Unknown') ||
+        app.assessed_count === 0 ||
+        (app.implementation_count ?? 0) === 0 ||
+        (app.coverage_pct ?? 0) < minCovGate
+      ) {
         unmet.push(app);
       } else if (st === 'Verified Hybrid/PQC') {
         verified.push(app);
-      } else if (st.includes('Transitioning') || (app.pqc_hybrid_count || 0) > 0) {
+      } else if (st.includes('Transitioning') || st.includes('Classical Adequate') || (app.pqc_hybrid_count || 0) > 0) {
         hybrid.push(app);
       } else {
         shor.push(app);
@@ -154,6 +163,19 @@ export default function ExecutiveDashboardNewView({
           actionLabel: 'Remediate',
           actionView: 'migration_roadmap',
         });
+      } else if ((app.implementation_count ?? 0) === 0 && app.assessed_count > 0) {
+        const sampleAsset = assets.find((a) => a.application === app.application);
+        rows.push({
+          id: `app-nocrypto-${app.application}`,
+          title: app.application,
+          sub: sampleAsset ? `${sampleAsset.host}${sampleAsset.port ? `:${sampleAsset.port}` : ''}` : `${app.asset_count} scoped asset(s)`,
+          tier: 'Crypto Channel Gate',
+          evidence: `0 TLS/SSH crypto channels observed across ${app.assessed_count} assessed host(s) (HTTP/non-TLS only)`,
+          badge: 'Suppressed • No Crypto',
+          tone: 'neutral',
+          actionLabel: 'Edit Scope',
+          actionView: 'create_assessment',
+        });
       } else if (app.assessed_count === 0 || (app.coverage_pct ?? 0) < minCovGate) {
         const sampleAsset = assets.find((a) => a.application === app.application);
         rows.push({
@@ -192,10 +214,10 @@ export default function ExecutiveDashboardNewView({
       pqc_capability_negotiation: ['pqc_discovery', 'Run PQC Probe'],
       hybrid_implementation: ['pqc_discovery', 'Plan Hybrid'],
       crypto_agility: ['architecture', 'Review Agility'],
-      vendor_readiness: ['requirements', 'Review Vendors'],
-      hndl_risk: ['hndl_assessment', 'Set Lifetime (X)'],
+      vendor_readiness: ['cbom', 'Open CBOM Library'],
+      hndl_risk: ['hndl_assessment', 'Set Business Priorities'],
       migration_execution: ['migration_roadmap', 'Open Roadmap'],
-      governance_compliance: ['compliance', 'Review Policy'],
+      governance_compliance: ['compliance', 'Target Requirements'],
     };
 
     for (const dim of dimensions) {
@@ -219,7 +241,10 @@ export default function ExecutiveDashboardNewView({
   }, [appComparison, assets, failedOrUnsupServices, dimensions, minCovGate, meth.version]);
 
   const handleDownloadBrief = () => {
-    apiDownload('/api/enterprise/reports/executive_quantum_posture?format=pdf', 'zeno-executive-board-brief.pdf').catch(() => {
+    apiDownload(
+      '/api/enterprise/reports/generate?type=executive_readiness&format=pdf',
+      'zeno-executive-board-brief.pdf'
+    ).catch(() => {
       onNavigate?.('reports_exports');
     });
   };
@@ -312,7 +337,7 @@ export default function ExecutiveDashboardNewView({
             </span>
           </div>
           <p className="zd-kpi-foot zd-tabular">
-            {assessedTargets} / {discoveredTargets} effective targets ({services.length} services)
+            {assessedTargets} / {discoveredTargets} scoped assets ({services.length} services)
           </p>
         </article>
 

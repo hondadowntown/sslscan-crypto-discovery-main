@@ -443,12 +443,39 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
   }
 
   // Filter out pure CIDR parent container pseudo-assets when individual discovered hosts exist,
-  // while keeping track of subnets
+  // and skip superseded unassessed port=0 placeholder rows when that host already has an assessed row.
+  const assessedHostKeys = new Set();
+  for (const a of assets) {
+    const h = String(a.host || '').trim().toLowerCase();
+    if (!h || h.includes('/')) continue;
+    if (a.latest_scan_id) {
+      assessedHostKeys.add(`${a.org_id || 'org-default'}|${a.network_zone || 'default'}|${h}`);
+    }
+  }
+
+  const scopeMetaByApp = new Map();
+  for (const sc of scopes) {
+    const appKey = String(sc.application_name || '').trim().toLowerCase();
+    if (!appKey || scopeMetaByApp.has(appKey)) continue;
+    const scItems = safeJson(sc.items_json || sc.items, []) || [];
+    const first = scItems[0] || {};
+    scopeMetaByApp.set(appKey, {
+      criticality: first.application_criticality || 'Unknown',
+      data_classification: first.data_classification || 'Unknown',
+      confidentiality_lifetime: first.confidentiality_period || 'Unknown',
+    });
+  }
+
   const subnetSet = new Set();
   const realAssetRows = [];
   for (const a of assets) {
-    if (String(a.host || '').includes('/')) {
+    const h = String(a.host || '').trim();
+    if (h.includes('/')) {
       subnetSet.add(a.host);
+      continue;
+    }
+    const hostKey = `${a.org_id || 'org-default'}|${a.network_zone || 'default'}|${h.toLowerCase()}`;
+    if (Number(a.port || 0) === 0 && !a.latest_scan_id && assessedHostKeys.has(hostKey)) {
       continue;
     }
     const ctx = safeJson(a.context_json, {}) || {};
@@ -1175,7 +1202,14 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
 
     // Confidentiality lifetime & HNDL status per asset (Section 19: NEVER fabricate lifetimes or migration durations!)
     const matchedApp = appByName.get(primaryAppName.toLowerCase());
-    const confRaw = manual.confidentiality_lifetime || ctx.confidentiality_period || matchedApp?.confidentiality_lifetime || null;
+    const matchedScopeMeta = scopeMetaByApp.get(primaryAppName.toLowerCase());
+    const pickKnown = (...vals) => vals.find((v) => v !== null && v !== undefined && String(v).trim() !== '' && String(v).trim().toLowerCase() !== 'unknown') || null;
+    const confRaw = pickKnown(
+      manual.confidentiality_lifetime,
+      ctx.confidentiality_period,
+      matchedApp?.confidentiality_lifetime,
+      matchedScopeMeta?.confidentiality_lifetime
+    );
     const confYears = parseConfidentialityYears(confRaw);
     const rawMigDur = manual.migration_duration_years ?? ctx.migration_duration_years ?? matchedApp?.migration_duration_years ?? null;
     const migrationLeadYears = rawMigDur !== null && rawMigDur !== '' && Number.isFinite(Number(rawMigDur)) ? Number(rawMigDur) : null;
@@ -1596,10 +1630,19 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
     const appVuln = appImpls.filter((i) => i.quantum_classification === 'Shor-Vulnerable' || i.classical_security.startsWith('Broken')).length;
     const appHybrid = appImpls.filter((i) => i.family === 'Hybrid PQC KEM' || ['ML-KEM', 'ML-DSA', 'SLH-DSA'].includes(i.family)).length;
     const appMeta = appByName.get(appName.toLowerCase());
+    const scopeMeta = scopeMetaByApp.get(appName.toLowerCase());
+    const effCrit =
+      appMeta?.criticality && appMeta.criticality !== 'Unknown'
+        ? appMeta.criticality
+        : (scopeMeta?.criticality || 'Unknown');
+    const effConf =
+      appMeta?.confidentiality_lifetime && appMeta.confidentiality_lifetime !== 'Unknown'
+        ? appMeta.confidentiality_lifetime
+        : (scopeMeta?.confidentiality_lifetime || 'Unknown');
     return {
       application: appName,
-      criticality: appMeta?.criticality || 'Unknown',
-      confidentiality_lifetime: appMeta?.confidentiality_lifetime || 'Unknown',
+      criticality: effCrit,
+      confidentiality_lifetime: effConf,
       asset_count: appAssets.length,
       assessed_count: appAssessed,
       coverage_pct: appCov,
@@ -1609,11 +1652,15 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
       readiness_state:
         appAssessed === 0
           ? 'Unknown (Unassessed)'
-          : appVuln === 0 && appHybrid > 0
-            ? 'Verified Hybrid/PQC'
-            : appHybrid > 0
-              ? 'Transitioning (Partial Hybrid)'
-              : 'Quantum Vulnerable',
+          : appImpls.length === 0
+            ? 'Unknown (No Crypto Observed)'
+            : appVuln === 0 && appHybrid > 0
+              ? 'Verified Hybrid/PQC'
+              : appHybrid > 0
+                ? 'Transitioning (Partial Hybrid)'
+                : appVuln === 0
+                  ? 'Classical Adequate (No PQC)'
+                  : 'Quantum Vulnerable',
     };
   });
 

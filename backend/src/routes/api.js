@@ -570,6 +570,36 @@ router.get('/scopes', async (_req, res) => {
   }
 });
 
+async function syncScopeApplicationContext(applicationName, environment, deploymentModel, items) {
+  const cleanApp = String(applicationName || '').trim();
+  if (!cleanApp) return;
+  const first = (Array.isArray(items) && items[0]) || {};
+  const appId = `app:${crypto.createHash('sha256').update(cleanApp.toLowerCase()).digest('hex').slice(0, 12)}`;
+  const nowSql = toMysqlDate();
+  await pool.execute(
+    `INSERT INTO applications
+     (id, org_id, name, criticality, data_classification, confidentiality_lifetime, deployment_model, environments_json, created_at, updated_at)
+     VALUES (?, 'org-default', ?, ?, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE
+       criticality = VALUES(criticality),
+       data_classification = VALUES(data_classification),
+       confidentiality_lifetime = VALUES(confidentiality_lifetime),
+       deployment_model = VALUES(deployment_model),
+       updated_at = VALUES(updated_at)`,
+    [
+      appId,
+      cleanApp,
+      first.application_criticality || 'Unknown',
+      first.data_classification || 'Unknown',
+      first.confidentiality_period || 'Unknown',
+      String(deploymentModel || 'Hybrid').trim(),
+      JSON.stringify([String(environment || 'Production').trim()]),
+      nowSql,
+      nowSql,
+    ]
+  );
+}
+
 router.post('/scopes', requireAdminAuth, async (req, res) => {
   const {
     application_name: applicationName = '',
@@ -622,6 +652,7 @@ router.post('/scopes', requireAdminAuth, async (req, res) => {
         nowSql,
       ]
     );
+    await syncScopeApplicationContext(applicationName, environment, deploymentModel, expandedItems);
     await recordAudit(req.actor || 'admin', 'scope_saved', id, `Saved scope "${applicationName}" (${expandedItems.length} target(s))`);
     res.status(201).json({ ok: true, id, target_count: expandedItems.length, status: 'Saved' });
   } catch (err) {
@@ -675,6 +706,7 @@ router.put('/scopes/:id', requireAdminAuth, async (req, res) => {
     if (!result.affectedRows) {
       return res.status(404).json({ error: 'Scope not found.' });
     }
+    await syncScopeApplicationContext(applicationName, environment, deploymentModel, expandedItems);
     await recordAudit(req.actor || 'admin', 'scope_updated', req.params.id, `Updated scope "${applicationName}" (${expandedItems.length} target(s))`);
     res.json({ ok: true, id: req.params.id, target_count: expandedItems.length, status: 'Updated' });
   } catch (err) {

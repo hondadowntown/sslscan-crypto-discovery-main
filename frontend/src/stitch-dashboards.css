@@ -5,6 +5,8 @@
   --zd-primary: #00288E;
   --zd-on-primary: #FFFFFF;
   --zd-primary-container: #1E40AF;
+  --zd-secondary-container: #DDE1FF;
+  --zd-on-secondary-container: #242E56;
   --zd-bg: #F4F2FC;
   --zd-surface: #FFFFFF;
   --zd-surface-low: #F8F7FD;
@@ -43,6 +45,8 @@
   --zd-primary: #B8C4FF;
   --zd-on-primary: #002584;
   --zd-primary-container: #1E40AF;
+  --zd-secondary-container: #3B446E;
+  --zd-on-secondary-container: #DDE1FF;
   --zd-bg: #12131A;
   --zd-surface: #1A1B22;
   --zd-surface-low: #161821;
@@ -278,6 +282,11 @@
 .zd-pill-neutral {
   background: var(--zd-surface-high);
   color: var(--zd-on-surface-variant);
+}
+
+.zd-pill-secondary {
+  background: var(--zd-secondary-container);
+  color: var(--zd-on-secondary-container);
 }
 
 /* 12-col split grid (7 / 5) */
@@ -669,5 +678,169 @@
 @media (max-width: 640px) {
   .zd-4col-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ==========================================================================
+   STITCH USER GUIDE EXTENSIONS
+   ========================================================================== */
+.zd-guide-hero {
+  background: var(--zd-surface);
+  border: 1px solid var(--zd-outline-variant);
+  border-radius: 8px;
+  padding: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.zd-guide-hero-left {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 672px;
+}
+
+.zd-guide-hero-right {
+  width: 320px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.zd-guide-search-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.zd-guide-search-icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--zd-on-surface-variant);
+  pointer-events: none;
+  display: inline-flex;
+}
+
+.zd-guide-search-input {
+  width: 100%;
+  padding: 8px 10px 8px 32px !important;
+  border-radius: 6px !important;
+  background: var(--zd-surface) !important;
+  border: 1px solid var(--zd-outline-variant) !important;
+  color: var(--zd-on-surface) !important;
+  font-size: 12px !important;
+  line-height: 16px !important;
+}
+
+.zd-guide-search-input:focus {
+  outline: 2px solid var(--zd-primary);
+  outline-offset: -1px;
+}
+
+.zd-guide-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.zd-guide-tab {
+  padding: 8px 16px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0.1px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--zd-outline-variant);
+  background: var(--zd-surface);
+  color: var(--zd-on-surface-variant);
+  transition: background 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out;
+}
+
+.zd-guide-tab:hover {
+  color: var(--zd-on-surface);
+  background: var(--zd-surface-low);
+}
+
+.zd-guide-tab.active {
+  background: #00288E;
+  border-color: #00288E;
+  color: #FFFFFF !important;
+}
+
+[data-theme="dark"] .zd-guide-tab.active {
+  background: #2563EB;
+  border-color: #3B82F6;
+  color: #FFFFFF !important;
+}
+
+.zd-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+.zd-guide-card {
+  background: var(--zd-surface);
+  border: 1px solid var(--zd-outline-variant);
+  border-radius: 8px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  height: 100%;
+}
+
+.zd-guide-card-title {
+  font-family: "Mulish", sans-serif;
+  font-size: 15px !important;
+  line-height: 20px !important;
+  font-weight: 700 !important;
+  color: var(--zd-on-surface) !important;
+}
+
+.zd-guide-card-body {
+  font-size: 12px;
+  line-height: 17px;
+  letter-spacing: 0.1px;
+  color: var(--zd-on-surface-variant);
+}
+
+.zd-guide-card-foot {
+  padding-top: 10px;
+  border-top: 1px solid var(--zd-outline-variant);
+}
+
+.zd-cmd-box {
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: var(--zd-surface-low);
+  border: 1px solid var(--zd-outline-variant);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+@media (max-width: 1150px) {
+  .zd-guide-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .zd-guide-hero-right {
+    width: 100%;
+  }
+  .zd-guide-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

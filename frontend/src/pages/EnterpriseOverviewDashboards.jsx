@@ -202,10 +202,10 @@ const DIM_ROUTES = {
   pqc_capability_negotiation: ['pqc_discovery', 'Inspect →'],
   hybrid_implementation: ['pqc_discovery', 'Inspect →'],
   crypto_agility: ['architecture', 'Inspect →'],
-  vendor_readiness: ['requirements', 'Review Vendors →'],
-  hndl_risk: ['hndl_assessment', 'Set Lifetime →'],
+  vendor_readiness: ['cbom', 'Open CBOM Library →'],
+  hndl_risk: ['hndl_assessment', 'Set Priorities →'],
   migration_execution: ['migration_roadmap', 'Open Roadmap →'],
-  governance_compliance: ['compliance', 'Review Policy →'],
+  governance_compliance: ['compliance', 'Target Requirements →'],
 };
 
 function formatUtcSync(isoStr) {
@@ -312,7 +312,9 @@ export function QuantumReadinessDashboardView({
       // Summarize Shor algorithm string
       let shorSummary = 'Pending Probe';
       if (app.assessed_count > 0) {
-        if (shorImpls.length === 0) {
+        if ((app.implementation_count ?? appImpls.length) === 0) {
+          shorSummary = 'No TLS/SSH Observed';
+        } else if (shorImpls.length === 0) {
           shorSummary = '0 RSA/ECDSA';
         } else {
           const topShorAlg = shorImpls[0].algorithm || 'RSA/ECDHE';
@@ -326,6 +328,8 @@ export function QuantumReadinessDashboardView({
         pqcSummary = hybridImpls[0].named_group && hybridImpls[0].named_group !== '—'
           ? hybridImpls[0].named_group
           : hybridImpls[0].algorithm;
+      } else if (app.assessed_count > 0 && (app.implementation_count ?? appImpls.length) === 0) {
+        pqcSummary = 'Plaintext / Non-TLS';
       } else if (app.assessed_count > 0) {
         const topProto = appImpls.find((i) => i.protocol_version)?.protocol_version || 'Classical TLS';
         pqcSummary = `Classic ${topProto}`;
@@ -337,9 +341,13 @@ export function QuantumReadinessDashboardView({
       let pillClass = 'zd-pill-neutral';
       let appScore = null;
 
-      if (app.assessed_count === 0 || (app.coverage_pct ?? 0) < minCovGate || String(app.readiness_state || '').startsWith('Unknown')) {
+      if (app.assessed_count === 0 || (app.coverage_pct ?? 0) < minCovGate) {
         statusKey = 'unmet';
         statusLabel = 'Gate Unmet';
+        pillClass = 'zd-pill-neutral';
+      } else if ((app.implementation_count ?? appImpls.length) === 0 || String(app.readiness_state || '').startsWith('Unknown')) {
+        statusKey = 'unmet';
+        statusLabel = 'No Crypto Observed';
         pillClass = 'zd-pill-neutral';
       } else if (app.readiness_state === 'Verified Hybrid/PQC') {
         statusKey = 'verified';
@@ -429,14 +437,14 @@ export function QuantumReadinessDashboardView({
         </div>
 
         <div className="zd-actions">
-          <button type="button" className="zd-btn-secondary" onClick={() => onNavigate?.('requirements')}>
+          <button type="button" className="zd-btn-secondary" onClick={() => onNavigate?.('hndl_assessment')}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" />
               <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
               <line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" />
               <line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
             </svg>
-            <span>Configure Methodology Gates</span>
+            <span>Set Business Priorities (HNDL)</span>
           </button>
 
           <button type="button" className="zd-btn-primary" onClick={() => onNavigate?.('pqc_discovery')}>
@@ -568,7 +576,7 @@ export function QuantumReadinessDashboardView({
               )}
             </span>
             <button type="button" className="zd-link-btn" onClick={() => onNavigate?.('scan_jobs')}>
-              Rescan Fleet
+              Run Scan / Scopes
             </button>
           </footer>
         </article>
@@ -1029,15 +1037,20 @@ export function AssessmentCoverageDashboardView({ enterpriseData, loading, onNav
         <article className="zd-card-lg zd-col-7">
           <header className="zd-card-head">
             <div>
-              <p className="zd-kicker">Effective Assessment Coverage</p>
+              <p className="zd-kicker">Effective Service Crypto Coverage</p>
               <div className="zd-kpi-val-row" style={{ marginTop: 6 }}>
                 <p className="zd-display-val">
                   {totals11.effectivePct}
                   <span className="zd-display-unit">%</span>
                 </p>
                 <span className={`zd-pill ${totals11.effectiveDenom > 0 ? 'zd-pill-success' : 'zd-pill-neutral'}`}>
-                  {totals11.completed} / {totals11.effectiveDenom} Effective Targets
+                  {totals11.completed} / {totals11.effectiveDenom} Crypto Services
                 </span>
+                {enterpriseData?.kpis?.discovered_assets && (
+                  <span className="zd-pill zd-pill-secondary">
+                    Assets: {enterpriseData.kpis.assessed_assets?.value ?? 0}/{enterpriseData.kpis.discovered_assets?.value ?? 0} ({enterpriseData.kpis.discovery_coverage_pct?.value ?? 0}%)
+                  </span>
+                )}
               </div>
             </div>
 

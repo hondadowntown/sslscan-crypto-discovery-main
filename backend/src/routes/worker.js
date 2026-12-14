@@ -526,6 +526,13 @@ router.post('/results', async (req, res) => {
       [assetId, host, port, startedAt, completedAt, scanId, JSON.stringify(result), JSON.stringify(updatedParentMeta)]
     );
 
+    if (port > 0 && !String(host || '').includes('/')) {
+      await conn.execute(
+        'DELETE FROM assets WHERE host = ? AND port = 0 AND latest_scan_id IS NULL',
+        [host]
+      );
+    }
+
     if (Array.isArray(result.discovered_hosts) && result.discovered_hosts.length > 0) {
       for (const dh of result.discovered_hosts) {
         const dhHost = String(dh.host || '').trim();

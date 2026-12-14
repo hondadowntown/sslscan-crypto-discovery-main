@@ -12,6 +12,7 @@ import {
   AssessmentCoverageDashboardView,
   QuantumReadinessDashboardView,
 } from './pages/EnterpriseOverviewDashboards.jsx';
+import UserGuideView from './pages/UserGuideView.jsx';
 import NewScanPage from './pages/NewScanPage.jsx';
 import BusinessPrioritiesPage from './pages/BusinessPrioritiesPage.jsx';
 import ArchitectureDiwsPage from './pages/ArchitectureDiwsPage.jsx';
@@ -100,6 +101,7 @@ const NAV_OVERVIEW = [
   { id: 'overview', label: 'Executive Dashboard' },
   { id: 'ov_quantum_readiness', label: 'Quantum Readiness Dashboard' },
   { id: 'ov_assessment_coverage', label: 'Assessment Coverage Dashboard' },
+  { id: 'user_guide', label: 'User Guide' },
 ];
 
 const ALL_TABS = [
@@ -191,7 +193,9 @@ export default function App() {
       executive_dashboard: ['overview', 'ov-exec'],
       quantum_readiness: ['ov_quantum_readiness', 'ov-qreadiness'],
       assessment_coverage: ['ov_assessment_coverage', 'ov-coverage'],
+      user_guide: ['user_guide', 'ov-guide'],
       create_assessment: ['new', 'define-scope'],
+      collection_setup: ['setup', 'disc-setup'],
       scan_jobs: ['start', 'disc-run'],
       scanner_fleet: ['setup', 'disc-setup'],
       scan_history: ['history', 'disc-history'],
@@ -208,6 +212,15 @@ export default function App() {
       remediation: ['treatment', 'drv-act'],
       reports_exports: ['reporting', 'drv-prog'],
       roles_permissions: ['roles', 'admin-roles'],
+      crypto_register: ['crypto_register', 'ci-register'],
+      algorithm_inventory: ['algorithm_inventory', 'ci-algorithms'],
+      certificate_inventory: ['certificate_inventory', 'ci-certs'],
+      cryptographic_keys: ['cryptographic_keys', 'ci-keys'],
+      dependencies: ['dependencies', 'ci-deps'],
+      applications: ['new', 'define-scope'],
+      environments: ['architecture', 'define-arch'],
+      cloud_resources: ['architecture', 'define-arch'],
+      settings: ['settings', 'admin-settings'],
     };
     const mapped = ROUTE_ALIASES[nextTab];
     const resolvedTab = mapped ? mapped[0] : nextTab;
@@ -976,6 +989,14 @@ export default function App() {
             workers={workers}
             scans={scans}
             loading={!enterpriseDashboard}
+            onNavigate={navigate}
+          />
+        )}
+
+        {tab === 'user_guide' && (
+          <UserGuideView
+            enterpriseData={enterpriseDashboard}
+            workers={workers}
             onNavigate={navigate}
           />
         )}
