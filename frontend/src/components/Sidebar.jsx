@@ -64,6 +64,16 @@ function Icon({ name, className = 'nav-icon' }) {
 
 const SIDEBAR_GROUPS = [
   {
+    id: 'overview',
+    title: 'Overview',
+    icon: 'home',
+    items: [
+      { key: 'ov-exec', tab: 'overview', label: 'Executive Dashboard', icon: 'home' },
+      { key: 'ov-qreadiness', tab: 'ov_quantum_readiness', label: 'Quantum Readiness Dashboard', icon: 'shield-check' },
+      { key: 'ov-coverage', tab: 'ov_assessment_coverage', label: 'Assessment Coverage Dashboard', icon: 'bars' },
+    ],
+  },
+  {
     id: 'define',
     title: '01 Define',
     icon: 'target',
@@ -185,31 +195,17 @@ export default function Sidebar({ tab, activeKey, onSelect }) {
 
   return (
     <aside className="sidebar">
-      <div className="brand" onClick={() => onSelect('overview', 'overview')}>
+      <div className="brand" onClick={() => onSelect('overview', 'ov-exec')}>
         <img src="/zeno-logo.png" alt="ZENO Quantum Clarity" className="brand-logo" />
       </div>
 
-      <hr className="sidebar-divider" style={{ marginTop: 0 }} />
-
-      <nav className="sidebar-top-nav" aria-label="Overview">
-        <button
-          type="button"
-          className="nav-root-btn"
-          aria-current={activeKey === 'overview' || (!activeKey && tab === 'overview') ? 'page' : undefined}
-          onClick={() => onSelect('overview', 'overview')}
-        >
-          <Icon name="home" />
-          <span>Overview</span>
-        </button>
-      </nav>
-
       <div className="sidebar-nav-scroll">
-        {SIDEBAR_GROUPS.map((group) => {
+        {SIDEBAR_GROUPS.map((group, gIdx) => {
           const isOpen = Boolean(openGroups[group.id]);
           const hasActiveChild = group.items.some((it) => itemMatches(it, tab, activeKey));
           return (
             <div key={group.id} className="sidebar-group">
-              <hr className="sidebar-divider" />
+              <hr className="sidebar-divider" style={gIdx === 0 ? { marginTop: 0 } : undefined} />
               <button
                 type="button"
                 className={`nav-stage-head nav-stage-toggle ${hasActiveChild ? 'has-active' : ''}`}

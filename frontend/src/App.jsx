@@ -7,6 +7,11 @@ import {
   sevBadge,
 } from './utils/uiHelpers.js';
 import OverviewPage from './pages/OverviewPage.jsx';
+import ExecutiveDashboardNewView from './pages/ExecutiveDashboardNewView.jsx';
+import {
+  AssessmentCoverageDashboardView,
+  QuantumReadinessDashboardView,
+} from './pages/EnterpriseOverviewDashboards.jsx';
 import NewScanPage from './pages/NewScanPage.jsx';
 import BusinessPrioritiesPage from './pages/BusinessPrioritiesPage.jsx';
 import ArchitectureDiwsPage from './pages/ArchitectureDiwsPage.jsx';
@@ -91,8 +96,14 @@ const STAGES = [
   { id: 'drive', label: 'Drive', defaultTab: 'treatment' },
 ];
 
+const NAV_OVERVIEW = [
+  { id: 'overview', label: 'Executive Dashboard' },
+  { id: 'ov_quantum_readiness', label: 'Quantum Readiness Dashboard' },
+  { id: 'ov_assessment_coverage', label: 'Assessment Coverage Dashboard' },
+];
+
 const ALL_TABS = [
-  { id: 'overview', label: 'Overview', group: 'Overview', stage: 'discover' },
+  ...NAV_OVERVIEW.map((t) => ({ ...t, group: 'Overview', stage: 'discover' })),
   ...NAV_DEFINE.map((t) => ({ ...t, group: '01 Define', stage: 'define' })),
   ...NAV_DISCOVER.map((t) => ({ ...t, group: '02 Discover', stage: 'discover' })),
   ...NAV_CRYPTO_INV.map((t) => ({ ...t, group: '02 Discover / Cryptographic Inventory', stage: 'discover' })),
@@ -176,9 +187,34 @@ export default function App() {
   const [activeMenuKey, setActiveMenuKey] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const navigate = (nextTab, menuKey = '') => {
-    setTab(nextTab);
-    setActiveMenuKey(menuKey);
-    window.location.hash = `#/${nextTab}`;
+    const ROUTE_ALIASES = {
+      executive_dashboard: ['overview', 'ov-exec'],
+      quantum_readiness: ['ov_quantum_readiness', 'ov-qreadiness'],
+      assessment_coverage: ['ov_assessment_coverage', 'ov-coverage'],
+      create_assessment: ['new', 'define-scope'],
+      scan_jobs: ['start', 'disc-run'],
+      scanner_fleet: ['setup', 'disc-setup'],
+      scan_history: ['history', 'disc-history'],
+      cbom: ['assets', 'disc-cbom'],
+      infrastructure_inventory: ['inventory', 'disc-inv'],
+      services_protocols: ['inventory', 'disc-inv'],
+      quantum_vulnerabilities: ['register', 'diag-risk'],
+      pqc_discovery: ['readiness', 'diag-pqc'],
+      hndl_assessment: ['priorities', 'define-priorities'],
+      readiness_assessment: ['readiness', 'diag-pqc'],
+      compliance: ['requirements', 'des-req'],
+      risk_register: ['register', 'diag-risk'],
+      migration_roadmap: ['roadmap', 'des-road'],
+      remediation: ['treatment', 'drv-act'],
+      reports_exports: ['reporting', 'drv-prog'],
+      roles_permissions: ['roles', 'admin-roles'],
+    };
+    const mapped = ROUTE_ALIASES[nextTab];
+    const resolvedTab = mapped ? mapped[0] : nextTab;
+    const resolvedKey = menuKey || (mapped ? mapped[1] : '');
+    setTab(resolvedTab);
+    setActiveMenuKey(resolvedKey);
+    window.location.hash = `#/${resolvedTab}`;
   };
   const [assetFilter, setAssetFilter] = useState('');
   const [sevMode, setSevMode] = useState('effective');
@@ -914,14 +950,33 @@ export default function App() {
         )}
 
         {tab === 'overview' && (
-          <OverviewPage
-            overview={overview}
-            enterpriseDashboard={enterpriseDashboard}
+          <ExecutiveDashboardNewView
+            enterpriseData={enterpriseDashboard}
+            workers={workers}
             scans={scans}
-            sevMode={sevMode}
-            setSevMode={setSevMode}
-            maxExposure={maxExposure}
-            navigate={navigate}
+            loading={!enterpriseDashboard}
+            onNavigate={navigate}
+          />
+        )}
+
+        {tab === 'ov_quantum_readiness' && (
+          <QuantumReadinessDashboardView
+            enterpriseData={enterpriseDashboard}
+            workers={workers}
+            scans={scans}
+            loading={!enterpriseDashboard}
+            onNavigate={navigate}
+            mode="dashboard"
+          />
+        )}
+
+        {tab === 'ov_assessment_coverage' && (
+          <AssessmentCoverageDashboardView
+            enterpriseData={enterpriseDashboard}
+            workers={workers}
+            scans={scans}
+            loading={!enterpriseDashboard}
+            onNavigate={navigate}
           />
         )}
 
