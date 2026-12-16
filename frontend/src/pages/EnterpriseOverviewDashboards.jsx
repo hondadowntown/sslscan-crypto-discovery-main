@@ -260,14 +260,7 @@ export function QuantumReadinessDashboardView({
   const suppressedDims = rawDims.filter((d) => d.suppressed);
   const overallSuppressed = Boolean(readiness.overall_suppressed) || readiness.overall_score == null;
   const compositeScore = !overallSuppressed ? readiness.overall_score : null;
-
-  let deltaText = null;
-  if (historyTrends.length >= 2) {
-    const prev = Number(historyTrends[historyTrends.length - 2]?.coverage_pct ?? 0);
-    const curr = Number(historyTrends[historyTrends.length - 1]?.coverage_pct ?? 0);
-    const diff = +(curr - prev).toFixed(1);
-    if (diff !== 0) deltaText = `${diff > 0 ? '+' : ''}${diff} pts vs. prior scan`;
-  }
+  const deltaText = null;
 
   const discoveredEndpoints = k.discovered_assets?.value ?? assets.length;
   const assessedEndpoints = k.assessed_assets?.value ?? assets.filter((a) => a.is_assessed).length;
@@ -311,7 +304,9 @@ export function QuantumReadinessDashboardView({
 
       // Summarize Shor algorithm string
       let shorSummary = 'Pending Probe';
-      if (app.assessed_count > 0) {
+      if (app.readiness_state === 'Unknown (0 Live Hosts)') {
+        shorSummary = '0 Live Hosts';
+      } else if (app.assessed_count > 0) {
         if ((app.implementation_count ?? appImpls.length) === 0) {
           shorSummary = 'No TLS/SSH Observed';
         } else if (shorImpls.length === 0) {
@@ -324,7 +319,9 @@ export function QuantumReadinessDashboardView({
 
       // Summarize PQC / TLS string
       let pqcSummary = 'Unverified';
-      if (hybridImpls.length > 0) {
+      if (app.readiness_state === 'Unknown (0 Live Hosts)') {
+        pqcSummary = 'Subnet Empty';
+      } else if (hybridImpls.length > 0) {
         pqcSummary = hybridImpls[0].named_group && hybridImpls[0].named_group !== '—'
           ? hybridImpls[0].named_group
           : hybridImpls[0].algorithm;
@@ -341,7 +338,11 @@ export function QuantumReadinessDashboardView({
       let pillClass = 'zd-pill-neutral';
       let appScore = null;
 
-      if (app.assessed_count === 0 || (app.coverage_pct ?? 0) < minCovGate) {
+      if (app.readiness_state === 'Unknown (0 Live Hosts)') {
+        statusKey = 'unmet';
+        statusLabel = '0 Live Hosts';
+        pillClass = 'zd-pill-neutral';
+      } else if (app.assessed_count === 0 || (app.coverage_pct ?? 0) < minCovGate) {
         statusKey = 'unmet';
         statusLabel = 'Gate Unmet';
         pillClass = 'zd-pill-neutral';
@@ -359,15 +360,15 @@ export function QuantumReadinessDashboardView({
         statusLabel = 'Hybrid / Partial';
         pillClass = 'zd-pill-warning';
         appScore = app.implementation_count > 0
-          ? Math.max(45, Math.round(100 - (app.vulnerable_count / app.implementation_count) * 55))
-          : 65;
+          ? Math.max(0, Math.round(100 - (app.vulnerable_count / app.implementation_count) * 100))
+          : 50;
       } else {
         statusKey = 'exposed';
         statusLabel = 'Shor Exposed';
         pillClass = 'zd-pill-error';
         appScore = app.implementation_count > 0
-          ? Math.max(10, Math.round(100 - (app.vulnerable_count / app.implementation_count) * 100))
-          : 35;
+          ? Math.max(0, Math.round(100 - (app.vulnerable_count / app.implementation_count) * 100))
+          : 0;
       }
 
       const rawCrit = String(app.criticality || 'Unknown');
@@ -519,7 +520,7 @@ export function QuantumReadinessDashboardView({
               <p className="zd-kpi-foot">PQC Capability Probes</p>
               <p className="zd-h2 zd-tabular">{pqcProbePct}%</p>
               <p className="zd-mono" style={{ color: 'var(--zd-on-surface-variant)', marginTop: 2 }}>
-                {pqcCapableCount > 0 ? `${pqcCapableCount} ML-KEM / Hybrid active` : `${pqcFunnel.completed ?? 0} probes completed`}
+                {pqcFunnel.completed ?? 0}/{pqcFunnel.requested ?? 0} checks • {pqcCapableCount} Hybrid Active
               </p>
             </div>
             <div>
@@ -593,7 +594,7 @@ export function QuantumReadinessDashboardView({
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <span className="zd-pill zd-pill-success">{dimBuckets.verified} Verified</span>
-            <span className="zd-pill zd-pill-warning">{dimBuckets.hybrid} Hybrid</span>
+            <span className="zd-pill zd-pill-warning">{dimBuckets.hybrid} Moderate</span>
             <span className="zd-pill zd-pill-error">{dimBuckets.exposed} Exposed</span>
             <span className="zd-pill zd-pill-neutral">{dimBuckets.suppressed} Suppressed</span>
           </div>
@@ -615,7 +616,7 @@ export function QuantumReadinessDashboardView({
               : sc >= 75
                 ? 'Gate Verified'
                 : sc >= 45
-                  ? 'Hybrid / Partial'
+                  ? 'Moderate Posture'
                   : 'Action Required';
             const barPct = isSup ? Math.min(100, Number(d.evidence_completeness_pct || d.coverage_pct || 0)) : Math.min(100, Math.max(0, sc));
             const [targetView, ctaLabel] = DIM_ROUTES[d.id] || ['crypto_register', 'Inspect →'];
@@ -803,13 +804,25 @@ export function QuantumReadinessDashboardView({
                           onNavigate?.(
                             row.statusKey === 'exposed'
                               ? 'migration_roadmap'
-                              : row.statusKey === 'unmet'
-                                ? 'scan_jobs'
-                                : 'crypto_register'
+                              : row.statusKey === 'hybrid'
+                                ? 'pqc_discovery'
+                                : row.statusLabel === '0 Live Hosts'
+                                  ? 'create_assessment'
+                                  : row.statusLabel === 'No Crypto Observed'
+                                    ? 'infrastructure_inventory'
+                                    : 'scan_jobs'
                           )
                         }
                       >
-                        {row.statusKey === 'exposed' ? 'Remediate' : row.statusKey === 'unmet' ? 'Run Probe' : 'Inspect'}
+                        {row.statusKey === 'exposed'
+                          ? 'Remediate'
+                          : row.statusKey === 'hybrid'
+                            ? 'Inspect PQC'
+                            : row.statusLabel === '0 Live Hosts'
+                              ? 'Edit Scope'
+                              : row.statusLabel === 'No Crypto Observed'
+                                ? 'Inspect'
+                                : 'Run Probe'}
                       </button>
                     </td>
                   </tr>

@@ -32,15 +32,18 @@ export default function StartScansPage({
     savedScopes[0] ||
     null;
 
+  const isScanned = (s) => String(s?.status || '').toLowerCase() === 'started';
+  const startableScopes = filteredScopes.filter((s) => !isScanned(s));
+
   const allSelected =
-    filteredScopes.length > 0 &&
-    filteredScopes.every((s) => selectedIds.includes(s.id));
+    startableScopes.length > 0 &&
+    startableScopes.every((s) => selectedIds.includes(s.id));
 
   const toggleAll = () => {
     if (allSelected) {
-      setSelectedIds((prev) => prev.filter((id) => !filteredScopes.some((s) => s.id === id)));
+      setSelectedIds((prev) => prev.filter((id) => !startableScopes.some((s) => s.id === id)));
     } else {
-      const merged = new Set([...selectedIds, ...filteredScopes.map((s) => s.id)]);
+      const merged = new Set([...selectedIds, ...startableScopes.map((s) => s.id)]);
       setSelectedIds(Array.from(merged));
     }
   };
@@ -249,9 +252,10 @@ export default function StartScansPage({
                   <input
                     type="checkbox"
                     checked={allSelected}
+                    disabled={startableScopes.length === 0}
                     onChange={toggleAll}
                   />
-                  <span>Select all shown ({filteredScopes.length})</span>
+                  <span>Select all not-yet-scanned ({startableScopes.length})</span>
                 </label>
                 <span className="muted" style={{ fontSize: 12 }}>
                   Click any card to view full scope info &rarr;
@@ -288,18 +292,22 @@ export default function StartScansPage({
                     >
                       <div className="start-scope-top">
                         <div className="start-scope-left">
-                          <input
-                            type="checkbox"
-                            aria-label={`Select scope ${s.application_name}`}
-                            checked={isChecked}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={() => toggleOne(s.id)}
-                          />
+                          {!isScanned(s) ? (
+                            <input
+                              type="checkbox"
+                              aria-label={`Select scope ${s.application_name}`}
+                              checked={isChecked}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => toggleOne(s.id)}
+                            />
+                          ) : (
+                            <span style={{ width: 16, display: 'inline-block', textAlign: 'center', color: '#059669', fontWeight: 700 }}>✓</span>
+                          )}
                           <div>
                             <div className="start-scope-title">
                               <strong>{s.application_name}</strong>
                               <span className={sevBadge(s.status === 'Started' ? 'Completed' : s.status === 'Ready' ? 'Low' : 'Request Created')}>
-                                {s.status}
+                                {isScanned(s) ? 'Scanned' : s.status}
                               </span>
                             </div>
                             <div className="start-scope-meta">
@@ -315,15 +323,26 @@ export default function StartScansPage({
                         </div>
 
                         <div className="inline" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            type="button"
-                            className="primary"
-                            style={{ minHeight: 34, padding: '5px 12px', fontSize: 12.5 }}
-                            disabled={startingScopes}
-                            onClick={() => onStartScopes([s.id])}
-                          >
-                            Start Scan
-                          </button>
+                          {isScanned(s) ? (
+                            <button
+                              type="button"
+                              className="secondary"
+                              style={{ minHeight: 34, padding: '5px 12px', fontSize: 12.5 }}
+                              onClick={() => navigate('history', 'disc-history')}
+                            >
+                              View Results
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="primary"
+                              style={{ minHeight: 34, padding: '5px 12px', fontSize: 12.5 }}
+                              disabled={startingScopes}
+                              onClick={() => onStartScopes([s.id])}
+                            >
+                              Start Scan
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="danger-btn"
@@ -361,7 +380,7 @@ export default function StartScansPage({
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <span className="eng-rail-kicker">SELECTED SCOPE DETAILS</span>
                   <span className={sevBadge(inspectedScope.status === 'Started' ? 'Completed' : inspectedScope.status === 'Ready' ? 'Low' : 'Request Created')}>
-                    {inspectedScope.status}
+                    {isScanned(inspectedScope) ? 'Scanned' : inspectedScope.status}
                   </span>
                 </div>
                 <h4>{inspectedScope.application_name}</h4>
@@ -498,15 +517,31 @@ export default function StartScansPage({
                 </div>
               </div>
 
-              <button
-                type="button"
-                className="eng-submit-btn"
-                disabled={startingScopes}
-                onClick={() => onStartScopes([inspectedScope.id])}
-              >
-                <span>{startingScopes ? 'Starting Scan…' : 'Start Scan for This Scope'}</span>
-                {!startingScopes && <span aria-hidden="true">&rarr;</span>}
-              </button>
+              {isScanned(inspectedScope) ? (
+                <>
+                  <button
+                    type="button"
+                    className="eng-submit-btn"
+                    onClick={() => navigate('history', 'disc-history')}
+                  >
+                    <span>Scope Already Scanned · View Results</span>
+                    <span aria-hidden="true">&rarr;</span>
+                  </button>
+                  <p className="muted" style={{ fontSize: 11.5, marginTop: 8, marginBottom: 0 }}>
+                    To scan again, Edit this scope in Engagement &amp; Scope or use Re-scan in Scan History.
+                  </p>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="eng-submit-btn"
+                  disabled={startingScopes}
+                  onClick={() => onStartScopes([inspectedScope.id])}
+                >
+                  <span>{startingScopes ? 'Starting Scan…' : 'Start Scan for This Scope'}</span>
+                  {!startingScopes && <span aria-hidden="true">&rarr;</span>}
+                </button>
+              )}
             </div>
           )}
         </aside>

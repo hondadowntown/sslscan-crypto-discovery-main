@@ -589,7 +589,10 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
     const primaryAppName = manual.application_name || appAssociations[0]?.app_name || ctx.application_name || 'Unassigned';
     const primaryEnvName = manual.environment || appAssociations[0]?.env_name || ctx.environment || 'Unspecified';
     const hostingModel = manual.deployment_type || ctx.deployment_type || ctx.hosting_model || 'Unspecified';
-    const cloudProvider = manual.cloud_provider || ctx.cloud_provider || (hostingModel === 'On-premises' ? 'On-premises' : 'Unspecified');
+    const cloudProvider =
+      manual.cloud_provider ||
+      ctx.cloud_provider ||
+      (hostingModel === 'On-premises' ? 'On-premises' : (ctx.hosting_type || 'Unspecified'));
 
     // Services for this asset (Section 8)
     const services = deriveServiceInstancesForAsset(assetRow);
@@ -1631,6 +1634,7 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
     const appHybrid = appImpls.filter((i) => i.family === 'Hybrid PQC KEM' || ['ML-KEM', 'ML-DSA', 'SLH-DSA'].includes(i.family)).length;
     const appMeta = appByName.get(appName.toLowerCase());
     const scopeMeta = scopeMetaByApp.get(appName.toLowerCase());
+    const matchedScope = scopes.find((sc) => String(sc.application_name || '').trim().toLowerCase() === appName.toLowerCase());
     const effCrit =
       appMeta?.criticality && appMeta.criticality !== 'Unknown'
         ? appMeta.criticality
@@ -1651,7 +1655,7 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
       pqc_hybrid_count: appHybrid,
       readiness_state:
         appAssessed === 0
-          ? 'Unknown (Unassessed)'
+          ? (appAssets.length === 0 && matchedScope?.status === 'Started' ? 'Unknown (0 Live Hosts)' : 'Unknown (Unassessed)')
           : appImpls.length === 0
             ? 'Unknown (No Crypto Observed)'
             : appVuln === 0 && appHybrid > 0

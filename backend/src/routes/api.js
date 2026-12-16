@@ -692,7 +692,7 @@ router.put('/scopes/:id', requireAdminAuth, async (req, res) => {
   try {
     const [result] = await pool.execute(
       `UPDATE scan_scopes
-       SET application_name = ?, environment = ?, deployment_model = ?, items_json = ?, target_count = ?
+       SET application_name = ?, environment = ?, deployment_model = ?, items_json = ?, target_count = ?, status = 'Saved'
        WHERE id = ?`,
       [
         String(applicationName).trim(),
@@ -724,7 +724,7 @@ router.post('/scopes/start', requireAdminAuth, async (req, res) => {
   try {
     const placeholders = scopeIds.map(() => '?').join(',');
     const [scopeRows] = await conn.execute(
-      `SELECT id, application_name, items_json FROM scan_scopes WHERE id IN (${placeholders})`,
+      `SELECT id, application_name, status, items_json FROM scan_scopes WHERE id IN (${placeholders})`,
       scopeIds
     );
     if (!scopeRows.length) {
@@ -737,6 +737,10 @@ router.post('/scopes/start', requireAdminAuth, async (req, res) => {
     const nowSql = toMysqlDate();
 
     for (const s of scopeRows) {
+      if (String(s.status || '').toLowerCase() === 'started') {
+        errors.push({ scope_id: s.id, row: 0, error: `Scope "${s.application_name}" has already been scanned. Edit the scope or use Re-scan from Scan History.` });
+        continue;
+      }
       const scopeItems = typeof s.items_json === 'string' ? JSON.parse(s.items_json) : (s.items_json || []);
       for (let i = 0; i < scopeItems.length; i++) {
         try {

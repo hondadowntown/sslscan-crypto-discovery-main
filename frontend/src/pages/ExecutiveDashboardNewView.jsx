@@ -47,14 +47,7 @@ export default function ExecutiveDashboardNewView({
   const metGates = dimensions.filter((d) => !d.suppressed && d.score !== null).length;
   const overallSuppressed = Boolean(readiness.overall_suppressed) || readiness.overall_score == null;
   const compositeScore = !overallSuppressed ? readiness.overall_score : null;
-
-  let scoreDeltaLabel = null;
-  if (historyTrends.length >= 2) {
-    const prevCov = Number(historyTrends[historyTrends.length - 2]?.coverage_pct ?? 0);
-    const curCov = Number(historyTrends[historyTrends.length - 1]?.coverage_pct ?? 0);
-    const diff = +(curCov - prevCov).toFixed(1);
-    if (diff !== 0) scoreDeltaLabel = `${diff > 0 ? '+' : ''}${diff} pts`;
-  }
+  const scoreDeltaLabel = null;
 
   // KPI 2: Effective Discovery Coverage
   const discoveredTargets = k.discovered_assets?.value ?? assets.length;
@@ -65,14 +58,23 @@ export default function ExecutiveDashboardNewView({
     (discoveredTargets > 0 ? +((assessedTargets / discoveredTargets) * 100).toFixed(1) : 0);
   const coverageGatePassed = discoveredTargets > 0 && coveragePct >= minCovGate;
 
-  // KPI 3: Tier-1 Critical PQC Readiness
+  // KPI 3: Tier-1 Critical PQC & Hybrid Adoption
   const tier1Apps = useMemo(() => {
     const crit = appComparison.filter((a) => ['critical', 'high'].includes(String(a.criticality || '').toLowerCase()));
     return crit.length > 0 ? crit : appComparison;
   }, [appComparison]);
 
-  const tier1ReadyCount = tier1Apps.filter((a) => a.readiness_state === 'Verified Hybrid/PQC').length;
-  const tier1ShorExposed = tier1Apps.filter((a) => a.vulnerable_count > 0 && a.pqc_hybrid_count === 0);
+  const tier1CryptoApps = useMemo(
+    () => tier1Apps.filter((a) => (a.implementation_count ?? 0) > 0),
+    [tier1Apps]
+  );
+  const tier1ReadyCount = tier1CryptoApps.filter((a) => a.readiness_state === 'Verified Hybrid/PQC').length;
+  const tier1HybridCount = tier1CryptoApps.filter(
+    (a) => a.readiness_state !== 'Verified Hybrid/PQC' && ((a.pqc_hybrid_count || 0) > 0 || String(a.readiness_state || '').includes('Transitioning'))
+  ).length;
+  const tier1PqcAdoptedCount = tier1ReadyCount + tier1HybridCount;
+  const tier1NoCryptoCount = Math.max(0, tier1Apps.length - tier1CryptoApps.length);
+  const tier1ShorExposed = tier1CryptoApps.filter((a) => a.vulnerable_count > 0 && a.pqc_hybrid_count === 0);
   const topExposedApp = useMemo(() => {
     if (!appComparison.length) return null;
     return [...appComparison].sort((a, b) => (b.vulnerable_count || 0) - (a.vulnerable_count || 0))[0];
@@ -136,9 +138,14 @@ export default function ExecutiveDashboardNewView({
   const dimVendor = findDim('vendor_readiness');
   const dimGov = findDim('governance_compliance');
 
+  const confirmedServicesCount = k.confirmed_crypto_services?.value ?? services.filter((s) => ['confirmed_tls', 'confirmed_ssh'].includes(s.crypto_status)).length;
+  const tls13ServicesCount = services.filter((s) => (s.tls_ssh_versions || []).includes('TLS 1.3')).length;
   const validCertsCount = certs.filter((c) => c.validity_status === 'valid').length;
   const certScore = certs.length > 0 ? Math.round((validCertsCount / certs.length) * 100) : null;
-  const latestCbomCompleteness = cbomSnaps[0]?.completeness_pct ?? (discoveredTargets > 0 ? Math.round(coveragePct) : null);
+  const populatedCbomCount = cbomSnaps.filter((s) => Number(s.completeness_pct || 0) > 0).length;
+  const latestCbomCompleteness = cbomSnaps.length > 0
+    ? Math.round(cbomSnaps.reduce((acc, s) => acc + Number(s.completeness_pct || 0), 0) / cbomSnaps.length)
+    : (discoveredTargets > 0 ? Math.round(coveragePct) : null);
 
   // Executive Priority & Remediation Queue (Live DB Rows)
   const priorityQueue = useMemo(() => {
@@ -158,10 +165,10 @@ export default function ExecutiveDashboardNewView({
           sub: sampleAsset ? `${sampleAsset.host}${sampleAsset.port ? `:${sampleAsset.port}` : ''}` : `${app.asset_count} scoped asset(s)`,
           tier: app.criticality && app.criticality !== 'Unknown' ? `Tier · ${app.criticality}` : 'Registered Application',
           evidence: `${app.vulnerable_count} Shor/classical vulnerable implementation(s) (${app.pqc_hybrid_count} PQC hybrid)`,
-          badge: `${appScore}/100 • Shor Exposed`,
-          tone: 'error',
-          actionLabel: 'Remediate',
-          actionView: 'migration_roadmap',
+          badge: (app.pqc_hybrid_count || 0) > 0 ? `${appScore}/100 • Partial Hybrid` : `${appScore}/100 • Shor Exposed`,
+          tone: (app.pqc_hybrid_count || 0) > 0 ? 'warning' : 'error',
+          actionLabel: (app.pqc_hybrid_count || 0) > 0 ? 'Inspect PQC' : 'Remediate',
+          actionView: (app.pqc_hybrid_count || 0) > 0 ? 'pqc_discovery' : 'migration_roadmap',
         });
       } else if ((app.implementation_count ?? 0) === 0 && app.assessed_count > 0) {
         const sampleAsset = assets.find((a) => a.application === app.application);
@@ -342,20 +349,22 @@ export default function ExecutiveDashboardNewView({
         </article>
 
         {/* KPI 3: Tier-1 Critical Posture */}
-        <article className="zd-card" style={{ cursor: 'pointer' }} onClick={() => onNavigate?.('crypto_register')}>
-          <p className="zd-kicker">Tier-1 Critical PQC Readiness</p>
+        <article className="zd-card" style={{ cursor: 'pointer' }} onClick={() => onNavigate?.('pqc_discovery')}>
+          <p className="zd-kicker">Tier-1 PQC &amp; Hybrid Readiness</p>
           <div className="zd-kpi-val-row">
             <p className="zd-display-val">
-              {tier1ReadyCount}
-              <span className="zd-display-unit">/{tier1Apps.length}</span>
+              {tier1PqcAdoptedCount}
+              <span className="zd-display-unit">/{tier1CryptoApps.length || tier1Apps.length}</span>
             </p>
             <span className={`zd-pill ${tier1ShorExposed.length > 0 ? 'zd-pill-error' : 'zd-pill-success'}`}>
-              {tier1ShorExposed.length} Shor Exposed
+              {tier1HybridCount > 0 && tier1ReadyCount === 0
+                ? `${tier1HybridCount} Hybrid • ${tier1ShorExposed.length} Shor`
+                : `${tier1ShorExposed.length} Shor Exposed`}
             </span>
           </div>
           <p className="zd-kpi-foot">
             {topExposedApp
-              ? `${topExposedApp.application} (${topExposedApp.vulnerable_count} vulnerable impls)`
+              ? `${tier1ReadyCount} Full PQC • ${tier1NoCryptoCount} No-Crypto • Top: ${topExposedApp.application} (${topExposedApp.vulnerable_count} vuln)`
               : 'No registered applications evaluated yet'}
           </p>
         </article>
@@ -474,7 +483,7 @@ export default function ExecutiveDashboardNewView({
               <dt className="zd-dl-dt">Crypto-Agility &amp; Rotation</dt>
               <dd className="zd-mono" style={{ color: dimAgility && !dimAgility.suppressed ? 'var(--zd-success)' : 'var(--zd-on-surface-variant)' }}>
                 {dimAgility && !dimAgility.suppressed && dimAgility.score != null
-                  ? `${dimAgility.score}/100 (${k.confirmed_crypto_services?.value ?? 0}/${services.length} services)`
+                  ? `${dimAgility.score}/100 (${tls13ServicesCount}/${confirmedServicesCount} TLS 1.3)`
                   : 'Suppressed (No TLS 1.3 data)'}
               </dd>
             </div>
@@ -490,7 +499,7 @@ export default function ExecutiveDashboardNewView({
               <dt className="zd-dl-dt">CBOM Completeness (CycloneDX 1.7)</dt>
               <dd className="zd-mono" style={{ color: latestCbomCompleteness != null ? 'var(--zd-success)' : 'var(--zd-on-surface-variant)' }}>
                 {latestCbomCompleteness != null
-                  ? `${latestCbomCompleteness}/100 (${assessedTargets}/${discoveredTargets} targets)`
+                  ? `${latestCbomCompleteness}/100 (${populatedCbomCount}/${cbomSnaps.length || 1} populated)`
                   : 'Suppressed (0 snapshots)'}
               </dd>
             </div>

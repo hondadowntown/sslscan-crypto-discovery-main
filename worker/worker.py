@@ -547,8 +547,67 @@ def run_docker_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
 
     raw_xml = xml_path.read_text(encoding="utf-8", errors="replace")
     parsed = parse_scan_xml(xml_path, scan_id)
+    if request.get("groups", True):
+        _augment_pqc_groups_openssl(parsed, str(request["host"]), int(request["port"]), min(timeout, 5))
     parsed["crypto_summary"] = build_crypto_summary(parsed)
     return parsed, raw_xml, completed.returncode, duration
+
+
+def _augment_pqc_groups_openssl(parsed: dict, host: str, port: int, timeout: int = 4) -> None:
+    """Use OpenSSL 3.5+ s_client to actively verify NIST FIPS 203 ML-KEM / hybrid TLS 1.3 key exchange."""
+    openssl_bin = shutil.which("openssl")
+    if not openssl_bin or not host or port <= 0:
+        return
+    candidates = [
+        ("X25519MLKEM768", "hybrid", "256"),
+        ("SecP256r1MLKEM768", "hybrid", "256"),
+        ("MLKEM768", "pqc", "192"),
+        ("MLKEM1024", "pqc", "256"),
+    ]
+    existing_names = {str(g.get("name") or "").lower() for g in (parsed.get("groups") or [])}
+    hybrid_list = list(parsed.get("hybrid_groups") or [])
+    for grp_name, grp_class, bits in candidates:
+        if grp_name.lower() in existing_names:
+            continue
+        try:
+            proc = subprocess.run(
+                [
+                    openssl_bin,
+                    "s_client",
+                    "-connect",
+                    f"{host}:{port}",
+                    "-servername",
+                    host,
+                    "-groups",
+                    grp_name,
+                    "-tls1_3",
+                    "-brief",
+                ],
+                input="",
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=max(3, timeout),
+            )
+            out = f"{proc.stdout}\n{proc.stderr}"
+            for line in out.splitlines():
+                low = line.strip().lower()
+                if ("negotiated tls1.3 group:" in low or "server temp key:" in low or "peer temp key:" in low) and grp_name.lower() in low:
+                    parsed.setdefault("groups", []).append({
+                        "sslversion": "TLSv1.3",
+                        "name": grp_name,
+                        "bits": bits,
+                        "strength": "strong",
+                        "classification": grp_class,
+                        "confidence": "high",
+                    })
+                    existing_names.add(grp_name.lower())
+                    if grp_name not in hybrid_list:
+                        hybrid_list.append(grp_name)
+                    break
+        except Exception:
+            continue
+    parsed["hybrid_groups"] = hybrid_list
 
 
 def cbom_to_parsed(cbom_doc: dict, scan_id: str, request: dict) -> dict:
@@ -1479,7 +1538,7 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
         if exit_code != 0:
             scan_warnings.append({
                 "code": "SSLSCAN_NONZERO_EXIT",
-                "target": host,
+                "target": req_host,
                 "stage": "collect",
                 "message": f"sslscan exited with code {exit_code}; partial TLS telemetry may have been collected.",
             })
@@ -1503,14 +1562,14 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
             if unsup and not has_tls:
                 scan_warnings.append({
                     "code": "TLS_PROBE_UNSUPPORTED",
-                    "target": host,
+                    "target": req_host,
                     "stage": "collect",
                     "message": f"Raw TLS probe unsupported for {', '.join(unsup)}; protocol-specific STARTTLS/encryption probe was not run.",
                 })
             elif not open_p and not has_tls:
                 scan_warnings.append({
                     "code": "NO_OPEN_PORTS",
-                    "target": host,
+                    "target": req_host,
                     "stage": "discover",
                     "message": "No open TCP/TLS ports responded on target within timeout.",
                 })
