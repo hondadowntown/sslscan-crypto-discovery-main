@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Toaster, toast } from 'sonner';
 import { apiDownload, apiFetch, getAdminToken, setAdminToken } from './api.js';
 import QuantumReadinessView from './QuantumReadinessView.jsx';
 import {
@@ -244,7 +245,12 @@ export default function App() {
   };
   const [assetFilter, setAssetFilter] = useState('');
   const [sevMode, setSevMode] = useState('effective');
-  const [message, setMessage] = useState(null);
+  // All app notifications go through sonner toasts. `setMessage(null)` is a no-op (toasts dismiss themselves).
+  const setMessage = useCallback((m) => {
+    if (!m || !m.text) return;
+    const show = { error: toast.error, warn: toast.warning, ok: toast.success }[m.type] || toast;
+    show(m.text);
+  }, []);
   const [showAccountDrawer, setShowAccountDrawer] = useState(false);
   const [adminTokenInput, setAdminTokenInput] = useState(getAdminToken());
   const [isAuthenticated, setIsAuthenticated] = useState(Boolean(getAdminToken()));
@@ -352,7 +358,7 @@ export default function App() {
     const label = finished.length === 1
       ? `Scan ${finished[0].id} (${finished[0].host}${Number(finished[0].port) > 0 ? `:${finished[0].port}` : ''}) finished: ${finished[0].status}.`
       : `${finished.length} scans finished${failedCount ? ` (${failedCount} failed/cancelled)` : ''}.`;
-    setMessage({ type: failedCount ? 'warn' : 'ok', text: `${label} Dashboards updated with the new results.` });
+    setMessage({ type: failedCount ? 'warn' : 'ok', text: label });
 
     if (selectedScan && finished.some((s) => s.id === selectedScan.id)) {
       apiFetch(`/api/scans/${selectedScan.id}`).then(setSelectedScan).catch(() => {});
@@ -931,6 +937,9 @@ export default function App() {
   }
 
   return (
+    <>
+    {/* Toaster must stay outside .shell: that is a 2-column grid and any extra child breaks the layout. */}
+    <Toaster position="top-right" theme={theme} richColors closeButton duration={4000} />
     <div className={`shell ${mobileNavOpen ? 'mobile-nav-open' : ''}`}>
       <Sidebar
         tab={tab}
@@ -1014,12 +1023,6 @@ export default function App() {
             </button>
           </div>
         </div>
-
-        {message && (
-          <div id="message" className={message.type === 'error' ? 'error' : ''}>
-            {message.text}
-          </div>
-        )}
 
         {tab === 'overview' && (
           <ExecutiveDashboardNewView
@@ -1308,5 +1311,6 @@ export default function App() {
         </div>
       )}
     </div>
+    </>
   );
 }
