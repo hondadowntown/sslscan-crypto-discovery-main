@@ -1596,16 +1596,9 @@ def execute_seven_engine_extensions(
         for dom in domains:
             obs_meta: dict = {}
             cov_lims: list[str] = []
-            if str(dom).lower() == "linux" and not cred_ref:
-                try:
-                    ossl = subprocess.run(["openssl", "version"], capture_output=True, text=True, timeout=5)
-                    if ossl.returncode == 0:
-                        obs_meta["openssl_version"] = ossl.stdout.strip()
-                except Exception:
-                    pass
-                obs_meta["scanner_hostname"] = socket.gethostname()
-                cov_lims.append("Collected local scanner read-only crypto metadata; supply env:/file: SSH credential reference for remote target hosts.")
-            elif not cred_ref:
+            # Without a credential the target cannot be inspected. Do not substitute the scanner's own
+            # OpenSSL/hostname: that would be reported as the target's configuration.
+            if not cred_ref:
                 cov_lims.append(f"No local credential_ref provided for remote {dom} target '{auth_target}'; remote read-only query skipped.")
 
             res = run_readonly_adapter(
@@ -1665,7 +1658,22 @@ def execute_seven_engine_extensions(
             art_type = ArtifactType(raw_type)
         except Exception:
             art_type = ArtifactType.SOURCE
-        paths = cfg.get("paths") or ["/app"]
+        # The scanner's own install folder is never a customer artifact; scanning it reports our own code.
+        self_dir = Path(__file__).resolve().parent
+        paths = []
+        for raw_p in cfg.get("paths") or []:
+            try:
+                rp = Path(str(raw_p)).resolve()
+            except Exception:
+                continue
+            if rp == self_dir or self_dir in rp.parents:
+                extra_warnings.append({"code": "ENGINE_06_LIMITATION", "target": str(raw_p), "stage": "software",
+                                       "message": f"Path '{raw_p}' is the scanner's own folder and was skipped."})
+                continue
+            paths.append(str(raw_p))
+        if not paths:
+            return {"artifact_type": art_type.value, "paths": [], "files_scanned": 0, "findings_count": 0,
+                    "findings": [], "limitations": ["No application artifact path was given; software inspection skipped."]}
         findings = []
         limitations = []
         scanned_files = 0

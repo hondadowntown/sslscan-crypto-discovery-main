@@ -91,7 +91,7 @@ export const INITIAL_SCOPE_FORM = {
     software: {
       separately_authorized: false,
       artifact_type: 'source',
-      paths_text: '/app',
+      paths_text: '',
     },
     key_management: {
       separately_authorized: false,

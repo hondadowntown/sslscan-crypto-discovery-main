@@ -272,15 +272,22 @@ export function buildScanResultsWorkspace(scanRow, extraContext = {}) {
   const swStage = findStage('software');
   const kmsStage = findStage('key_management');
 
+  // Older workers filled `collected_metadata` with the scanner container's own OpenSSL/hostname when no
+  // credential was given. That describes the scanner, not the target, so it is never shown as target evidence.
   const authItems = Array.isArray(authStage?.result?.results)
-    ? authStage.result.results.map((r) => ({
-        domain: r.domain,
-        target: r.target,
-        status: r.status,
-        least_privilege_role: r.least_privilege_role,
-        collected_metadata: r.collected_metadata || {},
-        limitations: [...(r.permission_limitations || []), ...(r.coverage_limitations || [])].join('; ') || 'None',
-      }))
+    ? authStage.result.results.map((r) => {
+        const scannerLocal = Boolean(r.collected_metadata?.scanner_hostname);
+        return {
+          domain: r.domain,
+          target: r.target,
+          status: scannerLocal ? 'not_collected' : r.status,
+          least_privilege_role: r.least_privilege_role,
+          collected_metadata: scannerLocal ? {} : r.collected_metadata || {},
+          limitations: scannerLocal
+            ? 'No credential reference supplied, so the target host was not inspected.'
+            : [...(r.permission_limitations || []), ...(r.coverage_limitations || [])].join('; ') || 'None',
+        };
+      })
     : [];
 
   const cloudStageItems = Array.isArray(cloudStage?.result?.results)
@@ -294,7 +301,13 @@ export function buildScanResultsWorkspace(scanRow, extraContext = {}) {
       }))
     : [];
 
-  const swStageItems = Array.isArray(swStage?.result?.findings)
+  // `/app` is the scanner container's own install folder (old scope-form default). Findings from it describe
+  // the scanner's source code, not the customer's software, so they are dropped.
+  const swPaths = Array.isArray(swStage?.result?.paths) ? swStage.result.paths : [];
+  const swSelfScan = swPaths.length > 0 && swPaths.every((p) => String(p).replace(/\/+$/, '') === '/app');
+  const shownWarnings = swSelfScan ? warnings.filter((w) => w.stage !== 'software') : warnings;
+
+  const swStageItems = !swSelfScan && Array.isArray(swStage?.result?.findings)
     ? swStage.result.findings.map((f) => ({
         name: f.component_or_algorithm || f.name || 'Artifact',
         version: f.version || f.usage_state || 'Observed',
@@ -392,7 +405,9 @@ export function buildScanResultsWorkspace(scanRow, extraContext = {}) {
   ];
 
   const authTabState =
-    authStage?.status === 'completed' || authItems.length > 0
+    authItems.length > 0 && authItems.every((a) => a.status === 'not_collected')
+      ? 'unsupported'
+      : authStage?.status === 'completed' || authItems.length > 0
       ? 'executed'
       : engines.includes('authenticated')
         ? (scanDone ? 'unsupported' : 'requested')
@@ -409,7 +424,7 @@ export function buildScanResultsWorkspace(scanRow, extraContext = {}) {
     { id: 'quantum_vulnerabilities', label: 'Quantum Vulnerabilities', count: vulnItems.length, state: scanDone ? 'executed' : 'not_assessed', items: vulnItems },
     { id: 'authenticated_discovery', label: 'Authenticated Discovery', count: authItems.length, state: authTabState, state_reason: authTabState === 'unsupported' ? 'Authenticated SSH/WinRM host credential vault was not attached to worker.' : 'Authenticated host engine was not requested or returned zero records.', items: authItems },
     { id: 'cloud_resources', label: 'Cloud Resources', count: cloudItems.length, state: cloudItems.length > 0 || cloudStage?.status === 'completed' || engines.includes('cloud') ? 'executed' : 'not_assessed', state_reason: 'Cloud provider API discovery was not enabled or target is On-premises.', items: cloudItems },
-    { id: 'software_cryptography', label: 'Software Cryptography', count: softwareItems.length, state: softwareItems.length > 0 || swStage?.status === 'completed' || req.scan_mode === 'cbom-lens' || engines.includes('cbom_lens') || engines.includes('software') ? 'executed' : 'not_assessed', state_reason: 'Software/artifact inspection was not run and service banners did not expose software versions.', items: softwareItems },
+    { id: 'software_cryptography', label: 'Software Cryptography', count: softwareItems.length, state: swSelfScan && softwareItems.length === 0 ? 'not_assessed' : softwareItems.length > 0 || swStage?.status === 'completed' || req.scan_mode === 'cbom-lens' || engines.includes('cbom_lens') || engines.includes('software') ? 'executed' : 'not_assessed', state_reason: swSelfScan ? 'The software path was /app, which is the scanner\'s own folder, so those results were ignored. Set the path of your application code in the scope and re-scan.' : 'Software/artifact inspection was not run and service banners did not expose software versions.', items: softwareItems },
     { id: 'key_management', label: 'Key Management', count: keyItems.length, state: keyItems.length > 0 || kmsStage?.status === 'completed' ? 'executed' : 'not_assessed', state_reason: 'No public keys, ephemeral KEX parameters, or KMS/HSM key references were observed.', items: keyItems },
     { id: 'dependencies', label: 'Dependencies', count: localAnalytics.dependency_graph.edges.length, state: scanDone ? 'executed' : 'not_assessed', items: localAnalytics.dependency_graph.edges },
     { id: 'cbom', label: 'CBOM', count: (cbomDoc.components || []).length, state: scanDone ? 'executed' : 'not_assessed', meta: cbomVal, items: cbomDoc.components || [] },
@@ -417,7 +432,7 @@ export function buildScanResultsWorkspace(scanRow, extraContext = {}) {
     { id: 'hndl', label: 'HNDL', count: localAnalytics.assets.length, state: localAnalytics.assets.some((a) => a.confidentiality_years !== null) ? 'executed' : 'not_assessed', state_reason: 'Confidentiality lifetime (X) and migration duration (Y) business context have not been supplied yet.', items: localAnalytics.assets },
     { id: 'migration_actions', label: 'Migration Actions', count: migActions.length, state: scanDone ? 'executed' : 'not_assessed', items: migActions },
     { id: 'coverage', label: 'Coverage', count: localAnalytics.services.length, state: scanDone ? 'executed' : 'requested', items: localAnalytics.services },
-    { id: 'warnings', label: 'Warnings', count: warnings.length, state: scanDone ? 'executed' : 'requested', items: warnings },
+    { id: 'warnings', label: 'Warnings', count: shownWarnings.length, state: scanDone ? 'executed' : 'requested', items: shownWarnings },
     { id: 'evidence_and_limitations', label: 'Evidence and Limitations', count: limitationsList.length, state: scanDone ? 'executed' : 'requested', items: limitationsList },
   ];
 

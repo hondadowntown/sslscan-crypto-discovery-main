@@ -27,6 +27,103 @@ function exportRowsToCsv(filename, rows, columns) {
   URL.revokeObjectURL(url);
 }
 
+const cnOf = (dn) => {
+  const m = String(dn || '').match(/CN=([^/,]+)/);
+  return m ? m[1] : dn;
+};
+
+const CRYPTO_COLS = ['endpoint', 'protocol_version', 'algorithm', 'purpose', 'cipher_suite', 'classical_security', 'quantum_classification', 'migration_priority'];
+const SERVICE_COLS = ['endpoint', 'detected_protocol', 'crypto_status', 'tls_ssh_versions', 'pqc_status', 'product_name', 'limitations'];
+
+// Columns worth reading per tab (raw ids / hashes are left to the CSV export).
+const TAB_COLUMNS = {
+  infrastructure_assets: ['host', 'port', 'application', 'environment', 'asset_type', 'reachability', 'service_count', 'confirmed_crypto_service_count', 'quantum_exposure', 'last_assessed'],
+  services: SERVICE_COLS,
+  coverage: SERVICE_COLS,
+  cryptographic_assets: CRYPTO_COLS,
+  quantum_vulnerabilities: CRYPTO_COLS,
+  compliance: ['endpoint', 'protocol_version', 'algorithm', 'purpose', 'classical_security', 'compliance_status'],
+  algorithms: ['name', 'purpose', 'parameter_set', 'classical_status', 'quantum_status', 'affected_services_count', 'migration_priority'],
+  certificates: [
+    { key: 'subject', label: 'Common name', render: (r) => cnOf(r.subject) },
+    { key: 'issuer', label: 'Issuer', render: (r) => cnOf(r.issuer) },
+    { key: 'pk_algorithm', label: 'Key', render: (r) => `${r.pk_algorithm || '?'}${r.pk_bits ? ` ${r.pk_bits}` : ''}` },
+    'signature_algorithm',
+    { key: 'not_valid_after_iso', label: 'Expires', render: (r) => (r.suspicious_flags?.length ? 'Invalid dates' : String(r.not_valid_after_iso || '').slice(0, 10)) },
+    'days_remaining',
+    'validity_status',
+    'associated_endpoints',
+  ],
+  pqc_evidence: ['endpoint', 'protocol', 'algorithm', 'family_bucket', 'verification_status', 'fallback_behavior'],
+  authenticated_discovery: ['domain', 'target', 'status', 'limitations'],
+  software_cryptography: ['name', 'version', 'artifact_type', 'endpoint'],
+  key_management: ['type', 'algorithm', 'endpoints', 'reused'],
+  dependencies: ['source', 'relationship', 'target', 'confidence_type'],
+  cbom: ['name', 'type', 'bom-ref'],
+  hndl: ['host', 'application', 'confidentiality_lifetime_raw', 'hndl_exposed', 'quantum_exposure'],
+  migration_actions: ['service_endpoint', 'current_mechanism', 'protocol', 'quantum_concern', 'treatment_target', 'priority', 'wave', 'implementation_status'],
+  warnings: ['code', 'target', 'stage', 'message'],
+  evidence_and_limitations: ['target', 'crypto_status', 'limitation'],
+};
+
+const HIDDEN_AUTO_KEYS = /(^id$|_id$|sha256|^evidence$|manual_overrides|application_associations|chain_peers|applicable_stages|provisional)/;
+
+const isRealPqc = (p) => !['UnsupportedCheck', 'Unknown'].includes(p.family_bucket);
+
+function columnsFor(tabId, sample) {
+  if (!sample) return [];
+  const spec = TAB_COLUMNS[tabId];
+  if (spec) {
+    return spec
+      .map((c) => (typeof c === 'string' ? { key: c, label: c.replace(/_/g, ' ') } : c))
+      .filter((c) => c.key in sample);
+  }
+  return Object.keys(sample)
+    .filter((k) => !HIDDEN_AUTO_KEYS.test(k))
+    .slice(0, 8)
+    .map((k) => ({ key: k, label: k.replace(/_/g, ' ') }));
+}
+
+function OverviewSummary({ job, tabs }) {
+  if (!job) return null;
+  const count = (id) => tabs.find((t) => t.id === id)?.count ?? 0;
+  const rows = [
+    ['Target', job.port > 0 ? `${job.host}:${job.port}` : job.host],
+    ['Application', job.application],
+    ['Environment', job.environment],
+    ['Status', job.status],
+    ['Scanner', job.active_scanner || job.assigned_scanner],
+    ['Checks requested', (job.requested_engines || []).join(', ')],
+    ['Started', job.started_at ? new Date(job.started_at).toLocaleString() : '—'],
+    ['Completed', job.completed_at ? new Date(job.completed_at).toLocaleString() : '—'],
+    ['Duration', job.elapsed_seconds != null ? `${job.elapsed_seconds}s` : '—'],
+    ['Hosts found', count('infrastructure_assets')],
+    ['Open ports / services', count('services')],
+    ['Certificates', count('certificates')],
+    ['Warnings', count('warnings')],
+  ];
+  return (
+    <div className="table">
+      <table>
+        <tbody>
+          {rows.map(([k, v]) => (
+            <tr key={k}>
+              <th style={{ width: 200, textTransform: 'none' }}>{k}</th>
+              <td>{v === '' || v == null ? '—' : String(v)}</td>
+            </tr>
+          ))}
+          {job.message && (
+            <tr>
+              <th style={{ textTransform: 'none' }}>Scanner message</th>
+              <td>{job.message}</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function stateBadgeClass(state) {
   const s = String(state || '').toLowerCase();
   if (s === 'executed' || s === 'completed') return 'badge status-completed';
@@ -102,17 +199,8 @@ export default function ScanInspectDrawer({
 
   const paged = usePagination(filteredItems, 10);
 
-  const autoColumns = useMemo(() => {
-    if (!filteredItems.length) return [];
-    const sample = filteredItems[0];
-    const keys = Object.keys(sample).filter(
-      (k) => !['evidence', 'manual_overrides', 'application_associations', 'chain_peers', 'applicable_stages'].includes(k)
-    );
-    return keys.slice(0, 10).map((k) => ({
-      key: k,
-      label: k.replace(/_/g, ' '),
-    }));
-  }, [filteredItems]);
+  const autoColumns = useMemo(() => columnsFor(activeTab?.id, filteredItems[0]), [activeTab?.id, filteredItems]);
+  const pqcCount = (tabs.find((t) => t.id === 'pqc_evidence')?.items || []).filter(isRealPqc).length;
 
   if (!selectedScan) return null;
 
@@ -210,7 +298,7 @@ export default function ScanInspectDrawer({
             </div>
             <div className="insp-kpi">
               <span>PQC / Hybrid</span>
-              <strong>{tabCount('pqc_evidence')}</strong>
+              <strong>{pqcCount}</strong>
             </div>
           </div>
         </div>
@@ -228,7 +316,7 @@ export default function ScanInspectDrawer({
               }}
               title={`${t.label} — State: ${t.state} (${t.count} records)`}
             >
-              {t.label} ({t.count})
+              {t.id === 'overview' ? t.label : `${t.label} (${t.count})`}
             </button>
           ))}
         </div>
@@ -319,7 +407,7 @@ export default function ScanInspectDrawer({
             <div className="insp-detail-block">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <h4 style={{ margin: 0 }}>{activeTab.label} ({filteredItems.length})</h4>
+                  <h4 style={{ margin: 0 }}>{activeTab.id === 'overview' ? activeTab.label : `${activeTab.label} (${filteredItems.length})`}</h4>
                   <span className={stateBadgeClass(activeTab.state)}>
                     State: {activeTab.state}
                   </span>
@@ -334,7 +422,7 @@ export default function ScanInspectDrawer({
                     </>
                   )}
                 </div>
-                {filteredItems.length > 0 && (
+                {filteredItems.length > 0 && activeTab.id !== 'overview' && (
                   <button
                     type="button"
                     className="cbom-act-btn"
@@ -347,7 +435,9 @@ export default function ScanInspectDrawer({
                 )}
               </div>
 
-              {filteredItems.length === 0 ? (
+              {activeTab.id === 'overview' ? (
+                <OverviewSummary job={workspace?.job || activeTab.items?.[0]} tabs={tabs} />
+              ) : filteredItems.length === 0 ? (
                 <div className="insp-warn-banner" style={{ marginBottom: 0 }}>
                   <div>
                     <strong>No Validated Records in {activeTab.label} (State: {activeTab.state})</strong>
@@ -374,7 +464,7 @@ export default function ScanInspectDrawer({
                         {paged.pageItems.map((row, idx) => (
                           <tr key={row.id || `${activeTab.id}-${idx}`}>
                             {autoColumns.map((col) => {
-                              const v = row[col.key];
+                              const v = col.render ? col.render(row) : row[col.key];
                               if (v === null || v === undefined || v === '') {
                                 return <td key={col.key} className="muted">—</td>;
                               }

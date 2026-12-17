@@ -462,7 +462,7 @@ export default function App() {
         software: {
           separately_authorized: Boolean(swC.separately_authorized),
           artifact_type: swC.artifact_type || 'source',
-          paths_text: Array.isArray(swC.paths) && swC.paths.length ? swC.paths.join(', ') : '/app',
+          paths_text: Array.isArray(swC.paths) && swC.paths.length ? swC.paths.join(', ') : '',
         },
         key_management: {
           separately_authorized: Boolean(kmsC.separately_authorized),
@@ -584,7 +584,7 @@ export default function App() {
               enabled: true,
               separately_authorized: Boolean(swCfg.separately_authorized),
               artifact_type: swCfg.artifact_type || 'source',
-              paths: String(swCfg.paths_text || '/app')
+              paths: String(swCfg.paths_text || '')
                 .split(/[\r\n,;]+/)
                 .map((x) => x.trim())
                 .filter(Boolean),

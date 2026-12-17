@@ -118,7 +118,7 @@ export default function NewScanPage({
   const engineConfigs = scopeForm.engine_configs || {};
   const authCfg = engineConfigs.authenticated || { separately_authorized: false, domains: ['linux'], username: '', credential_ref: '', target_override: '' };
   const cloudCfg = engineConfigs.cloud || { separately_authorized: false, provider_id: 'aws', account_id: '', regions_text: '', credential_ref: '' };
-  const swCfg = engineConfigs.software || { separately_authorized: false, artifact_type: 'source', paths_text: '/app' };
+  const swCfg = engineConfigs.software || { separately_authorized: false, artifact_type: 'source', paths_text: '' };
   const kmsCfg = engineConfigs.key_management || { separately_authorized: false, provider: 'Enterprise PKI / X.509 CA Hierarchy', endpoint: '', credential_ref: '' };
 
   const updateEngineCfg = (key, patch) => {
@@ -720,7 +720,7 @@ export default function NewScanPage({
                               type="text"
                               value={swCfg.paths_text || ''}
                               onChange={(e) => updateEngineCfg('software', { paths_text: e.target.value })}
-                              placeholder="e.g. /app, /workspace/package.json"
+                              placeholder="e.g. /srv/myapp, /opt/erp/package.json (path on the scanner machine)"
                             />
                           </label>
                         </div>
