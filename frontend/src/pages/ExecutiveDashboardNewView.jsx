@@ -1,13 +1,13 @@
 import React, { useMemo } from 'react';
 import { apiDownload } from '../api.js';
+import {
+  READINESS_TARGET,
+  appCoverageBelowGate,
+  formatAppCoverage,
+  formatEvidenceUtc,
+  scoreTone,
+} from '../utils/uiHelpers.js';
 import '../stitch-dashboards.css';
-
-function formatUtcTimestamp(isoStr) {
-  const d = isoStr ? new Date(isoStr) : new Date();
-  if (Number.isNaN(d.getTime())) return 'Live UTC';
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
-}
 
 export default function ExecutiveDashboardNewView({
   enterpriseData,
@@ -33,7 +33,8 @@ export default function ExecutiveDashboardNewView({
   const latestCompletedScan = (scans || []).find(
     (s) => s.completed_at || String(s.status || '').toLowerCase().includes('completed')
   );
-  const asOfUtc = formatUtcTimestamp(meth.report_date_iso || latestCompletedScan?.completed_at);
+  // Age of the evidence = latest completed scan, never the server's "now".
+  const asOfUtc = formatEvidenceUtc(meth.last_evidence_at || latestCompletedScan?.completed_at) || 'no completed scan yet';
 
   const onlineWorkersList = (workers || []).filter((w) =>
     typeof w.connected === 'boolean' ? w.connected : String(w.status || '').toLowerCase() === 'online'
@@ -47,16 +48,17 @@ export default function ExecutiveDashboardNewView({
   const metGates = dimensions.filter((d) => !d.suppressed && d.score !== null).length;
   const overallSuppressed = Boolean(readiness.overall_suppressed) || readiness.overall_score == null;
   const compositeScore = !overallSuppressed ? readiness.overall_score : null;
-  const scoreDeltaLabel = null;
+  const compositeTone = scoreTone(compositeScore);
 
-  // KPI 2: Effective Discovery Coverage
+  // KPI 2: Effective Discovery Coverage — service-level, identical to the Assessment Coverage dashboard
+  // (Completed TLS/SSH services / (Planned - Not Applicable)). Asset counts are shown as context only.
   const discoveredTargets = k.discovered_assets?.value ?? assets.length;
   const assessedTargets = k.assessed_assets?.value ?? assets.filter((a) => a.is_assessed).length;
-  const unassessedTargets = k.unassessed_assets?.value ?? Math.max(0, discoveredTargets - assessedTargets);
-  const coveragePct =
-    k.discovery_coverage_pct?.value ??
-    (discoveredTargets > 0 ? +((assessedTargets / discoveredTargets) * 100).toFixed(1) : 0);
-  const coverageGatePassed = discoveredTargets > 0 && coveragePct >= minCovGate;
+  const effCov = k.effective_crypto_coverage_pct || null;
+  const coveragePct = effCov?.value ?? 0;
+  const coverageNumerator = effCov?.numerator ?? 0;
+  const coverageDenominator = effCov?.denominator ?? 0;
+  const coverageGatePassed = coverageDenominator > 0 && coveragePct >= minCovGate;
 
   // KPI 3: Tier-1 Critical PQC & Hybrid Adoption
   const tier1Apps = useMemo(() => {
@@ -73,7 +75,9 @@ export default function ExecutiveDashboardNewView({
     (a) => a.readiness_state !== 'Verified Hybrid/PQC' && ((a.pqc_hybrid_count || 0) > 0 || String(a.readiness_state || '').includes('Transitioning'))
   ).length;
   const tier1PqcAdoptedCount = tier1ReadyCount + tier1HybridCount;
-  const tier1NoCryptoCount = Math.max(0, tier1Apps.length - tier1CryptoApps.length);
+  // "No-Crypto" only for apps that were actually assessed; unassessed apps (e.g. 0 live hosts) are counted separately.
+  const tier1NoCryptoCount = tier1Apps.filter((a) => (a.assessed_count ?? 0) > 0 && (a.implementation_count ?? 0) === 0).length;
+  const tier1UnassessedCount = tier1Apps.filter((a) => (a.assessed_count ?? 0) === 0).length;
   const tier1ShorExposed = tier1CryptoApps.filter((a) => a.vulnerable_count > 0 && a.pqc_hybrid_count === 0);
   const topExposedApp = useMemo(() => {
     if (!appComparison.length) return null;
@@ -104,12 +108,14 @@ export default function ExecutiveDashboardNewView({
         st.startsWith('Unknown') ||
         app.assessed_count === 0 ||
         (app.implementation_count ?? 0) === 0 ||
-        (app.coverage_pct ?? 0) < minCovGate
+        appCoverageBelowGate(app, minCovGate)
       ) {
         unmet.push(app);
       } else if (st === 'Verified Hybrid/PQC') {
         verified.push(app);
-      } else if (st.includes('Transitioning') || st.includes('Classical Adequate') || (app.pqc_hybrid_count || 0) > 0) {
+      } else if (st.includes('Transitioning') || (app.pqc_hybrid_count || 0) > 0) {
+        // "Classical Adequate (No PQC)" has no hybrid/PQC evidence, so it is NOT Hybrid/Partial;
+        // it falls through to the exposed tier, matching the Quantum Readiness table.
         hybrid.push(app);
       } else {
         shor.push(app);
@@ -145,7 +151,7 @@ export default function ExecutiveDashboardNewView({
   const populatedCbomCount = cbomSnaps.filter((s) => Number(s.completeness_pct || 0) > 0).length;
   const latestCbomCompleteness = cbomSnaps.length > 0
     ? Math.round(cbomSnaps.reduce((acc, s) => acc + Number(s.completeness_pct || 0), 0) / cbomSnaps.length)
-    : (discoveredTargets > 0 ? Math.round(coveragePct) : null);
+    : null; // No snapshots = no CBOM evidence; never substitute discovery coverage for CBOM completeness.
 
   // Executive Priority & Remediation Queue (Live DB Rows)
   const priorityQueue = useMemo(() => {
@@ -183,14 +189,14 @@ export default function ExecutiveDashboardNewView({
           actionLabel: 'Edit Scope',
           actionView: 'create_assessment',
         });
-      } else if (app.assessed_count === 0 || (app.coverage_pct ?? 0) < minCovGate) {
+      } else if (app.assessed_count === 0 || appCoverageBelowGate(app, minCovGate)) {
         const sampleAsset = assets.find((a) => a.application === app.application);
         rows.push({
           id: `app-unmet-${app.application}`,
           title: app.application,
           sub: sampleAsset ? `${sampleAsset.host}` : `${app.asset_count} scoped asset(s)`,
           tier: 'Coverage Gate',
-          evidence: `${app.coverage_pct}% effective coverage (${app.assessed_count}/${app.asset_count} assessed)`,
+          evidence: `${formatAppCoverage(app)} effective crypto coverage (${app.crypto_services_verified ?? 0}/${app.crypto_services_total ?? 0} services verified, ${app.assessed_count}/${app.asset_count} assets scanned)`,
           badge: 'Suppressed • Gate Unmet',
           tone: 'neutral',
           actionLabel: 'Run Probe',
@@ -270,7 +276,7 @@ export default function ExecutiveDashboardNewView({
     if (!list.length) return 'No applications in this tier yet';
     return list
       .slice(0, 3)
-      .map((a) => `${a.application} (${a.coverage_pct}% cov, ${a.vulnerable_count} vuln)`)
+      .map((a) => `${a.application} (${formatAppCoverage(a)} cov, ${a.vulnerable_count} vuln)`)
       .join(' • ');
   };
 
@@ -322,12 +328,10 @@ export default function ExecutiveDashboardNewView({
               {compositeScore != null ? compositeScore : '—'}
               <span className="zd-display-unit">/100</span>
             </p>
-            <span className={`zd-pill ${compositeScore != null ? 'zd-pill-success' : 'zd-pill-warning'}`}>
-              {scoreDeltaLabel || (compositeScore != null ? 'Verified' : 'Suppressed')}
-            </span>
+            <span className={`zd-pill ${compositeTone.pill}`}>{compositeTone.label}</span>
           </div>
           <p className="zd-kpi-foot zd-tabular">
-            {metGates}/{totalGates} evidence gates met • Target 80/100
+            {metGates}/{totalGates} evidence gates met • Target {READINESS_TARGET}/100
           </p>
         </article>
 
@@ -339,12 +343,12 @@ export default function ExecutiveDashboardNewView({
               {coveragePct}
               <span className="zd-display-unit">%</span>
             </p>
-            <span className={`zd-pill ${coverageGatePassed ? 'zd-pill-success' : discoveredTargets === 0 ? 'zd-pill-neutral' : 'zd-pill-warning'}`}>
-              {coverageGatePassed ? 'Gate Passed' : discoveredTargets === 0 ? 'No Targets' : `Gate < ${minCovGate}%`}
+            <span className={`zd-pill ${coverageGatePassed ? 'zd-pill-success' : coverageDenominator === 0 ? 'zd-pill-neutral' : 'zd-pill-warning'}`}>
+              {coverageGatePassed ? 'Gate Passed' : coverageDenominator === 0 ? 'No Crypto Services' : `Gate < ${minCovGate}%`}
             </span>
           </div>
           <p className="zd-kpi-foot zd-tabular">
-            {assessedTargets} / {discoveredTargets} scoped assets ({services.length} services)
+            {coverageNumerator} / {coverageDenominator} crypto services verified • {assessedTargets}/{discoveredTargets} assets scanned
           </p>
         </article>
 
@@ -364,7 +368,7 @@ export default function ExecutiveDashboardNewView({
           </div>
           <p className="zd-kpi-foot">
             {topExposedApp
-              ? `${tier1ReadyCount} Full PQC • ${tier1NoCryptoCount} No-Crypto • Top: ${topExposedApp.application} (${topExposedApp.vulnerable_count} vuln)`
+              ? `${tier1ReadyCount} Full PQC • ${tier1NoCryptoCount} No-Crypto${tier1UnassessedCount > 0 ? ` • ${tier1UnassessedCount} Unassessed` : ''} • Top: ${topExposedApp.application} (${topExposedApp.vulnerable_count} vuln)`
               : 'No registered applications evaluated yet'}
           </p>
         </article>

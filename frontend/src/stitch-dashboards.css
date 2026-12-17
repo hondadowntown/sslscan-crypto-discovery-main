@@ -334,6 +334,17 @@
   margin-top: 2px !important;
 }
 
+/* Tone modifiers: two-class selectors so they win over the !important base colour above.
+   (Inline `!important` values are dropped by the browser, so tone must come from CSS.) */
+.zd-h2.zd-tone-success,
+.zd-display-val.zd-tone-success { color: var(--zd-success) !important; }
+.zd-h2.zd-tone-warning,
+.zd-display-val.zd-tone-warning { color: var(--zd-warning) !important; }
+.zd-h2.zd-tone-error,
+.zd-display-val.zd-tone-error { color: var(--zd-error) !important; }
+.zd-h2.zd-tone-muted,
+.zd-display-val.zd-tone-muted { color: var(--zd-on-surface-variant) !important; }
+
 /* Stacked Distribution Bar */
 .zd-stack-bar {
   width: 100%;

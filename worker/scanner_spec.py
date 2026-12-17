@@ -191,6 +191,13 @@ def plan_checks_for_port(port: int, tools: dict[str, dict[str, Any]]) -> list[di
     return planned
 
 
+def distinct_certificates(certs: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """sslscan reports each certificate twice (type="full" and type="short"); keep one copy per certificate."""
+    certs = list(certs or [])
+    full = [c for c in certs if str(c.get("type") or "").lower() != "short"]
+    return full or certs
+
+
 def build_observations(scan_id: str, parsed: dict[str, Any], tools: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """Build typed Observation records per Scanner Spec v2.0."""
     target = parsed.get("target") or {}
@@ -242,13 +249,16 @@ def build_observations(scan_id: str, parsed: dict[str, Any], tools: dict[str, di
                 f"cipher:{c.get('sslversion')}:{cname}",
             )
 
-    for cert in parsed.get("certificates") or []:
-        if cert.get("pk_algorithm"):
+    for cert in distinct_certificates(parsed.get("certificates")):
+        # parse_scan_xml emits public_key_algorithm / public_key_bits; older payloads used pk_algorithm / pk_bits.
+        pk_alg = cert.get("public_key_algorithm") or cert.get("pk_algorithm")
+        pk_bits = cert.get("public_key_bits") or cert.get("pk_bits")
+        if pk_alg:
             add_obs(
                 "certificate_public_key",
                 "present_in_certificate",
-                str(cert.get("pk_algorithm")),
-                {"key_bits": cert.get("pk_bits"), "subject": cert.get("subject")},
+                str(pk_alg),
+                {"key_bits": pk_bits, "subject": cert.get("subject")},
                 "certificate.public_key",
             )
         if cert.get("signature_algorithm"):

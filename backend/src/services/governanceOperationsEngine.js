@@ -8,7 +8,12 @@
 import crypto from 'node:crypto';
 import { buildCycloneDxCbom, extractCertIdentity, validateCbomDocument } from '../cbom.js';
 import { lookupCipherSuite, normalizeProtocolVersion } from './cryptoRulesEngine.js';
-import { computeAnalyticsFromDataset, deriveServiceInstancesForAsset } from './evidenceProcessor.js';
+import {
+  computeAnalyticsFromDataset,
+  deriveServiceInstancesForAsset,
+  isCoverageNotApplicableService,
+  isVulnerableImplementation,
+} from './evidenceProcessor.js';
 
 function safeJson(val, fallback = null) {
   if (val === null || val === undefined) return fallback;
@@ -369,9 +374,7 @@ export function buildScanResultsWorkspace(scanRow, extraContext = {}) {
     ...kmsStageItems,
   ];
 
-  const vulnItems = localAnalytics.crypto_register.implementations.filter(
-    (i) => i.quantum_classification.includes('Vulnerable') || i.classical_security.startsWith('Broken') || i.classical_security.startsWith('Weak')
-  );
+  const vulnItems = localAnalytics.crypto_register.implementations.filter(isVulnerableImplementation);
   const migActions = buildMigrationTasksFromAnalytics(localAnalytics);
   const limitationsList = [
     ...localAnalytics.services.filter((s) => s.limitations).map((s) => ({
@@ -578,7 +581,7 @@ export function buildCoverageAndWarningsReport({
           bump(pqcBuckets, 'completed', 1);
         }
       }
-    } else if (svc.crypto_status === 'confirmed_plaintext' || (svc.crypto_status === 'identified_service' && [80, 8080, 8000].includes(Number(svc.port)))) {
+    } else if (isCoverageNotApplicableService(svc)) {
       // TLS handshake check is not_applicable on confirmed plaintext HTTP port!
       bump(buckets, 'not_applicable', 1);
     } else if (svc.crypto_status === 'unsupported_protocol') {

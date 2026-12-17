@@ -132,6 +132,61 @@ test('Section 18: 9-slice coverage separates all 11 states, discloses denominato
   assert.ok(cov.reassessment_candidates.length >= 1);
 });
 
+test('Overview dashboards: effective crypto coverage KPI equals the coverage dashboard, evidence age is the last completed scan, and app vulnerable counts reconcile with the KPI', () => {
+  const analytics = computeAnalyticsFromDataset({
+    scans: [
+      { id: 'scanOld00001', completed_at: '2026-12-01T08:00:00Z' },
+      { id: 'scanNew00001', completed_at: '2026-12-07T02:00:00Z' },
+      { id: 'scanRun00001', completed_at: null },
+    ],
+    assets: [
+      {
+        id: '10.10.1.5',
+        host: '10.10.1.5',
+        port: 443,
+        first_observed: '2026-12-07T01:00:00Z',
+        last_observed: '2026-12-07T02:00:00Z',
+        latest_scan_id: 'scanNew00001',
+        context_json: { application_name: 'ERP', environment: 'Production' },
+        latest_json: {
+          scan_id: 'scanNew00001',
+          discovered_open_ports: [80, 443, 3306],
+          tls_ports: [443],
+          protocols: [{ type: 'tls', version: '1.2', enabled: true }],
+          ciphers: [{ status: 'preferred', sslversion: 'TLSv1.2', cipher: 'ECDHE-RSA-AES128-SHA', bits: 128 }],
+          groups: [{ sslversion: 'TLSv1.2', name: 'secp256r1', bits: 128 }],
+          certificates: [],
+        },
+      },
+    ],
+  });
+
+  const cov = buildCoverageAndWarningsReport({ analytics, scans: [{ id: 'scanNew00001', exit_code: 0 }] });
+  const sum = (f) => cov.slices.service.reduce((acc, r) => acc + r[f], 0);
+  const covDenom = sum('planned') - sum('excluded') - sum('not_applicable');
+  const covPct = +((sum('completed') / covDenom) * 100).toFixed(1);
+
+  const kpi = analytics.kpis.effective_crypto_coverage_pct;
+  assert.equal(kpi.numerator, sum('completed'));
+  assert.equal(kpi.denominator, covDenom);
+  assert.equal(kpi.value, covPct, 'Executive/Readiness coverage must match the Assessment Coverage dashboard');
+  // HTTP:80 is not applicable, 443 completed, 3306 unsupported -> 1 / 2
+  assert.equal(kpi.value, 50);
+  assert.equal(analytics.kpis.discovery_coverage_pct.value, 100, 'Asset-level coverage stays a separate metric');
+
+  assert.equal(analytics.methodology.last_evidence_at, '2026-12-07T02:00:00Z', 'Evidence age is the latest completed scan, not now');
+
+  const appVulnSum = analytics.readiness.application_comparison.reduce((acc, a) => acc + a.vulnerable_count, 0);
+  assert.equal(appVulnSum, analytics.kpis.vulnerable_implementations.value, 'Per-app vulnerable counts must reconcile with the KPI');
+});
+
+test('Overview dashboards: no completed scans means no evidence timestamp (never substituted with now)', () => {
+  const analytics = computeAnalyticsFromDataset({ scans: [{ id: 'queued000001', completed_at: null }] });
+  assert.equal(analytics.methodology.last_evidence_at, null);
+  assert.equal(analytics.kpis.effective_crypto_coverage_pct.value, 0);
+  assert.equal(analytics.kpis.effective_crypto_coverage_pct.denominator, 0);
+});
+
 test('Section 19: HNDL never fabricates confidentiality lifetime or migration duration and updates verdict once owner supplies context', () => {
   const analytics = computeAnalyticsFromDataset({
     assets: [

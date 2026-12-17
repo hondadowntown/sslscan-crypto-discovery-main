@@ -87,6 +87,47 @@ test('Section 8: Service instances strictly distinguish TLS, SSH, unsupported DB
   assert.equal(byPort.get(80).crypto_status, 'identified_service');
 });
 
+test('Section 8: Worker per-port TLS evidence, ssh-audit algorithms, and HTTP banners map to the right service', () => {
+  const assetRow = {
+    id: '10.20.30.41',
+    host: '10.20.30.41',
+    port: 443,
+    first_observed: '2026-12-01T10:00:00Z',
+    last_observed: '2026-12-06T10:00:00Z',
+    latest_scan_id: 'scan00000002',
+    latest_json: JSON.stringify({
+      scan_id: 'scan00000002',
+      discovered_open_ports: [22, 80, 443, 8443],
+      tls_ports: [443, 8443],
+      // Host-wide merge (what older payloads carried): hybrid group came only from :443
+      protocols: [{ type: 'tls', version: '1.3', enabled: true }, { type: 'tls', version: '1.1', enabled: true }],
+      ciphers: [{ status: 'accepted', cipher: 'TLS_AES_128_GCM_SHA256' }, { status: 'accepted', cipher: 'ECDHE-RSA-AES128-SHA' }],
+      groups: [{ name: 'X25519MLKEM768' }, { name: 'secp256r1' }],
+      hybrid_groups: ['X25519MLKEM768'],
+      certificates: [],
+      per_port: {
+        443: { protocols: [{ type: 'tls', version: '1.3', enabled: true }], ciphers: [{ status: 'accepted', cipher: 'TLS_AES_128_GCM_SHA256' }], groups: [{ name: 'X25519MLKEM768' }], hybrid_groups: ['X25519MLKEM768'], certificates: [] },
+        8443: { protocols: [{ type: 'tls', version: '1.1', enabled: true }], ciphers: [{ status: 'accepted', cipher: 'ECDHE-RSA-AES128-SHA' }], groups: [{ name: 'secp256r1' }], hybrid_groups: [], certificates: [] },
+      },
+      ssh_banners: { 22: 'SSH-2.0-OpenSSH_9.9' },
+      ssh_algorithms: { 22: { tool: 'ssh-audit', kex: ['mlkem768x25519-sha256', 'curve25519-sha256'], host_key: ['ssh-ed25519'], encryption: ['chacha20-poly1305@openssh.com'], mac: ['hmac-sha2-256-etm@openssh.com'], pqc_hybrid_kex: ['mlkem768x25519-sha256'] } },
+      http_banners: { 80: { status_line: 'HTTP/1.1 301 Moved Permanently', server: 'nginx', redirects_to_https: true } },
+    }),
+  };
+
+  const byPort = new Map(deriveServiceInstancesForAsset(assetRow).map((s) => [s.port, s]));
+  assert.equal(byPort.get(443).pqc_status, 'hybrid_advertised_or_negotiated');
+  assert.equal(byPort.get(8443).pqc_status, 'classical_only_observed', ':8443 must not inherit :443 hybrid group');
+  assert.deepEqual(byPort.get(8443).tls_ssh_versions.length, 1);
+  assert.equal(byPort.get(8443).evidence.evidence_scope, 'per_port');
+  assert.equal(byPort.get(22).crypto_status, 'confirmed_ssh');
+  assert.equal(byPort.get(22).pqc_status, 'hybrid_advertised_or_negotiated');
+  assert.ok(byPort.get(22).algorithms.includes('ssh-ed25519'));
+  assert.equal(byPort.get(22).limitations, null);
+  assert.equal(byPort.get(80).crypto_status, 'confirmed_plaintext');
+  assert.equal(byPort.get(80).product_name, 'nginx');
+});
+
 test('Section 11: Verified PEM DER/SPKI SHA-256 is separated from provisional metadata IDs, epoch-1970 is flagged, and date basis toggles validity', () => {
   // Generate a self-signed test X.509 PEM in memory using Node 22 crypto if supported, or a valid DER-encoded cert fixture
   const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });

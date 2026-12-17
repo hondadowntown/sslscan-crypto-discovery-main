@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { apiDownload, apiFetch, getAdminToken, setAdminToken } from './api.js';
 import QuantumReadinessView from './QuantumReadinessView.jsx';
 import {
@@ -114,6 +114,19 @@ const ALL_TABS = [
   ...NAV_DRIVE.map((t) => ({ ...t, group: '05 Drive', stage: 'drive' })),
   ...NAV_ADMIN.map((t) => ({ ...t, group: '06 Administration', stage: 'admin' })),
 ];
+
+const LIGHT_POLL_MS = 5000;
+const ENTERPRISE_POLL_MS = 30000;
+const TERMINAL_SCAN_STATUSES = ['Completed', 'Completed with Warnings', 'Partially Completed', 'Failed', 'Cancelled'];
+
+// Map of scan id -> terminal status, used to detect scans that finished since the last poll.
+function terminalScanMap(scanList) {
+  const m = new Map();
+  for (const s of scanList || []) {
+    if (TERMINAL_SCAN_STATUSES.includes(s.status)) m.set(s.id, s.status);
+  }
+  return m;
+}
 
 function getTabFromHash() {
   const hash = window.location.hash.replace(/^#\/?/, '').trim();
@@ -262,20 +275,28 @@ export default function App() {
   const [editingScopeId, setEditingScopeId] = useState('');
   const [startingScopes, setStartingScopes] = useState(false);
 
-  async function loadAll() {
+  // `/enterprise/dashboard` is a full analytics rebuild (MBs of JSON), so it is refreshed on a slower
+  // cadence than the light list endpoints. Explicit loadAll() calls after user actions still include it.
+  async function loadEnterpriseDashboard() {
+    const entDash = await apiFetch('/api/enterprise/dashboard').catch(() => null);
+    if (entDash) setEnterpriseDashboard(entDash);
+  }
+
+  async function loadAll(opts) {
+    const includeEnterprise = opts?.includeEnterprise !== false;
     try {
       const qAsset = assetFilter ? `asset_id=${encodeURIComponent(assetFilter)}` : '';
       const ovQuery = [qAsset, `mode=${sevMode}`].filter(Boolean).join('&');
-      const [ov, sc, as, rk, wk, an, entDash, au, sp] = await Promise.all([
+      const [ov, sc, as, rk, wk, an, au, sp] = await Promise.all([
         apiFetch(`/api/risk/overview?${ovQuery}`).catch(() => null),
         apiFetch('/api/scans').catch(() => []),
         apiFetch('/api/assets').catch(() => []),
         apiFetch(`/api/risk/register${qAsset ? `?${qAsset}` : ''}`).catch(() => []),
         apiFetch('/api/workers').catch(() => []),
         apiFetch('/api/analytics/overview').catch(() => null),
-        apiFetch('/api/enterprise/dashboard').catch(() => null),
         apiFetch('/api/audit').catch(() => []),
         apiFetch('/api/scopes').catch(() => []),
+        includeEnterprise ? loadEnterpriseDashboard() : Promise.resolve(),
       ]);
       setOverview(ov);
       setScans(sc);
@@ -283,7 +304,6 @@ export default function App() {
       setRisks(rk);
       setWorkers(wk);
       setAnalytics(an);
-      setEnterpriseDashboard(entDash);
       setAudit(au);
       setSavedScopes(sp);
     } catch (err) {
@@ -315,11 +335,50 @@ export default function App() {
     };
   }, []);
 
+  // When a scan finishes, refresh the heavy analytics immediately (instead of waiting for the
+  // 30s cycle) so every dashboard shows the new results, and refresh an open Inspect drawer.
+  const prevTerminalScansRef = useRef(null);
+  useEffect(() => {
+    const current = terminalScanMap(scans);
+    const prev = prevTerminalScansRef.current;
+    prevTerminalScansRef.current = current;
+    if (prev === null) return; // first load: nothing "just finished"
+
+    const finished = (scans || []).filter((s) => current.has(s.id) && prev.get(s.id) !== current.get(s.id));
+    if (finished.length === 0) return;
+
+    loadEnterpriseDashboard();
+    const failedCount = finished.filter((s) => s.status === 'Failed' || s.status === 'Cancelled').length;
+    const label = finished.length === 1
+      ? `Scan ${finished[0].id} (${finished[0].host}${Number(finished[0].port) > 0 ? `:${finished[0].port}` : ''}) finished: ${finished[0].status}.`
+      : `${finished.length} scans finished${failedCount ? ` (${failedCount} failed/cancelled)` : ''}.`;
+    setMessage({ type: failedCount ? 'warn' : 'ok', text: `${label} Dashboards updated with the new results.` });
+
+    if (selectedScan && finished.some((s) => s.id === selectedScan.id)) {
+      apiFetch(`/api/scans/${selectedScan.id}`).then(setSelectedScan).catch(() => {});
+    }
+  }, [scans]);
+
   useEffect(() => {
     if (!isAuthenticated) return;
     loadAll();
-    const timer = setInterval(loadAll, 5000);
-    return () => clearInterval(timer);
+    const isVisible = () => document.visibilityState === 'visible';
+    const lightTimer = setInterval(() => {
+      if (isVisible()) loadAll({ includeEnterprise: false });
+    }, LIGHT_POLL_MS);
+    const enterpriseTimer = setInterval(() => {
+      if (isVisible()) loadEnterpriseDashboard();
+    }, ENTERPRISE_POLL_MS);
+    // Catch up immediately when the user returns to the tab.
+    const onVisible = () => {
+      if (isVisible()) loadAll();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(lightTimer);
+      clearInterval(enterpriseTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [assetFilter, sevMode, isAuthenticated]);
 
   async function handleLogin(e) {

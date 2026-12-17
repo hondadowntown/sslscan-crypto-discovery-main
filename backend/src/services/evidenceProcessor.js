@@ -187,11 +187,19 @@ export function deriveServiceInstancesForAsset(assetRow) {
   const portProbes = safeJson(latest.port_probes, {}) || {};
   const sshBanners = safeJson(latest.ssh_banners, {}) || {};
   const httpBanners = safeJson(latest.http_banners, {}) || {};
+  // Worker >= this release sends per-port TLS evidence and SSH algorithm enumeration (ssh-audit).
+  const perPort = safeJson(latest.per_port, {}) || {};
+  const sshAlgorithms = safeJson(latest.ssh_algorithms, {}) || {};
 
-  const enabledProtocols = (latest.protocols || []).filter((p) => p && (p.enabled === true || p.enabled === 1 || p.enabled === '1'));
-  const acceptedCiphers = (latest.ciphers || []).filter((c) => c && !['rejected', 'not_supported', 'failed'].includes(String(c.status || '').toLowerCase()));
-  const certs = (latest.certificates || []).filter((c) => String(c?.type || '').toLowerCase() !== 'short');
-  const effectiveCerts = certs.length ? certs : (latest.certificates || []);
+  const isEnabledProto = (p) => p && (p.enabled === true || p.enabled === 1 || p.enabled === '1');
+  const isAcceptedCipher = (c) => c && !['rejected', 'not_supported', 'failed'].includes(String(c.status || '').toLowerCase());
+  const pickCerts = (list) => {
+    const full = (list || []).filter((c) => String(c?.type || '').toLowerCase() !== 'short');
+    return full.length ? full : (list || []);
+  };
+  const enabledProtocols = (latest.protocols || []).filter(isEnabledProto);
+  const acceptedCiphers = (latest.ciphers || []).filter(isAcceptedCipher);
+  const effectiveCerts = pickCerts(latest.certificates);
   const hasRealTlsEvidence = enabledProtocols.length > 0 || acceptedCiphers.length > 0 || effectiveCerts.length > 0;
 
   // Determine confirmed TLS ports (never trust rawTlsPorts if there was zero actual TLS evidence on single-host result)
@@ -260,12 +268,19 @@ export function deriveServiceInstancesForAsset(assetRow) {
     let evidenceObj = { port, source: latest.scanner_version ? `sslscan ${latest.scanner_version}` : 'tcp_connect_probe' };
 
     if (confirmedTlsPortSet.has(port)) {
+      // Prefer this port's own evidence; older results only have the host-wide merge across all TLS ports.
+      const pp = perPort[String(port)] || null;
+      const portProtocols = pp ? (pp.protocols || []).filter(isEnabledProto) : enabledProtocols;
+      const portCiphers = pp ? (pp.ciphers || []).filter(isAcceptedCipher) : acceptedCiphers;
+      const portGroups = pp ? (pp.groups || []) : (latest.groups || []);
+      const portHybrid = pp ? (pp.hybrid_groups || []) : (latest.hybrid_groups || []);
+      const portCerts = pp ? pickCerts(pp.certificates) : effectiveCerts;
       detectedProtocol = port === 443 || port === 8443 || port === 9443 ? 'tls/https' : `tls/${heur.proto}`;
       verificationStatus = 'handshake_verified';
       cryptoStatus = 'confirmed_tls';
-      versions = enabledProtocols.map((p) => normalizeProtocolVersion(`${p.type || 'tls'} ${p.version}`).label);
+      versions = portProtocols.map((p) => normalizeProtocolVersion(`${p.type || 'tls'} ${p.version}`).label);
       const algSet = new Set();
-      for (const c of acceptedCiphers) {
+      for (const c of portCiphers) {
         const spec = lookupCipherSuite(c.cipher);
         if (spec) {
           algSet.add(spec.cipher);
@@ -275,14 +290,13 @@ export function deriveServiceInstancesForAsset(assetRow) {
           algSet.add(c.cipher);
         }
       }
-      for (const g of latest.groups || []) {
+      for (const g of portGroups) {
         if (g?.name) algSet.add(g.name);
       }
       algNames = Array.from(algSet);
-      const hybridGroups = latest.hybrid_groups || [];
-      if (hybridGroups.length > 0) {
+      if (portHybrid.length > 0) {
         pqcStatus = 'hybrid_advertised_or_negotiated';
-      } else if ((latest.groups || []).length > 0) {
+      } else if (portGroups.length > 0) {
         pqcStatus = 'classical_only_observed';
       } else {
         pqcStatus = 'unknown';
@@ -291,9 +305,10 @@ export function deriveServiceInstancesForAsset(assetRow) {
       evidenceObj = {
         ...evidenceObj,
         protocols_enabled: versions,
-        cipher_count: acceptedCiphers.length,
-        certificate_count: effectiveCerts.length,
-        group_count: (latest.groups || []).length,
+        cipher_count: portCiphers.length,
+        certificate_count: portCerts.length,
+        group_count: portGroups.length,
+        evidence_scope: pp ? 'per_port' : 'host_merged',
       };
     } else if (sshBanner || probeInfo?.status === 'confirmed_ssh') {
       const bannerStr = String(sshBanner || probeInfo?.banner || 'SSH-2.0');
@@ -310,8 +325,24 @@ export function deriveServiceInstancesForAsset(assetRow) {
       } else {
         versions = ['SSH 2.0'];
       }
-      limitations = 'SSH banner verified; full SSH KEX/host-key algorithm enumeration requires dedicated SSH KEX probe.';
-      evidenceObj = { ...evidenceObj, banner: bannerStr };
+      const sshAlgs = sshAlgorithms[String(port)] || null;
+      if (sshAlgs && (sshAlgs.kex || []).length > 0) {
+        algNames = [...new Set([...(sshAlgs.kex || []), ...(sshAlgs.host_key || []), ...(sshAlgs.encryption || []), ...(sshAlgs.mac || [])])];
+        pqcStatus = (sshAlgs.pqc_hybrid_kex || []).length > 0 ? 'hybrid_advertised_or_negotiated' : 'classical_only_observed';
+        limitations = null;
+        evidenceObj = {
+          ...evidenceObj,
+          source: sshAlgs.tool || 'ssh-audit',
+          banner: bannerStr,
+          kex: sshAlgs.kex || [],
+          host_key: sshAlgs.host_key || [],
+          encryption: sshAlgs.encryption || [],
+          mac: sshAlgs.mac || [],
+        };
+      } else {
+        limitations = 'SSH banner verified; full SSH KEX/host-key algorithm enumeration requires dedicated SSH KEX probe.';
+        evidenceObj = { ...evidenceObj, banner: bannerStr };
+      }
     } else if (httpBanner || probeInfo?.status === 'confirmed_plaintext') {
       detectedProtocol = heur.proto || 'http';
       verificationStatus = 'banner_verified';
@@ -390,6 +421,28 @@ export function parseConfidentialityYears(raw) {
   if (s.includes('< 1') || s.includes('less than 1') || s.includes('short') || s.includes('ephemeral')) return 1;
   const m = s.match(/(\d+)/);
   return m ? Number(m[1]) : null;
+}
+
+const PLAINTEXT_WEB_PORTS = [80, 8080, 8000];
+
+/**
+ * A TLS handshake check does not apply to a confirmed plaintext service (e.g. HTTP on port 80).
+ * Shared by the KPI layer and the coverage accounting engine so both use one denominator.
+ */
+export function isCoverageNotApplicableService(svc) {
+  return (
+    svc.crypto_status === 'confirmed_plaintext' ||
+    (svc.crypto_status === 'identified_service' && PLAINTEXT_WEB_PORTS.includes(Number(svc.port)))
+  );
+}
+
+/**
+ * Single definition of a "vulnerable" implementation, used by KPIs and per-application comparison.
+ */
+export function isVulnerableImplementation(impl) {
+  const q = impl.quantum_classification;
+  const c = String(impl.classical_security || '');
+  return q === 'Shor-Vulnerable' || q === 'Grover-Insufficient' || c.startsWith('Broken') || c.startsWith('Weak');
 }
 
 /**
@@ -1367,13 +1420,23 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
   const confirmedCryptoServicesCount = allServices.filter((s) => ['confirmed_tls', 'confirmed_ssh'].includes(s.crypto_status)).length;
   const unknownCryptoServicesCount = allServices.filter((s) => ['open_port_only', 'not_assessed', 'unsupported_protocol', 'failed_handshake'].includes(s.crypto_status)).length;
 
-  const vulnerableImplementationsCount = implementations.filter(
-    (i) =>
-      i.quantum_classification === 'Shor-Vulnerable' ||
-      i.quantum_classification === 'Grover-Insufficient' ||
-      i.classical_security.startsWith('Broken') ||
-      i.classical_security.startsWith('Weak')
-  ).length;
+  const vulnerableImplementationsCount = implementations.filter(isVulnerableImplementation).length;
+
+  // Effective service-level crypto coverage — same formula as the Assessment Coverage dashboard:
+  // Completed / (Planned - Not Applicable), where Completed = confirmed TLS/SSH telemetry.
+  const notApplicableServicesCount = allServices.filter(isCoverageNotApplicableService).length;
+  const effectiveCoverageDenominator = Math.max(0, allServices.length - notApplicableServicesCount);
+  const effectiveCryptoCoveragePct = effectiveCoverageDenominator > 0
+    ? +((confirmedCryptoServicesCount / effectiveCoverageDenominator) * 100).toFixed(1)
+    : 0;
+
+  // Most recent evidence timestamp (latest completed scan), so dashboards never show "now" as the data age.
+  let lastEvidenceMs = null;
+  for (const s of scans) {
+    const t = s.completed_at ? new Date(s.completed_at).getTime() : NaN;
+    if (!Number.isNaN(t) && (lastEvidenceMs === null || t > lastEvidenceMs)) lastEvidenceMs = t;
+  }
+  const lastEvidenceIso = lastEvidenceMs !== null ? new Date(lastEvidenceMs).toISOString().replace(/\.\d{3}Z$/, 'Z') : null;
   const classicallyBrokenImplCount = implementations.filter(
     (i) => i.classical_security.startsWith('Broken') || i.classical_security.startsWith('Weak') || i.classical_security === 'Deprecated'
   ).length;
@@ -1421,6 +1484,15 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
     p1_migration_items: { value: p1ImmediateImplCount, unit: 'implementations', label: 'P1 Immediate Remediation', drill_view: 'migration_roadmap' },
     hndl_exposed_assets: { value: hndlExposedAssetsCount, unit: 'assets', label: 'HNDL Exposed Assets (X+Y>Z)', drill_view: 'hndl_assessment' },
     discovery_coverage_pct: { value: discoveryCoveragePct, unit: '%', label: 'Discovery Assessment Coverage', drill_view: 'assessment_coverage' },
+    effective_crypto_coverage_pct: {
+      value: effectiveCryptoCoveragePct,
+      unit: '%',
+      label: 'Effective Service Crypto Coverage',
+      drill_view: 'assessment_coverage',
+      numerator: confirmedCryptoServicesCount,
+      denominator: effectiveCoverageDenominator,
+      not_applicable: notApplicableServicesCount,
+    },
   };
 
   // Build the 12 Required Chart Datasets (Section 5)
@@ -1508,12 +1580,18 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
     {
       id: 'discovery_coverage',
       title: 'Discovery Coverage',
-      score: discoveredAssetsCount > 0 ? discoveryCoveragePct : null,
-      suppressed: discoveredAssetsCount === 0,
-      suppression_reason: discoveredAssetsCount === 0 ? 'No target assets or scopes have been discovered yet.' : null,
+      // Scored on effective service crypto coverage (same figure as the Assessment Coverage dashboard):
+      // an asset reached only by a port heuristic is scanned, but its cryptography is not verified.
+      score: effectiveCoverageDenominator > 0 ? Math.round(effectiveCryptoCoveragePct) : null,
+      suppressed: discoveredAssetsCount === 0 || effectiveCoverageDenominator === 0,
+      suppression_reason: discoveredAssetsCount === 0
+        ? 'No target assets or scopes have been discovered yet.'
+        : effectiveCoverageDenominator === 0
+          ? 'No crypto-capable services discovered yet (only plaintext / not-applicable services observed).'
+          : null,
       evidence_completeness_pct: discoveredAssetsCount > 0 ? 100 : 0,
-      coverage_pct: discoveryCoveragePct,
-      summary: `${assessedAssetsCount}/${discoveredAssetsCount} assets assessed; ${confirmedCryptoServicesCount}/${allServices.length} services with verified crypto telemetry.`,
+      coverage_pct: effectiveCryptoCoveragePct,
+      summary: `${confirmedCryptoServicesCount}/${effectiveCoverageDenominator} crypto-capable services verified (${notApplicableServicesCount} plaintext excluded); ${assessedAssetsCount}/${discoveredAssetsCount} assets scanned.`,
     },
     {
       id: 'exposure',
@@ -1611,8 +1689,8 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
   if (assessedAssetsCount < (gates.min_assessed_assets ?? 1)) {
     suppressionReasons.push(`Minimum assessed assets gate unmet (${assessedAssetsCount} < ${gates.min_assessed_assets ?? 1}).`);
   }
-  if (discoveredAssetsCount > 0 && discoveryCoveragePct < (gates.min_discovery_coverage_pct ?? 50)) {
-    suppressionReasons.push(`Discovery assessment coverage (${discoveryCoveragePct}%) is below required ${gates.min_discovery_coverage_pct ?? 50}% threshold.`);
+  if (discoveredAssetsCount > 0 && effectiveCryptoCoveragePct < (gates.min_discovery_coverage_pct ?? 50)) {
+    suppressionReasons.push(`Effective crypto coverage (${effectiveCryptoCoveragePct}%, ${confirmedCryptoServicesCount}/${effectiveCoverageDenominator} services) is below required ${gates.min_discovery_coverage_pct ?? 50}% threshold.`);
   }
   if (gates.require_pqc_probe_for_readiness_score && pqcChecksCompleted === 0) {
     suppressionReasons.push('Zero PQC capability / named-group probes have completed across discovered services.');
@@ -1628,9 +1706,14 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
   const appComparison = Array.from(distinctApps).map((appName) => {
     const appAssets = enrichedAssets.filter((a) => a.application === appName);
     const appAssessed = appAssets.filter((a) => a.is_assessed).length;
-    const appCov = appAssets.length > 0 ? Math.round((appAssessed / appAssets.length) * 100) : 0;
+    const appAssetCov = appAssets.length > 0 ? Math.round((appAssessed / appAssets.length) * 100) : 0;
+    // Effective crypto coverage for this application's services; null (N/A) when it has no crypto-capable service.
+    const appServices = allServices.filter((s) => s.application_name === appName);
+    const appCovDenom = appServices.filter((s) => !isCoverageNotApplicableService(s)).length;
+    const appCovDone = appServices.filter((s) => ['confirmed_tls', 'confirmed_ssh'].includes(s.crypto_status)).length;
+    const appCov = appCovDenom > 0 ? +((appCovDone / appCovDenom) * 100).toFixed(1) : null;
     const appImpls = implementations.filter((i) => i.application === appName);
-    const appVuln = appImpls.filter((i) => i.quantum_classification === 'Shor-Vulnerable' || i.classical_security.startsWith('Broken')).length;
+    const appVuln = appImpls.filter(isVulnerableImplementation).length;
     const appHybrid = appImpls.filter((i) => i.family === 'Hybrid PQC KEM' || ['ML-KEM', 'ML-DSA', 'SLH-DSA'].includes(i.family)).length;
     const appMeta = appByName.get(appName.toLowerCase());
     const scopeMeta = scopeMetaByApp.get(appName.toLowerCase());
@@ -1650,6 +1733,9 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
       asset_count: appAssets.length,
       assessed_count: appAssessed,
       coverage_pct: appCov,
+      asset_coverage_pct: appAssetCov,
+      crypto_services_verified: appCovDone,
+      crypto_services_total: appCovDenom,
       implementation_count: appImpls.length,
       vulnerable_count: appVuln,
       pqc_hybrid_count: appHybrid,
@@ -1674,6 +1760,7 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
       ruleset_version: RULESET_VERSION,
       date_basis: dateBasis,
       report_date_iso: reportIso,
+      last_evidence_at: lastEvidenceIso,
       config: methConfig,
     },
     kpis,

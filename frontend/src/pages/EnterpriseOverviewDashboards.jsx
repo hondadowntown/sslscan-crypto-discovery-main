@@ -1,5 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../api.js';
+import {
+  READINESS_TARGET,
+  appCoverageBelowGate,
+  formatAppCoverage,
+  formatEvidenceUtc,
+  scoreTone,
+} from '../utils/uiHelpers.js';
 import EnterpriseDataTable, { SemanticBadge } from '../components/EnterpriseDataTable.jsx';
 import '../enterprise-drawer.css';
 import '../stitch-dashboards.css';
@@ -208,13 +215,6 @@ const DIM_ROUTES = {
   governance_compliance: ['compliance', 'Target Requirements →'],
 };
 
-function formatUtcSync(isoStr) {
-  const d = isoStr ? new Date(isoStr) : new Date();
-  if (Number.isNaN(d.getTime())) return 'Live UTC';
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
-}
-
 export function QuantumReadinessDashboardView({
   enterpriseData,
   workers = [],
@@ -252,7 +252,8 @@ export function QuantumReadinessDashboardView({
   const latestCompletedScan = (scans || []).find(
     (s) => s.completed_at || String(s.status || '').toLowerCase().includes('completed')
   );
-  const lastSyncUtc = formatUtcSync(meth.report_date_iso || latestCompletedScan?.completed_at);
+  // Age of the evidence = latest completed scan, never the server's "now".
+  const lastSyncUtc = formatEvidenceUtc(meth.last_evidence_at || latestCompletedScan?.completed_at) || 'No completed scan yet';
 
   // Composite Readiness Index & Gates
   const totalGates = rawDims.length || 9;
@@ -260,14 +261,16 @@ export function QuantumReadinessDashboardView({
   const suppressedDims = rawDims.filter((d) => d.suppressed);
   const overallSuppressed = Boolean(readiness.overall_suppressed) || readiness.overall_score == null;
   const compositeScore = !overallSuppressed ? readiness.overall_score : null;
-  const deltaText = null;
+  const compositeTone = scoreTone(compositeScore);
 
+  // Service-level effective coverage, identical to the Assessment Coverage dashboard.
   const discoveredEndpoints = k.discovered_assets?.value ?? assets.length;
   const assessedEndpoints = k.assessed_assets?.value ?? assets.filter((a) => a.is_assessed).length;
-  const coveragePct =
-    k.discovery_coverage_pct?.value ??
-    (discoveredEndpoints > 0 ? +((assessedEndpoints / discoveredEndpoints) * 100).toFixed(1) : 0);
-  const minGatePassed = discoveredEndpoints > 0 && coveragePct >= minCovGate;
+  const effCov = k.effective_crypto_coverage_pct || null;
+  const coveragePct = effCov?.value ?? 0;
+  const coverageNumerator = effCov?.numerator ?? 0;
+  const coverageDenominator = effCov?.denominator ?? 0;
+  const minGatePassed = coverageDenominator > 0 && coveragePct >= minCovGate;
 
   const pqcProbePct = readiness.pqc_probe_completion_pct ?? 0;
   const pqcCapableCount = k.pqc_capable_services?.value ?? 0;
@@ -342,7 +345,7 @@ export function QuantumReadinessDashboardView({
         statusKey = 'unmet';
         statusLabel = '0 Live Hosts';
         pillClass = 'zd-pill-neutral';
-      } else if (app.assessed_count === 0 || (app.coverage_pct ?? 0) < minCovGate) {
+      } else if (app.assessed_count === 0 || appCoverageBelowGate(app, minCovGate)) {
         statusKey = 'unmet';
         statusLabel = 'Gate Unmet';
         pillClass = 'zd-pill-neutral';
@@ -470,9 +473,7 @@ export function QuantumReadinessDashboardView({
                   {compositeScore != null ? compositeScore : '—'}
                   <span className="zd-display-unit">/100</span>
                 </p>
-                <span className={`zd-pill ${compositeScore != null ? 'zd-pill-success' : 'zd-pill-warning'}`}>
-                  {deltaText || (compositeScore != null ? 'Verified Index' : 'Score Suppressed')}
-                </span>
+                <span className={`zd-pill ${compositeTone.pill}`}>{compositeTone.label}</span>
               </div>
             </div>
 
@@ -493,7 +494,7 @@ export function QuantumReadinessDashboardView({
           <div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: 'var(--zd-on-surface-variant)', marginBottom: 6 }}>
               <span>Current Verified Index</span>
-              <span className="zd-mono">Policy Target: 80/100</span>
+              <span className="zd-mono">Policy Target: {READINESS_TARGET}/100</span>
             </div>
             <div className="zd-progress-track-lg">
               <div
@@ -510,10 +511,10 @@ export function QuantumReadinessDashboardView({
           {/* Key Telemetry Strip */}
           <div className="zd-3col-strip">
             <div>
-              <p className="zd-kpi-foot">Discovery Coverage</p>
+              <p className="zd-kpi-foot">Effective Crypto Coverage</p>
               <p className="zd-h2 zd-tabular">{coveragePct}%</p>
               <p className="zd-mono" style={{ color: 'var(--zd-on-surface-variant)', marginTop: 2 }}>
-                {assessedEndpoints} / {discoveredEndpoints} endpoints
+                {coverageNumerator} / {coverageDenominator} services • {assessedEndpoints}/{discoveredEndpoints} assets
               </p>
             </div>
             <div>
@@ -525,7 +526,7 @@ export function QuantumReadinessDashboardView({
             </div>
             <div>
               <p className="zd-kpi-foot">Score Suppression</p>
-              <p className="zd-h2 zd-tabular" style={{ color: suppressedDims.length > 0 ? 'var(--zd-warning) !important' : undefined }}>
+              <p className={`zd-h2 zd-tabular ${suppressedDims.length > 0 ? 'zd-tone-warning' : ''}`}>
                 {suppressedDims.length} {suppressedDims.length === 1 ? 'Gate' : 'Gates'} Unmet
               </p>
               <p className="zd-mono" style={{ color: 'var(--zd-on-surface-variant)', marginTop: 2 }}>
@@ -561,7 +562,7 @@ export function QuantumReadinessDashboardView({
               </dd>
             </div>
             <div className="zd-dl-row">
-              <dt className="zd-dl-dt">Last Authoritative Sync</dt>
+              <dt className="zd-dl-dt">Latest Evidence (Scan Completed)</dt>
               <dd className="zd-mono" style={{ color: 'var(--zd-on-surface)' }}>{lastSyncUtc}</dd>
             </div>
           </dl>
@@ -750,8 +751,12 @@ export function QuantumReadinessDashboardView({
                       <td style={{ fontSize: 12, fontWeight: 600 }}>{row.critDisplay}</td>
                     )}
                     <td>
-                      <span className="zd-mono" style={{ color: (row.coverage_pct ?? 0) < minCovGate ? 'var(--zd-error)' : 'var(--zd-on-surface)' }}>
-                        {row.coverage_pct}%
+                      <span
+                        className="zd-mono"
+                        title={`${row.crypto_services_verified ?? 0}/${row.crypto_services_total ?? 0} crypto services verified • ${row.assessed_count}/${row.asset_count} assets scanned`}
+                        style={{ color: appCoverageBelowGate(row, minCovGate) ? 'var(--zd-error)' : 'var(--zd-on-surface)' }}
+                      >
+                        {formatAppCoverage(row)}
                       </span>
                     </td>
                     <td>
@@ -848,6 +853,8 @@ const NINE_COVERAGE_SLICES = [
   ['check', 'By Check'],
 ];
 
+const COVERAGE_REFRESH_MS = 30000;
+
 export function AssessmentCoverageDashboardView({ enterpriseData, loading, onNavigate }) {
   const [covData, setCovData] = useState(null);
   const [sliceKey, setSliceKey] = useState('app');
@@ -868,8 +875,13 @@ export function AssessmentCoverageDashboardView({ enterpriseData, loading, onNav
     apiFetch('/api/enterprise/coverage').then(setCovData).catch(() => {});
   };
 
+  // Keep coverage in step with the other Overview dashboards; skip while the tab is hidden.
   useEffect(() => {
     loadCoverage();
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') loadCoverage();
+    }, COVERAGE_REFRESH_MS);
+    return () => clearInterval(timer);
   }, []);
 
   const handleResolveWarning = async (w, nextStatus) => {
@@ -891,6 +903,7 @@ export function AssessmentCoverageDashboardView({ enterpriseData, loading, onNav
         body: JSON.stringify({ host: cand.host, port: cand.port, application: cand.application }),
       });
       setReassessMsg(`Queued reassessment job ${res.scan_id} for ${cand.endpoint}.`);
+      loadCoverage();
     } catch (err) {
       setReassessMsg(`Failed to queue reassessment for ${cand.endpoint}: ${err.message}`);
     }
@@ -913,6 +926,7 @@ export function AssessmentCoverageDashboardView({ enterpriseData, loading, onNav
       setReassessMsg(`Partial queue error: ${err.message}`);
     } finally {
       setQueueBusy(false);
+      loadCoverage();
     }
   };
 
@@ -1061,7 +1075,7 @@ export function AssessmentCoverageDashboardView({ enterpriseData, loading, onNav
                 </span>
                 {enterpriseData?.kpis?.discovered_assets && (
                   <span className="zd-pill zd-pill-secondary">
-                    Assets: {enterpriseData.kpis.assessed_assets?.value ?? 0}/{enterpriseData.kpis.discovered_assets?.value ?? 0} ({enterpriseData.kpis.discovery_coverage_pct?.value ?? 0}%)
+                    Assets scanned: {enterpriseData.kpis.assessed_assets?.value ?? 0}/{enterpriseData.kpis.discovered_assets?.value ?? 0} ({enterpriseData.kpis.discovery_coverage_pct?.value ?? 0}%)
                   </span>
                 )}
               </div>
@@ -1106,23 +1120,23 @@ export function AssessmentCoverageDashboardView({ enterpriseData, loading, onNav
           <div className="zd-4col-strip">
             <div>
               <p className="zd-kpi-foot">Completed</p>
-              <p className="zd-h2 zd-tabular" style={{ color: 'var(--zd-success) !important' }}>{totals11.completed}</p>
+              <p className="zd-h2 zd-tabular zd-tone-success">{totals11.completed}</p>
             </div>
             <div>
               <p className="zd-kpi-foot">Failed / Timeout</p>
-              <p className="zd-h2 zd-tabular" style={{ color: totals11.failedBucket > 0 ? 'var(--zd-error) !important' : undefined }}>
+              <p className={`zd-h2 zd-tabular ${totals11.failedBucket > 0 ? 'zd-tone-error' : ''}`}>
                 {totals11.failedBucket}
               </p>
             </div>
             <div>
               <p className="zd-kpi-foot">Denied / Unverified</p>
-              <p className="zd-h2 zd-tabular" style={{ color: totals11.deniedUnverBucket > 0 ? 'var(--zd-warning) !important' : undefined }}>
+              <p className={`zd-h2 zd-tabular ${totals11.deniedUnverBucket > 0 ? 'zd-tone-warning' : ''}`}>
                 {totals11.deniedUnverBucket}
               </p>
             </div>
             <div>
               <p className="zd-kpi-foot">Excluded / N/A</p>
-              <p className="zd-h2 zd-tabular" style={{ color: 'var(--zd-on-surface-variant) !important' }}>{totals11.exclNaBucket}</p>
+              <p className="zd-h2 zd-tabular zd-tone-muted">{totals11.exclNaBucket}</p>
             </div>
           </div>
         </article>

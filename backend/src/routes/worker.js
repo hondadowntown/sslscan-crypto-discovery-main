@@ -564,6 +564,11 @@ router.post('/results', async (req, res) => {
           certificates: dh.certificates || [],
           findings: dh.findings || [],
           crypto_summary: dh.crypto_summary || null,
+          // Per-port / per-protocol evidence so each service keeps its own crypto (SSH + plaintext HTTP included).
+          per_port: dh.per_port || {},
+          ssh_banners: dh.ssh_banners || {},
+          ssh_algorithms: dh.ssh_algorithms || {},
+          http_banners: dh.http_banners || {},
         };
         await conn.execute(
           `INSERT INTO assets (id, host, port, first_observed, last_observed, latest_scan_id, latest_json, context_json)

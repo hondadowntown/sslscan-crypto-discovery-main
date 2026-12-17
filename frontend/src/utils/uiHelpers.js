@@ -132,3 +132,36 @@ export function sevBadge(sev) {
   if (s === 'low') return 'badge low';
   return 'badge unknown';
 }
+
+// ---------------------------------------------------------------------------
+// Shared Overview dashboard helpers (Executive / Quantum Readiness / Coverage)
+// ---------------------------------------------------------------------------
+export const READINESS_TARGET = 80;
+
+// Colour a readiness score against the policy target, not merely "a score exists".
+export function scoreTone(score) {
+  if (score == null) return { pill: 'zd-pill-warning', label: 'Suppressed' };
+  if (score >= READINESS_TARGET) return { pill: 'zd-pill-success', label: 'On Target' };
+  if (score >= 45) return { pill: 'zd-pill-warning', label: 'Below Target' };
+  return { pill: 'zd-pill-error', label: 'Far Below Target' };
+}
+
+// Format an evidence timestamp as UTC. Returns null when there is no evidence,
+// so callers never silently show the current time as the data age.
+export function formatEvidenceUtc(isoStr) {
+  if (!isoStr) return null;
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return null;
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
+}
+
+// Per-application effective crypto coverage is null (N/A) when the app has no crypto-capable service.
+// N/A is not a coverage failure, so it never trips the coverage gate.
+export function appCoverageBelowGate(app, gatePct) {
+  return app?.coverage_pct != null && app.coverage_pct < gatePct;
+}
+
+export function formatAppCoverage(app) {
+  return app?.coverage_pct != null ? `${app.coverage_pct}%` : 'N/A';
+}

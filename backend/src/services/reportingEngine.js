@@ -6,6 +6,7 @@
 
 import zlib from 'node:zlib';
 import { RULESET_VERSION } from './cryptoRulesEngine.js';
+import { isVulnerableImplementation } from './evidenceProcessor.js';
 
 export const REPORT_CATALOG = [
   { id: 'executive_readiness', title: 'Executive Quantum Readiness Report', formats: ['pdf', 'xlsx', 'json'] },
@@ -187,7 +188,7 @@ export function buildEnterpriseReport(reportType, ctx = {}) {
       break;
     case 'quantum_exposure':
       rows = (analytics.crypto_register?.implementations || [])
-        .filter((i) => i.quantum_classification.includes('Vulnerable') || i.classical_security.startsWith('Broken'))
+        .filter(isVulnerableImplementation)
         .map((i) => ({
           origin_type: 'saas_derived_finding',
           endpoint: i.endpoint,

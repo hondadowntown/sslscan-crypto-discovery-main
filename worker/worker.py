@@ -12,6 +12,7 @@ import concurrent.futures
 import ipaddress
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -28,6 +29,7 @@ from scanner_spec import (
     RunBundle,
     build_cbom_17,
     build_observations,
+    distinct_certificates,
     detect_tools,
     idempotency_key,
     list_spooled_requests,
@@ -43,6 +45,7 @@ SCAN_DIR = WORKER_DIR / "scans"
 SPOOL_DIR = SCAN_DIR / "spool"
 LOG_FILE = SCAN_DIR / "worker.log"
 IMAGE = os.environ.get("SSLSCAN_IMAGE", "sslscan-local:2.2.3")
+WEAK_CIPHER_STRENGTHS = ("null", "anonymous", "weak", "medium")
 
 
 def log_worker(worker_id: str, event: str, message: str, payload: dict | None = None, level: str = "INFO") -> None:
@@ -131,14 +134,43 @@ def check_docker() -> tuple[bool, str | None]:
             timeout=10,
         )
         if proc.returncode == 0:
-            return True, proc.stdout.strip()
+            # sslscan --version prints ANSI colour codes and tabs; send a clean single-line version.
+            clean = re.sub(r"\x1b\[[0-9;]*m", "", proc.stdout or "")
+            return True, " | ".join(ln.strip() for ln in clean.splitlines() if ln.strip())
         return False, None
     except Exception:
         return False, None
 
 
+def _merge_full_and_short_certs(certs: list[dict]) -> list[dict]:
+    """sslscan emits each certificate twice: type="full" (PEM, serial, key details) and type="short"
+    (self-signed / expired flags, SANs). Merge each pair into one record so flags aren't lost and
+    the certificate isn't counted twice."""
+    full = [c for c in certs if str(c.get("type") or "").lower() == "full"]
+    short = [c for c in certs if str(c.get("type") or "").lower() == "short"]
+    if not full or not short or len(full) != len(short):
+        return certs
+    merged = []
+    for f, s in zip(full, short):
+        m = dict(f)
+        for key, value in s.items():
+            if key == "type":
+                continue
+            if key in ("self_signed", "expired", "not_yet_valid"):
+                m[key] = bool(f.get(key)) or bool(value)
+            elif key == "signature_algorithm" and value:
+                m[key] = value  # short form is the clean OpenSSL name
+            elif not m.get(key) and value:
+                m[key] = value
+        merged.append(m)
+    others = [c for c in certs if str(c.get("type") or "").lower() not in ("full", "short")]
+    return merged + others
+
+
 def parse_scan_xml(xml_path: Path, scan_id: str) -> dict:
     raw = xml_path.read_text(encoding="utf-8", errors="replace").strip()
+    if not raw:
+        raise ValueError("SSLScan produced an empty XML report (target unreachable, filtered, or not speaking TLS).")
     if "<ssltest" in raw and "</document>" not in raw:
         if "</ssltest>" not in raw:
             raw += "\n </ssltest>"
@@ -177,6 +209,9 @@ def parse_scan_xml(xml_path: Path, scan_id: str) -> dict:
             for s in alt_raw.split(",")
             if s.strip()
         ] if alt_raw else []
+        sig_raw = (cert.findtext("signature-algorithm") or "").strip()
+        if sig_raw.lower().startswith("signature algorithm:"):
+            sig_raw = sig_raw.split(":", 1)[1].strip()
         certificates.append({
             "type": cert.get("type"),
             "subject": (cert.findtext("subject") or "").strip(),
@@ -184,13 +219,16 @@ def parse_scan_xml(xml_path: Path, scan_id: str) -> dict:
             "serial": (cert.findtext("serial") or "").strip() or None,
             "sans": sans_list,
             "pem": pem_blob or None,
-            "signature_algorithm": (cert.findtext("signature-algorithm") or "").strip(),
+            "signature_algorithm": sig_raw,
             "public_key_algorithm": pk.get("type") if pk is not None else None,
             "public_key_bits": int(pk.get("bits")) if pk is not None and (pk.get("bits") or "").isdigit() else None,
             "self_signed": (cert.findtext("self-signed") or "").strip().lower() == "true",
+            "expired": (cert.findtext("expired") or "").strip().lower() == "true",
+            "not_yet_valid": (cert.findtext("not-yet-valid") or "").strip().lower() == "true",
             "not_valid_before": cert.findtext("not-valid-before"),
             "not_valid_after": cert.findtext("not-valid-after"),
         })
+    certificates = _merge_full_and_short_certs(certificates)
 
     hybrid_names = ("MLKEM", "KYBER", "BIKE", "HQC", "FRODO", "NTRU")
     for group in groups:
@@ -201,8 +239,8 @@ def parse_scan_xml(xml_path: Path, scan_id: str) -> dict:
     findings = []
     if any(item["enabled"] and item["version"] in ("2.0", "3.0", "1.0", "1.1") for item in protocols):
         findings.append({"severity": "high", "message": "Deprecated SSL/TLS protocol version is enabled."})
-    if any((item.get("strength") or "").lower() in ("weak", "medium") for item in ciphers):
-        findings.append({"severity": "medium", "message": "SSLScan reported weak or medium-strength cipher suites."})
+    if any((item.get("strength") or "").lower() in WEAK_CIPHER_STRENGTHS for item in ciphers):
+        findings.append({"severity": "medium", "message": "SSLScan reported NULL, anonymous, weak or medium-strength cipher suites."})
 
     return {
         "target": {
@@ -256,7 +294,7 @@ def build_crypto_summary(parsed: dict) -> dict:
         for k in ("ECDHE", "DHE", "RSA", "PSK"):
             if k in name:
                 kex.add(k)
-        if (c.get("strength") or "").lower() in ("weak", "medium") or any(w in name for w in ("RC4", "DES", "MD5", "NULL", "EXPORT")):
+        if (c.get("strength") or "").lower() in WEAK_CIPHER_STRENGTHS or any(w in name for w in ("RC4", "DES", "MD5", "NULL", "EXPORT", "ANON", "ADH")):
             weak.add(c.get("cipher") or "Weak cipher")
 
     for g in groups:
@@ -347,9 +385,68 @@ def _severity_from_score(impact: int, likelihood: int) -> str:
     return "Low"
 
 
+SSH_WEAK_MARKERS = {
+    "kex": ("sha1", "group1-", "group-exchange-sha1", "rsa1024"),
+    "host_key": ("ssh-dss", "ssh-rsa", "(1024-bit)"),  # "ssh-rsa" = RSA with SHA-1 signatures (rsa-sha2-* are fine)
+    "encryption": ("cbc", "3des", "arcfour", "blowfish", "cast128", "none"),
+    "mac": ("md5", "-96", "umac-64", "none"),
+}
+
+
+def _evaluate_ssh_risks(parsed: dict, context: dict | None, impact: int) -> list[dict]:
+    risks = []
+    for port, algos in sorted((parsed.get("ssh_algorithms") or {}).items()):
+        weak = []
+        for field, markers in SSH_WEAK_MARKERS.items():
+            for name in algos.get(field) or []:
+                if any(m in name.lower() for m in markers):
+                    weak.append(name)
+        if weak:
+            likelihood = 4
+            risks.append({
+                "rule_id": "SSH-WEAK-ALGORITHMS",
+                "component": f"SSH:{port} " + ", ".join(sorted(set(weak))[:6]),
+                "severity": _severity_from_score(impact, likelihood),
+                "channel": "Classical",
+                "impact": impact,
+                "likelihood": likelihood,
+                "title": f"SSH on port {port} offers {len(set(weak))} weak algorithm(s): {', '.join(sorted(set(weak))[:6])}",
+            })
+        if algos.get("kex") and not algos.get("pqc_hybrid_kex"):
+            likelihood = _hndl_likelihood_from_context(context)
+            risks.append({
+                "rule_id": "SSH-NO-PQC-KEX",
+                "component": f"SSH:{port} Key Exchange",
+                "severity": _severity_from_score(impact, likelihood),
+                "channel": "Quantum",
+                "impact": impact,
+                "likelihood": likelihood,
+                "title": f"SSH on port {port} offers no post-quantum hybrid KEX (e.g. mlkem768x25519-sha256 / sntrup761x25519-sha512).",
+            })
+    return risks
+
+
 def evaluate_risks(parsed: dict, context: dict | None, context_revision: int) -> dict:
     impact = _impact_from_context(context)
-    risks = []
+    risks = _evaluate_ssh_risks(parsed, context, impact)
+    has_tls = bool(
+        any(p.get("enabled") for p in parsed.get("protocols", []))
+        or parsed.get("ciphers")
+        or parsed.get("certificates")
+    )
+    if not has_tls:
+        # No TLS service was observed: TLS/PQC-TLS rules would only produce false findings.
+        return {
+            "rule_version": "2.0",
+            "context_revision": context_revision,
+            "quantum_risk_context": {
+                "application_criticality": (context or {}).get("application_criticality") or "Unknown",
+                "data_classification": (context or {}).get("data_classification") or "Unknown",
+                "confidentiality_period": (context or {}).get("confidentiality_period") or "Unknown",
+            },
+            "assessed_at": now_iso(),
+            "risks": risks,
+        }
 
     deprecated_protos = [
         f"{p['type']} {p['version']}"
@@ -384,13 +481,14 @@ def evaluate_risks(parsed: dict, context: dict | None, context_revision: int) ->
             "title": "TLS 1.3 is not enabled on this endpoint.",
         })
 
+    # sslscan strength values: null / anonymous / weak / medium / acceptable / strong (NULL and anonymous suites are the worst).
     weak_ciphers = [
         c.get("cipher")
         for c in parsed.get("ciphers", [])
-        if (c.get("strength") or "").lower() in ("weak", "medium")
+        if (c.get("strength") or "").lower() in WEAK_CIPHER_STRENGTHS
     ]
     if weak_ciphers:
-        likelihood = 4 if any((c.get("strength") or "").lower() == "weak" for c in parsed.get("ciphers", [])) else 3
+        likelihood = 4 if any((c.get("strength") or "").lower() in ("weak", "null", "anonymous") for c in parsed.get("ciphers", [])) else 3
         risks.append({
             "rule_id": "TLS-WEAK-CIPHERS",
             "component": ", ".join(weak_ciphers[:5]),
@@ -401,7 +499,22 @@ def evaluate_risks(parsed: dict, context: dict | None, context_revision: int) ->
             "title": f"{len(weak_ciphers)} weak or medium-strength cipher suite(s) accepted.",
         })
 
-    for cert in parsed.get("certificates", []):
+    for cert in distinct_certificates(parsed.get("certificates")):
+        if cert.get("expired") or cert.get("not_yet_valid"):
+            likelihood = 5 if cert.get("expired") else 4
+            risks.append({
+                "rule_id": "CERT-EXPIRED" if cert.get("expired") else "CERT-NOT-YET-VALID",
+                "component": cert.get("subject") or "certificate",
+                "severity": _severity_from_score(impact, likelihood),
+                "channel": "Classical",
+                "impact": impact,
+                "likelihood": likelihood,
+                "title": (
+                    f"Server certificate expired on {cert.get('not_valid_after')}."
+                    if cert.get("expired")
+                    else f"Server certificate is not valid until {cert.get('not_valid_before')}."
+                ),
+            })
         if cert.get("self_signed"):
             likelihood = 3
             risks.append({
@@ -496,7 +609,7 @@ def run_docker_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
         container_name = f"sslscan-{scan_id}"
         subprocess.run(["docker", "rm", "-f", container_name], capture_output=True, text=True)
         args = [
-            "docker", "run", "--name", container_name,
+            "docker", "run", "--rm", "--name", container_name,
             "--add-host", "host.docker.internal:host-gateway",
             "-v", f"{SCAN_DIR.resolve()}:/results",
             IMAGE,
@@ -523,6 +636,9 @@ def run_docker_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
         )
     except subprocess.TimeoutExpired:
         duration = round(time.monotonic() - started, 2)
+        if not local_bin:
+            # Killing the docker CLI does not stop the container; remove it so it doesn't keep scanning.
+            subprocess.run(["docker", "rm", "-f", f"sslscan-{scan_id}"], capture_output=True, text=True)
         if xml_path.exists():
             try:
                 raw_xml = xml_path.read_text(encoding="utf-8", errors="replace")
@@ -763,6 +879,283 @@ def discover_open_ports(host: str, timeout: float = 1.5) -> list[int]:
 
 
 NON_TLS_SKIP_PORTS = {80, 22, 21, 445, 139, 135}
+SSH_PORTS = {22, 2222}
+HTTP_PLAIN_PORTS = {80}
+HTTP_ALT_PORTS = {8080, 8000, 8008, 8010, 8888, 9000, 9090}
+SSH_PQC_KEX_MARKERS = ("mlkem", "sntrup", "kyber")
+
+
+def grab_ssh_banner(host: str, port: int, timeout: float = 3.0) -> str | None:
+    """Read the SSH identification string (RFC 4253 §4.2) the server sends on connect."""
+    data = b""
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            # Servers may send other lines before the identification string; stop at the first complete "SSH-" line.
+            while len(data) <= 4096 and not any(ln.startswith(b"SSH-") for ln in data.split(b"\n")[:-1]):
+                chunk = sock.recv(512)
+                if not chunk:
+                    break
+                data += chunk
+    except OSError:
+        if not data:
+            return None
+    for line in data.decode("utf-8", errors="replace").splitlines():
+        if line.startswith("SSH-"):
+            return line.strip()[:255]
+    return None
+
+
+def grab_http_banner(host: str, port: int, timeout: float = 3.0) -> dict | None:
+    """Send a plain HTTP HEAD request; returns the status line and Server header if the port speaks cleartext HTTP."""
+    req = (
+        f"HEAD / HTTP/1.0\r\nHost: {host}\r\nUser-Agent: Zeno-Scanner-Worker/2.0\r\nConnection: close\r\n\r\n"
+    ).encode("ascii", errors="ignore")
+    data = b""
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(req)
+            while b"\r\n\r\n" not in data and len(data) < 16384:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+    except OSError:
+        if not data:
+            return None
+    text = data.decode("iso-8859-1", errors="replace")
+    lines = text.split("\r\n") if "\r\n" in text else text.split("\n")
+    if not lines or not lines[0].startswith("HTTP/"):
+        return None
+    parts = lines[0].split(" ", 2)
+    banner: dict = {
+        "status_line": lines[0][:160],
+        "status_code": int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None,
+        "server": None,
+        "location": None,
+    }
+    for line in lines[1:]:
+        if not line:
+            break
+        key, _, value = line.partition(":")
+        key_l = key.strip().lower()
+        if key_l == "server":
+            banner["server"] = value.strip()[:200] or None
+        elif key_l == "location":
+            banner["location"] = value.strip()[:300] or None
+    banner["redirects_to_https"] = bool(banner["location"] and banner["location"].lower().startswith("https://"))
+    return banner
+
+
+def _ssh_audit_names(items) -> list[str]:
+    out = []
+    for item in items or []:
+        if isinstance(item, str):
+            out.append(item)
+        elif isinstance(item, dict) and item.get("algorithm"):
+            name = str(item["algorithm"])
+            if item.get("keysize"):
+                name = f"{name} ({item['keysize']}-bit)"
+            out.append(name)
+    return out
+
+
+def _ssh_algorithms_dict(tool: str, kex: list[str], host_key: list[str], enc: list[str], mac: list[str]) -> dict:
+    return {
+        "tool": tool,
+        "kex": kex,
+        "host_key": host_key,
+        "encryption": enc,
+        "mac": mac,
+        "pqc_hybrid_kex": [k for k in kex if any(m in k.lower() for m in SSH_PQC_KEX_MARKERS)],
+    }
+
+
+def read_ssh_kexinit(host: str, port: int, timeout: float = 5.0) -> tuple[str | None, dict | None]:
+    """One connection: exchange identification strings and read the server's SSH_MSG_KEXINIT (RFC 4253 §7.1),
+    which lists every KEX / host-key / cipher / MAC algorithm in cleartext before any key exchange happens.
+    Returns (banner, algorithms)."""
+    import struct
+
+    buf = b""
+    banner = None
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(b"SSH-2.0-ZenoScanner_2.0\r\n")
+            deadline = time.monotonic() + timeout
+            while banner is None and len(buf) < 8192 and time.monotonic() < deadline:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    if line.startswith(b"SSH-"):
+                        banner = line.decode("utf-8", errors="replace").strip()[:255]
+                        break
+            if banner is None:
+                return None, None
+            while len(buf) < 5 and time.monotonic() < deadline:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+            if len(buf) < 5:
+                return banner, None
+            packet_len = struct.unpack(">I", buf[:4])[0]
+            if packet_len < 22 or packet_len > 35000:
+                return banner, None
+            while len(buf) < 4 + packet_len and time.monotonic() < deadline:
+                chunk = sock.recv(8192)
+                if not chunk:
+                    break
+                buf += chunk
+    except OSError:
+        return banner, None
+
+    try:
+        packet_len = struct.unpack(">I", buf[:4])[0]
+        padding_len = buf[4]
+        payload = buf[5:4 + packet_len - padding_len]
+        if not payload or payload[0] != 20:  # SSH_MSG_KEXINIT
+            return banner, None
+        pos = 1 + 16  # message id + cookie
+        lists = []
+        for _ in range(10):
+            n = struct.unpack(">I", payload[pos:pos + 4])[0]
+            pos += 4
+            raw = payload[pos:pos + n].decode("ascii", errors="replace")
+            pos += n
+            lists.append([x for x in raw.split(",") if x])
+    except Exception:
+        return banner, None
+    kex = [k for k in lists[0] if not k.startswith(("ext-info-", "kex-strict-"))]  # protocol markers, not algorithms
+    enc = list(dict.fromkeys(lists[2] + lists[3]))
+    mac = list(dict.fromkeys(lists[4] + lists[5]))
+    return banner, _ssh_algorithms_dict("ssh-kexinit", kex, lists[1], enc, mac)
+
+
+def run_ssh_audit(host: str, port: int, timeout: int = 10) -> dict | None:
+    """Fallback: enumerate SSH algorithms with ssh-audit (JSON). Slow (many connections), so only used
+    when the single-connection KEXINIT read fails. The connection-rate (DHEat) test is always skipped."""
+    binary = shutil.which("ssh-audit")
+    if not binary:
+        return None
+    try:
+        proc = subprocess.run(
+            [binary, "-j", "--skip-rate-test", "-p", str(port), "-t", str(timeout), host],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            stdin=subprocess.DEVNULL,
+            timeout=120,
+        )
+        doc = json.loads(proc.stdout or "{}")
+    except Exception:
+        return None
+    if not isinstance(doc, dict) or not (doc.get("kex") or doc.get("key")):
+        return None
+    return _ssh_algorithms_dict(
+        "ssh-audit",
+        _ssh_audit_names(doc.get("kex")),
+        _ssh_audit_names(doc.get("key")),
+        _ssh_audit_names(doc.get("enc")),
+        _ssh_audit_names(doc.get("mac")),
+    )
+
+
+def new_port_accumulator() -> dict:
+    return {
+        "protocols": [], "ciphers": [], "groups": [], "hybrid": [], "certs": [], "findings": [],
+        "xml": [], "tls_ports": [], "per_port": {}, "ssh_banners": {}, "ssh_algorithms": {}, "http_banners": {},
+    }
+
+
+def collect_port_evidence(acc: dict, host: str, port: int, request: dict, scan_key: str, worker_id: str) -> None:
+    """Probe one open port with the right technique (SSH KEXINIT, TLS via sslscan, or plain HTTP banner)
+    and merge the evidence into `acc`, keeping a per-port copy so each service keeps its own crypto."""
+    if port in SSH_PORTS:
+        banner, algos = read_ssh_kexinit(host, port)
+        if not banner:
+            banner = grab_ssh_banner(host, port)
+        if not banner:
+            log_worker(worker_id, "SSH_PROBE_EMPTY", f"{host}:{port} open but sent no SSH identification string")
+            return
+        acc["ssh_banners"][str(port)] = banner
+        if not algos:
+            algos = run_ssh_audit(host, port)
+        if algos:
+            acc["ssh_algorithms"][str(port)] = algos
+        log_worker(worker_id, "SSH_PROBE_DONE", f"{host}:{port} -> {banner}" + (
+            f" ({algos['tool']}: kex={len(algos['kex'])}, hostkeys={len(algos['host_key'])}, pqc={algos['pqc_hybrid_kex']})"
+            if algos else " (banner only; algorithm enumeration unavailable)"))
+        return
+
+    if port in HTTP_PLAIN_PORTS:
+        banner = grab_http_banner(host, port)
+        if banner:
+            acc["http_banners"][str(port)] = banner
+            log_worker(worker_id, "HTTP_PROBE_DONE", f"{host}:{port} cleartext HTTP ({banner.get('status_line')}, server={banner.get('server')})")
+        return
+
+    if port in NON_TLS_SKIP_PORTS:
+        log_worker(worker_id, "TLS_SCAN_SKIP", f"Skipping TLS scan on non-TLS port {host}:{port}")
+        return
+
+    log_worker(worker_id, "TLS_SCAN_START", f"Running SSLScan on {host}:{port}")
+    try:
+        p_parsed, p_xml, _rc, p_dur = run_docker_scan(
+            scan_key,
+            {**request, "host": host, "port": port, "timeout": min(int(request.get("timeout") or 5), 5)},
+        )
+    except Exception as exc:
+        p_parsed, p_xml, p_dur = None, "", 0
+        log_worker(worker_id, "TLS_SCAN_SKIP", f"{host}:{port} no TLS service ({str(exc)[:120]})")
+
+    has_tls = bool(p_parsed) and (
+        any(pr.get("enabled") for pr in (p_parsed.get("protocols") or []))
+        or p_parsed.get("ciphers")
+        or p_parsed.get("certificates")
+    )
+    if has_tls:
+        acc["tls_ports"].append(port)
+        acc["protocols"].extend(p_parsed.get("protocols") or [])
+        acc["ciphers"].extend(p_parsed.get("ciphers") or [])
+        acc["groups"].extend(p_parsed.get("groups") or [])
+        acc["hybrid"].extend(p_parsed.get("hybrid_groups") or [])
+        acc["certs"].extend(p_parsed.get("certificates") or [])
+        acc["findings"].extend(p_parsed.get("findings") or [])
+        acc["per_port"][str(port)] = {
+            "protocols": p_parsed.get("protocols") or [],
+            "ciphers": p_parsed.get("ciphers") or [],
+            "groups": p_parsed.get("groups") or [],
+            "hybrid_groups": p_parsed.get("hybrid_groups") or [],
+            "certificates": p_parsed.get("certificates") or [],
+        }
+        if p_xml:
+            acc["xml"].append(p_xml)
+        log_worker(worker_id, "TLS_SCAN_DONE", f"{host}:{port} completed in {p_dur}s (certs={len(p_parsed.get('certificates') or [])}, ciphers={len(p_parsed.get('ciphers') or [])})")
+        return
+
+    if p_parsed is not None:
+        log_worker(worker_id, "TLS_SCAN_EMPTY", f"{host}:{port} responded without TLS evidence ({p_dur}s)")
+    if port in HTTP_ALT_PORTS:
+        banner = grab_http_banner(host, port)
+        if banner:
+            acc["http_banners"][str(port)] = banner
+            log_worker(worker_id, "HTTP_PROBE_DONE", f"{host}:{port} cleartext HTTP ({banner.get('status_line')}, server={banner.get('server')})")
+
+
+def port_evidence_fields(acc: dict) -> dict:
+    """Per-port / per-protocol evidence fields stored alongside the merged TLS result."""
+    return {
+        "per_port": acc["per_port"],
+        "ssh_banners": acc["ssh_banners"],
+        "ssh_algorithms": acc["ssh_algorithms"],
+        "http_banners": acc["http_banners"],
+    }
 
 
 def run_auto_port_scan(scan_id: str, request: dict, worker_id: str = "worker") -> tuple[dict, str, int, float]:
@@ -776,47 +1169,18 @@ def run_auto_port_scan(scan_id: str, request: dict, worker_id: str = "worker") -
             f"No open ports discovered on {host} (probed {len(COMMON_SCAN_PORTS)} common service/TLS ports)."
         )
 
-    merged_protocols = []
-    merged_ciphers = []
-    merged_groups = []
-    merged_hybrid = []
-    merged_certs = []
-    merged_findings = [
+    acc = new_port_accumulator()
+    acc["findings"].append(
         {"severity": "info", "message": f"Open ports discovered on {host}: {', '.join(str(p) for p in open_ports)}"}
-    ]
-    raw_xml_parts = []
-    tls_ports = []
-
+    )
     for port in open_ports:
-        if port in NON_TLS_SKIP_PORTS:
-            log_worker(worker_id, "TLS_SCAN_SKIP", f"Skipping TLS scan on non-TLS port {host}:{port}")
-            continue
-        port_req = {**request, "port": port, "timeout": min(int(request.get("timeout") or 5), 5)}
-        log_worker(worker_id, "TLS_SCAN_START", f"Running SSLScan on {host}:{port}")
-        try:
-            p_parsed, p_xml, _rc, p_dur = run_docker_scan(f"{scan_id}_{port}", port_req)
-            has_enabled_proto = any(pr.get("enabled") for pr in (p_parsed.get("protocols") or []))
-            if has_enabled_proto or p_parsed.get("ciphers") or p_parsed.get("certificates"):
-                tls_ports.append(port)
-                merged_protocols.extend(p_parsed.get("protocols") or [])
-                merged_ciphers.extend(p_parsed.get("ciphers") or [])
-                merged_groups.extend(p_parsed.get("groups") or [])
-                merged_hybrid.extend(p_parsed.get("hybrid_groups") or [])
-                merged_certs.extend(p_parsed.get("certificates") or [])
-                merged_findings.extend(p_parsed.get("findings") or [])
-                if p_xml:
-                    raw_xml_parts.append(p_xml)
-                log_worker(worker_id, "TLS_SCAN_DONE", f"{host}:{port} completed in {p_dur}s (certs={len(p_parsed.get('certificates') or [])}, ciphers={len(p_parsed.get('ciphers') or [])})")
-            else:
-                log_worker(worker_id, "TLS_SCAN_EMPTY", f"{host}:{port} responded without TLS evidence ({p_dur}s)")
-        except Exception as exc:
-            log_worker(worker_id, "TLS_SCAN_SKIP", f"{host}:{port} no TLS service ({str(exc)[:120]})")
-            continue
+        collect_port_evidence(acc, host, port, request, f"{scan_id}_{port}", worker_id)
 
-    if not tls_ports:
-        merged_findings.append({
+    tls_ports = acc["tls_ports"]
+    if not tls_ports and not acc["ssh_banners"]:
+        acc["findings"].append({
             "severity": "medium",
-            "message": f"Open ports found ({', '.join(str(p) for p in open_ports)}) on {host}, but no TLS/SSL service responded.",
+            "message": f"Open ports found ({', '.join(str(p) for p in open_ports)}) on {host}, but no TLS/SSL or SSH service responded.",
         })
 
     primary_port = tls_ports[0] if tls_ports else 0
@@ -825,16 +1189,45 @@ def run_auto_port_scan(scan_id: str, request: dict, worker_id: str = "worker") -
         "target": {"host": host, "port": primary_port},
         "discovered_open_ports": open_ports,
         "tls_ports": tls_ports,
-        "protocols": merged_protocols,
-        "ciphers": merged_ciphers,
-        "groups": merged_groups,
-        "hybrid_groups": sorted(set(merged_hybrid)),
-        "certificates": merged_certs,
-        "findings": merged_findings,
+        "protocols": acc["protocols"],
+        "ciphers": acc["ciphers"],
+        "groups": acc["groups"],
+        "hybrid_groups": sorted(set(acc["hybrid"])),
+        "certificates": acc["certs"],
+        "findings": acc["findings"],
+        **port_evidence_fields(acc),
     }
     parsed["crypto_summary"] = build_crypto_summary(parsed)
     duration = round(time.monotonic() - started, 2)
-    return parsed, "\n".join(raw_xml_parts), 0, duration
+    return parsed, "\n".join(acc["xml"]), 0, duration
+
+
+def run_non_tls_service_scan(scan_id: str, request: dict, worker_id: str = "worker") -> tuple[dict, str, int, float]:
+    """Explicit SSH (22/2222) or cleartext HTTP (80) target: sslscan cannot assess these, so probe the service directly."""
+    host = str(request["host"])
+    port = int(request["port"])
+    started = time.monotonic()
+    acc = new_port_accumulator()
+    collect_port_evidence(acc, host, port, request, f"{scan_id}_{port}", worker_id)
+    if not (acc["ssh_banners"] or acc["http_banners"]):
+        raise RuntimeError(f"No SSH or HTTP service responded on {host}:{port}.")
+    parsed = {
+        "scan_id": scan_id,
+        "target": {"host": host, "port": port},
+        "discovered_open_ports": [port],
+        "tls_ports": [],
+        "protocols": [],
+        "ciphers": [],
+        "groups": [],
+        "hybrid_groups": [],
+        "certificates": [],
+        "findings": [],
+        **port_evidence_fields(acc),
+    }
+    if acc["http_banners"]:
+        parsed["findings"].append({"severity": "medium", "message": f"Port {port} serves cleartext HTTP (no transport encryption)."})
+    parsed["crypto_summary"] = build_crypto_summary(parsed)
+    return parsed, "", 0, round(time.monotonic() - started, 2)
 
 
 SUBNET_PROBE_PORTS = [443, 8443, 9443, 80, 8080, 22, 3389, 3306, 5432, 445, 465, 587, 993, 995]
@@ -949,69 +1342,40 @@ def run_subnet_scan(scan_id: str, request: dict, worker_id: str = "worker") -> t
 
     for ip_str, open_p in live_map:
         all_open_ports.update(open_p)
-        host_tls_ports = []
-        host_protocols = []
-        host_ciphers = []
-        host_groups = []
-        host_hybrid = []
-        host_certs = []
-        host_findings = [
+        acc = new_port_accumulator()
+        acc["findings"].append(
             {"severity": "info", "message": f"Open ports discovered on {ip_str}: {', '.join(str(p) for p in open_p)}"}
-        ]
-
+        )
         for p in open_p:
-            if p in NON_TLS_SKIP_PORTS:
-                log_worker(worker_id, "TLS_SCAN_SKIP", f"Skipping TLS scan on non-TLS port {ip_str}:{p}")
-                continue
-            log_worker(worker_id, "TLS_SCAN_START", f"Running SSLScan on {ip_str}:{p}")
-            try:
-                p_parsed, p_xml, _rc, p_dur = run_docker_scan(
-                    f"{scan_id}_{ip_str.replace('.', '_')}_{p}",
-                    {**request, "host": ip_str, "port": p, "timeout": min(int(request.get("timeout") or 5), 5)},
-                )
-                has_enabled_proto = any(pr.get("enabled") for pr in (p_parsed.get("protocols") or []))
-                if has_enabled_proto or p_parsed.get("ciphers") or p_parsed.get("certificates"):
-                    host_tls_ports.append(p)
-                    host_protocols.extend(p_parsed.get("protocols") or [])
-                    host_ciphers.extend(p_parsed.get("ciphers") or [])
-                    host_groups.extend(p_parsed.get("groups") or [])
-                    h_hyb = p_parsed.get("hybrid_groups") or []
-                    host_hybrid.extend(h_hyb)
-                    c_list = p_parsed.get("certificates") or []
-                    host_certs.extend(c_list)
-                    host_findings.extend(p_parsed.get("findings") or [])
+            collect_port_evidence(acc, ip_str, p, request, f"{scan_id}_{ip_str.replace('.', '_').replace(':', '_')}_{p}", worker_id)
 
-                    merged_protocols.extend(p_parsed.get("protocols") or [])
-                    merged_ciphers.extend(p_parsed.get("ciphers") or [])
-                    merged_groups.extend(p_parsed.get("groups") or [])
-                    merged_hybrid.extend(h_hyb)
-                    merged_certs.extend(c_list)
-                    merged_findings.extend(p_parsed.get("findings") or [])
-                    if p_xml:
-                        raw_xml_parts.append(p_xml)
-                    log_worker(worker_id, "TLS_SCAN_DONE", f"{ip_str}:{p} completed in {p_dur}s (certs={len(c_list)}, ciphers={len(p_parsed.get('ciphers') or [])})")
-                else:
-                    log_worker(worker_id, "TLS_SCAN_EMPTY", f"{ip_str}:{p} no TLS evidence ({p_dur}s)")
-            except Exception as exc:
-                log_worker(worker_id, "TLS_SCAN_SKIP", f"{ip_str}:{p} no TLS service ({str(exc)[:120]})")
-                continue
+        host_tls_ports = acc["tls_ports"]
+        host_certs = acc["certs"]
+        merged_protocols.extend(acc["protocols"])
+        merged_ciphers.extend(acc["ciphers"])
+        merged_groups.extend(acc["groups"])
+        merged_hybrid.extend(acc["hybrid"])
+        merged_certs.extend(host_certs)
+        merged_findings.extend(acc["findings"][1:])
+        raw_xml_parts.extend(acc["xml"])
 
         actual_name = resolve_actual_name(ip_str, host_certs)
         detected_type = detect_asset_type(open_p, host_tls_ports, host_certs, actual_name)
-        log_worker(worker_id, "HOST_TYPED", f"{ip_str} -> name='{actual_name}', type='{detected_type}', open={open_p}, tls={host_tls_ports}")
+        log_worker(worker_id, "HOST_TYPED", f"{ip_str} -> name='{actual_name}', type='{detected_type}', open={open_p}, tls={host_tls_ports}, ssh={list(acc['ssh_banners'])}")
         host_entry = {
             "host": ip_str,
             "actual_name": actual_name,
             "asset_type": detected_type,
             "open_ports": open_p,
             "tls_ports": host_tls_ports,
-            "protocols": host_protocols,
-            "ciphers": host_ciphers,
-            "groups": host_groups,
-            "hybrid_groups": sorted(set(host_hybrid)),
+            "protocols": acc["protocols"],
+            "ciphers": acc["ciphers"],
+            "groups": acc["groups"],
+            "hybrid_groups": sorted(set(acc["hybrid"])),
             "certificates": host_certs,
             "certificates_count": len(host_certs),
-            "findings": host_findings,
+            "findings": acc["findings"],
+            **port_evidence_fields(acc),
         }
         host_entry["crypto_summary"] = build_crypto_summary(host_entry)
         discovered_hosts.append(host_entry)
@@ -1444,6 +1808,9 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
             parsed, raw_xml, exit_code, duration = run_subnet_scan(scan_id, request, worker_id=worker_id)
         elif req_port == 0:
             parsed, raw_xml, exit_code, duration = run_auto_port_scan(scan_id, request, worker_id=worker_id)
+        elif req_port in SSH_PORTS or req_port in HTTP_PLAIN_PORTS:
+            sync_job_stage_and_control(base_url, token, worker_id, scan_id, "services", ["scope_validation", "asset_discovery_identification"])
+            parsed, raw_xml, exit_code, duration = run_non_tls_service_scan(scan_id, request, worker_id=worker_id)
         else:
             sync_job_stage_and_control(base_url, token, worker_id, scan_id, "network_crypto", ["scope_validation", "asset_discovery_identification", "services"])
             log_worker(worker_id, "TLS_SCAN_START", f"Running SSLScan on {req_host}:{req_port}")
