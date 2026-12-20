@@ -306,7 +306,7 @@ export function evaluatePrimitive({ name, purpose = '', keyBits = null, paramete
     functionGroup = 'Key Establishment';
   } else if (up === 'RSA' && (pLow.includes('key') || pLow.includes('transport') || pLow.includes('encrypt'))) {
     functionGroup = 'Public-Key Encryption';
-  } else if (/ML-?DSA|DILITHIUM|SLH-?DSA|SPHINCS|ECDSA|ED25519|ED448|\bDSA\b|RSA-PSS|SHA\d+-RSA|MD5-RSA|WITHRSA/i.test(up) || (up === 'RSA' && !pLow.includes('encrypt'))) {
+  } else if (/ML-?DSA|DILITHIUM|SLH-?DSA|SPHINCS|ECDSA|^EC$|ED25519|ED448|\bDSA\b|RSA-PSS|SHA\d+-RSA|MD5-RSA|WITHRSA/i.test(up) || (up === 'RSA' && !pLow.includes('encrypt'))) {
     functionGroup = 'Signatures';
   } else if (/AES|CHACHA20|3DES|DES|RC4|CAMELLIA|ARIA|SEED|IDEA/i.test(up) && !/KW|WRAP/i.test(up)) {
     functionGroup = 'Symmetric Encryption';
@@ -334,7 +334,7 @@ export function evaluatePrimitive({ name, purpose = '', keyBits = null, paramete
   else if (/IDEA/i.test(up)) family = 'IDEA';
   else if (/ED25519|ED448/i.test(up)) family = 'EdDSA';
   else if (/X25519|X448/i.test(up)) family = 'Montgomery ECDH';
-  else if (/ECDSA/i.test(up)) family = 'ECDSA';
+  else if (/ECDSA|^EC$/i.test(up)) family = 'ECDSA'; // scanners report EC certificate keys as plain "EC"
   else if (/ECDHE|ECDH|SECP|BRAINPOOL|SECT/i.test(up)) family = 'ECDH';
   else if (/DHE|\bDH\b|FFDHE/i.test(up)) family = 'DH';
   else if (/RSA/i.test(up)) family = 'RSA';

@@ -84,7 +84,7 @@ function buildFindings({ tlsRows, sshRows, plainHttp, unchecked, certs, k }) {
   const pqc = tlsRows.filter((r) => hasPqc(r.svc)).length + sshRows.filter((r) => hasPqc(r.svc)).length;
   list.push({
     tone: pqc > 0 ? 'good' : 'warn',
-    text: `${pqc} of ${tlsRows.length + sshRows.length} encrypted services offer quantum-safe (hybrid ML-KEM) key exchange.`,
+    text: `${pqc} of ${tlsRows.length + sshRows.length} encrypted services offer quantum-safe (post-quantum) key exchange.`,
     action: ['Quantum', 'quantum_readiness'],
   });
   return list;
@@ -129,7 +129,7 @@ export default function ExecutiveDashboardNewView({
   const protocolCounts = TLS_PROTOCOLS.map((p) => ({ ...p, count: tlsRows.filter((r) => r.enabled.has(p.label)).length }));
   const counts = {
     fail: tlsRows.filter((r) => r.result === 'fail').length + sshRows.filter((r) => r.result === 'fail').length,
-    warn: tlsRows.filter((r) => r.result === 'warn').length,
+    warn: tlsRows.filter((r) => r.result === 'warn').length + sshRows.filter((r) => r.result === 'warn').length,
     pass: tlsRows.filter((r) => r.result === 'pass').length + sshRows.filter((r) => r.result === 'pass').length,
   };
 
@@ -312,7 +312,10 @@ export default function ExecutiveDashboardNewView({
                       ))}
                       <td>
                         {r.ciphers.length ? (
-                          r.ciphers.map((c) => <Tag key={c} tone="bad">{c}</Tag>)
+                          <div className="zd-tag-wrap" title={r.ciphers.join(', ')}>
+                            {r.ciphers.slice(0, 3).map((c) => <Tag key={c} tone="bad">{c}</Tag>)}
+                            {r.ciphers.length > 3 && <span className="zd-cell-sub">+{r.ciphers.length - 3} more</span>}
+                          </div>
                         ) : (
                           <span className="zd-cell-sub">None</span>
                         )}
@@ -342,6 +345,7 @@ export default function ExecutiveDashboardNewView({
                   <th scope="col">Endpoint</th>
                   <th scope="col">Version</th>
                   <th scope="col">Software</th>
+                  <th scope="col">Weak algorithms</th>
                   <th scope="col" className="zd-center">PQC</th>
                   <th scope="col">Result</th>
                 </tr>
@@ -352,8 +356,18 @@ export default function ExecutiveDashboardNewView({
                     <td className="zd-mono zd-strong">{r.svc.endpoint}</td>
                     <td className="zd-mono">{r.version}</td>
                     <td>{[r.svc.product_name, r.svc.product_version].filter(Boolean).join(' ') || '—'}</td>
+                    <td>
+                      {r.weak.length ? (
+                        <div className="zd-tag-wrap">{r.weak.map((a) => <Tag key={a} tone="bad">{a}</Tag>)}</div>
+                      ) : (
+                        <span className="zd-cell-sub">{r.result === 'pass' ? 'None' : '—'}</span>
+                      )}
+                    </td>
                     <td className="zd-center">{hasPqc(r.svc) ? <Tag tone="good">Yes</Tag> : <Tag>No</Tag>}</td>
-                    <td><ResultPill result={r.result} /></td>
+                    <td>
+                      <ResultPill result={r.result} />
+                      {r.result !== 'pass' && <p className="zd-cell-sub">{r.reason}</p>}
+                    </td>
                   </tr>
                 ))}
               </tbody>

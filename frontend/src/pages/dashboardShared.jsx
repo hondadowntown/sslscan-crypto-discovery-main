@@ -12,9 +12,19 @@ export const TLS_PROTOCOLS = [
 ];
 const DEPRECATED = TLS_PROTOCOLS.filter((p) => p.deprecated).map((p) => p.label);
 
-const WEAK_CIPHER_RE = /3DES|RC4|(^|[^3])DES-|NULL|EXPORT|MD5/i;
+// ADH / AECDH suites have no server authentication, so anyone can impersonate the server.
+const WEAK_CIPHER_RE = /3DES|RC4|(^|[^3])DES-|NULL|EXPORT|MD5|^ADH-|^AECDH-|_anon_/i;
+
+// SSH algorithms that are broken (fail) or outdated (warn), by evidence field.
+const SSH_BROKEN = {
+  kex: /sha1|group1-|rsa1024/i,
+  host_key: /^ssh-dss/i,
+  encryption: /3des|arcfour|blowfish|cast128|^none$/i,
+  mac: /md5|^none$/i,
+};
+const SSH_OUTDATED = { host_key: /^ssh-rsa/i, encryption: /cbc/i, mac: /-96|umac-64/i };
 const GROUP_RE = /^(x25519|x448|secp|sect|brainpool|ffdhe|.*mlkem|.*kyber)/i;
-const PQC_GROUP_RE = /mlkem|kyber/i;
+const PQC_GROUP_RE = /mlkem|kyber|sntrup/i;
 
 export const RESULT_ORDER = { fail: 0, warn: 1, pass: 2 };
 
@@ -28,6 +38,7 @@ export const isSsh = (s) => s.crypto_status === 'confirmed_ssh';
 
 /** Key-exchange groups offered by a TLS service (e.g. x25519, secp256r1, X25519MLKEM768). */
 export function keyExchangeGroups(svc) {
+  if (isSsh(svc)) return (svc.evidence?.kex || []).filter((g) => !/^(ext-info|kex-strict)/i.test(g));
   return (svc.algorithms || [])
     .filter((a) => GROUP_RE.test(a))
     .map((a) => a.replace(/\s*\(.*\)$/, ''));
@@ -45,7 +56,12 @@ export function checkTls(svc) {
   const ciphers = weakCiphers(svc);
   const problems = [];
   if (weak.length) problems.push(`Disable ${weak.join(', ')}`);
-  if (ciphers.length) problems.push(`Remove ${ciphers.join(', ')}`);
+  if (ciphers.length) {
+    const shown = ciphers.slice(0, 3).join(', ');
+    problems.push(`Remove ${shown}${ciphers.length > 3 ? ` and ${ciphers.length - 3} more` : ''}`);
+  }
+  const dh = Number(svc.evidence?.min_dh_bits) || 0;
+  if (dh > 0 && dh < 2048) problems.push(`Replace ${dh}-bit DH parameters (2048 or more)`);
 
   let result = 'pass';
   let reason = 'Only TLS 1.2 / 1.3 with strong ciphers';
@@ -62,11 +78,21 @@ export function checkTls(svc) {
 export function checkSsh(svc) {
   const version = (svc.tls_ssh_versions || [])[0] || 'SSH';
   const legacy = /SSH 1\./.test(version) && !/1\.99/.test(version);
-  return { version, result: legacy ? 'fail' : 'pass', reason: legacy ? 'SSH protocol 1 is insecure' : 'SSH 2.0' };
+  if (legacy) return { version, weak: [], result: 'fail', reason: 'SSH protocol 1 is insecure' };
+  const find = (rules) =>
+    Object.entries(rules).flatMap(([field, re]) => (svc.evidence?.[field] || []).filter((a) => re.test(a)));
+  const broken = [...new Set(find(SSH_BROKEN))];
+  const weak = [...new Set([...broken, ...find(SSH_OUTDATED)])];
+  if (weak.length) return { version, weak, result: broken.length ? 'fail' : 'warn', reason: 'Remove the weak algorithms' };
+  if (!(svc.evidence?.kex || []).length) {
+    return { version, weak, result: 'warn', reason: 'Algorithms could not be read' };
+  }
+  return { version, weak, result: 'pass', reason: 'SSH 2.0 with strong algorithms' };
 }
 
 /** Plain-language reason a port could not be checked. */
 export function uncheckedReason(svc) {
+  if (svc.last_scan_error) return `Scan failed: ${svc.last_scan_error}`;
   switch (svc.crypto_status) {
     case 'confirmed_plaintext':
       return 'Plain HTTP, no encryption';
@@ -75,7 +101,9 @@ export function uncheckedReason(svc) {
     case 'unsupported_protocol':
       return `${String(svc.detected_protocol || 'This service').toUpperCase()} does not use direct TLS`;
     case 'failed_handshake':
-      return 'TLS handshake failed';
+      return /could not open a connection|timed out/i.test(svc.limitations || '')
+        ? 'Connection failed during the scan, scan again'
+        : 'TLS handshake failed';
     case 'open_port_only':
       return 'Port open, service not identified';
     case 'not_assessed':

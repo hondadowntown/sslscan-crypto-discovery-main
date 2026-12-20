@@ -93,7 +93,7 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
           const tls13 = (s.tls_ssh_versions || []).includes('TLS 1.3');
           let status = 'bad';
           if (hasPqc(s)) status = 'good';
-          else if (isTls(s) && groups.length === 0) status = 'unknown';
+          else if (s.pqc_status === 'unknown') status = 'unknown';
           return { svc: s, groups, tls13, cert: certByEndpoint.get(s.endpoint), status };
         })
         .sort((a, b) => ({ good: 0, bad: 1, unknown: 2 }[a.status] - { good: 0, bad: 1, unknown: 2 }[b.status])),
@@ -137,7 +137,7 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
           value={pqcCount}
           unit={`/ ${rows.length}`}
           tone={pqcCount === 0 ? 'error' : pqcCount < rows.length ? 'warning' : 'success'}
-          foot="Services offering hybrid ML-KEM"
+          foot="Services offering post-quantum key exchange"
           onClick={() => setSvcFilter('good')}
         />
         <StatTile
@@ -160,7 +160,7 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
 
       <Panel
         title="Encrypted services"
-        hint="Classical key exchange (x25519, secp256r1, RSA) can be broken by a quantum computer. Hybrid ML-KEM groups are quantum-safe."
+        hint="Classical key exchange (x25519, secp256r1, RSA) can be broken by a quantum computer. ML-KEM groups, alone or in a hybrid, are quantum-safe."
         right={
           <Segmented
             value={svcFilter}
@@ -207,7 +207,7 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
                           {r.groups.length > 4 && <span className="zd-cell-sub">+{r.groups.length - 4} more</span>}
                         </div>
                       ) : (
-                        <span className="zd-cell-sub">Not reported by scanner</span>
+                        <span className="zd-cell-sub">{isTls(r.svc) && !r.tls13 ? 'No PQC possible without TLS 1.3' : 'Not reported by scanner'}</span>
                       )}
                     </td>
                     <td>
@@ -299,7 +299,7 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
 
       <Panel
         title="Certificates"
-        hint="RSA and ECC certificate keys are not quantum-safe. RSA below 2048 bits is already weak today."
+        hint="RSA and ECC certificate keys are not quantum-safe; ML-DSA and SLH-DSA keys are. RSA below 2048 bits is already weak today."
       >
         <div className="zd-table-scroll">
           <table className="zd-table">
@@ -598,7 +598,7 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
                       <td>{a.environment || '—'}</td>
                       <td>
                         {svcs.length === 0 ? (
-                          <span className="zd-cell-sub">{a.is_assessed ? 'No open ports' : 'Not scanned'}</span>
+                          <span className="zd-cell-sub">{a.last_scan_error ? `Scan failed: ${a.last_scan_error}` : a.is_assessed ? 'No open ports' : 'Not scanned'}</span>
                         ) : (
                           <div className="zd-tag-wrap">
                             {svcs.map((s) => (

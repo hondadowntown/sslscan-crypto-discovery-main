@@ -566,6 +566,7 @@ router.post('/results', async (req, res) => {
           crypto_summary: dh.crypto_summary || null,
           // Per-port / per-protocol evidence so each service keeps its own crypto (SSH + plaintext HTTP included).
           per_port: dh.per_port || {},
+          port_probes: dh.port_probes || {},
           ssh_banners: dh.ssh_banners || {},
           ssh_algorithms: dh.ssh_algorithms || {},
           http_banners: dh.http_banners || {},

@@ -392,3 +392,42 @@ test('Section 15: CycloneDX 1.7 CBOM passes official schema + semantic validatio
   assert.ok(diff.added_count > 0);
   assert.ok(diff.removed_count > 0);
 });
+
+const analyze = (assets, scans = []) =>
+  computeAnalyticsFromDataset({
+    organizations: [], applications: [], environments: [], scopes: [], workers: [], scans, assets,
+    assetApplications: [], risks: [], cbomSnapshots: [], postureSnapshots: [], methodology: null,
+  }, {});
+
+test('ML-KEM-only key exchange and ML-DSA certificates count as post-quantum; EC certificates do not', () => {
+  const tlsAsset = (host, group, cert) => ({
+    id: host, host, port: 443, context_json: {}, latest_scan_id: `S-${host}`, first_observed: new Date(), last_observed: new Date(),
+    latest_json: {
+      scan_id: `S-${host}`, target: { host, port: 443 }, tls_ports: [443],
+      protocols: [{ type: 'tls', version: '1.3', enabled: true }],
+      groups: [{ name: group, sslversion: 'TLSv1.3' }],
+      certificates: [{ type: 'full', subject: `/CN=${host}`, issuer: '/CN=ca', ...cert }],
+    },
+  });
+  const a = analyze([
+    tlsAsset('kem.test', 'MLKEM768', { public_key_algorithm: 'EC', public_key_bits: 256 }),
+    tlsAsset('dsa.test', 'x25519', { public_key_algorithm: 'ML-DSA-65', signature_algorithm: 'ML-DSA-65' }),
+  ]);
+  const svc = (h) => a.services.find((s) => s.endpoint === `${h}:443`);
+  assert.equal(svc('kem.test').pqc_status, 'hybrid_advertised_or_negotiated');
+  assert.equal(svc('dsa.test').pqc_status, 'classical_only_observed');
+  assert.equal(a.pqc_discovery.items.filter((r) => r.family_bucket === 'ML-DSA').length, 1);
+  const cert = (h) => a.certificates.items.find((c) => c.associated_endpoints.includes(`${h}:443`));
+  assert.equal(cert('kem.test').quantum_status, 'Shor-Vulnerable');
+  assert.notEqual(cert('dsa.test').quantum_status, 'Shor-Vulnerable');
+});
+
+test('A target whose only scan failed carries the failure reason and is not reported as reachable', () => {
+  const asset = { id: 'x', host: 'gone.test', port: 443, context_json: {}, latest_json: {}, latest_scan_id: null };
+  const a = analyze([asset], [
+    { id: 'S1', host: 'gone.test', port: 443, status: 'Failed', message: 'Could not resolve hostname gone.test.', created_at: new Date() },
+  ]);
+  assert.equal(a.assets[0].last_scan_error, 'Could not resolve hostname gone.test.');
+  assert.equal(a.assets[0].reachability, 'Unreachable');
+  assert.match(a.services[0].limitations, /Last scan failed/);
+});

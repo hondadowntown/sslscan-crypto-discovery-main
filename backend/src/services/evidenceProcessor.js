@@ -294,10 +294,14 @@ export function deriveServiceInstancesForAsset(assetRow) {
         if (g?.name) algSet.add(g.name);
       }
       algNames = Array.from(algSet);
-      if (portHybrid.length > 0) {
+      if (portHybrid.length > 0 || portGroups.some((g) => /ml-?kem|kyber/i.test(String(g?.name || '')))) {
         pqcStatus = 'hybrid_advertised_or_negotiated';
       } else if (portGroups.length > 0) {
         pqcStatus = 'classical_only_observed';
+      } else if (versions.length > 0 && !versions.includes('TLS 1.3')) {
+        // ML-KEM key exchange exists only in TLS 1.3, so this is a definite "no", not an unknown.
+        pqcStatus = 'classical_only_observed';
+        limitations = 'TLS 1.3 is not enabled, so post-quantum key exchange is not possible on this endpoint.';
       } else {
         pqcStatus = 'unknown';
         limitations = 'Named groups / PQC KEM enumeration not returned by scanner for this endpoint.';
@@ -308,6 +312,7 @@ export function deriveServiceInstancesForAsset(assetRow) {
         cipher_count: portCiphers.length,
         certificate_count: portCerts.length,
         group_count: portGroups.length,
+        min_dh_bits: portCiphers.map((c) => Number(c.dhebits)).filter((n) => n > 0).reduce((m, n) => (m === null || n < m ? n : m), null),
         evidence_scope: pp ? 'per_port' : 'host_merged',
       };
     } else if (sshBanner || probeInfo?.status === 'confirmed_ssh') {
@@ -477,6 +482,20 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
     },
     expiring_windows_days: { urgent: 30, warning: 90 },
     quantum_horizon_years_default: 10,
+  };
+
+  // Newest direct scan per target; when it failed (and nothing newer succeeded) the asset carries the reason.
+  const newestScanByTarget = new Map();
+  for (const s of scans) {
+    const key = `${s.host}|${Number(s.port) || 0}`;
+    const prev = newestScanByTarget.get(key);
+    if (!prev || new Date(s.created_at) > new Date(prev.created_at)) newestScanByTarget.set(key, s);
+  }
+  const lastScanErrorFor = (assetRow) => {
+    const s = newestScanByTarget.get(`${assetRow.host}|${Number(assetRow.port) || 0}`);
+    if (!s || s.status !== 'Failed') return null;
+    if (assetRow.latest_scan_id && new Date(assetRow.last_observed) >= new Date(s.completed_at || s.created_at)) return null;
+    return String(s.message || 'Scan failed').replace(/^(Docker )?SSLScan error:\s*/i, '').slice(0, 240);
   };
   const expiringUrgentDays = Number(methConfig.expiring_windows_days?.urgent || 30);
   const quantumHorizonYears = Number(methConfig.quantum_horizon_years_default || 10);
@@ -649,6 +668,14 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
 
     // Services for this asset (Section 8)
     const services = deriveServiceInstancesForAsset(assetRow);
+    const lastScanError = lastScanErrorFor(assetRow);
+    if (lastScanError) {
+      for (const s of services) {
+        if (s.crypto_status !== 'not_assessed') continue;
+        s.limitations = `Last scan failed: ${lastScanError}`;
+        s.last_scan_error = lastScanError;
+      }
+    }
     allServices.push(...services.map((s) => ({ ...s, application_name: primaryAppName, environment: primaryEnvName })));
 
     const confirmedCryptoServices = services.filter((s) => ['confirmed_tls', 'confirmed_ssh'].includes(s.crypto_status));
@@ -1117,6 +1144,29 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
           });
         }
 
+        // Post-quantum certificate keys (FIPS 204 / 205) are PQC evidence in their own right.
+        const pqcSigFamily = /ML-?DSA|DILITHIUM/i.test(cid.pkAlg || '') ? 'ML-DSA' : /SLH-?DSA|SPHINCS/i.test(cid.pkAlg || '') ? 'SLH-DSA' : null;
+        if (pqcSigFamily && primaryTlsSvc) {
+          pqcEvidenceRows.push({
+            id: shaId('pqc', `${primaryTlsSvc.id}|${cid.canonicalId}|${cid.pkAlg}`),
+            application: primaryAppName,
+            asset: displayName,
+            asset_id: assetRow.id,
+            service: primaryTlsSvc.detected_protocol,
+            endpoint: primaryTlsSvc.endpoint,
+            protocol: 'X.509 Certificate',
+            algorithm: cid.pkAlg,
+            parameter_set: cid.pkAlg,
+            family_bucket: pqcSigFamily,
+            hybrid_combination: 'None (Pure PQC)',
+            claim_type: 'present_in_certificate',
+            scanner_capability: `${scannerTool} ${scannerVer}`,
+            verification_status: 'verified_certificate',
+            fallback_behavior: 'Not applicable (certificate key)',
+            evidence: `Certificate ${cid.subject || ''} uses a ${cid.pkAlg} public key.`,
+          });
+        }
+
         const trustStatus = cid.selfSigned
           ? 'self_signed'
           : cid.fingerprintVerified
@@ -1296,7 +1346,8 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
       cloud_provider: cloudProvider,
       subnet: ctx.subnet || 'Direct / Single Host',
       discovery_source: isSubnetDiscovered ? `Subnet Discovery (${ctx.subnet || 'CIDR'})` : latest.cbom_document ? 'CBOM-Lens Host/Image' : 'Direct Endpoint Scan',
-      reachability: (latest.discovered_open_ports?.length || services.some((s) => s.port > 0)) ? 'Reachable' : 'Unverified',
+      last_scan_error: lastScanError,
+      reachability: lastScanError && !assetRow.latest_scan_id ? 'Unreachable' : (latest.discovered_open_ports?.length || services.some((s) => s.port > 0)) ? 'Reachable' : 'Unverified',
       identification_confidence: idConfidence,
       assessment_status: isAssessed ? (hasTls ? 'Assessed (Crypto Verified)' : 'Discovered (No TLS Handshake)') : 'Unassessed',
       is_assessed: isAssessed,
@@ -1909,7 +1960,7 @@ export async function loadEnterpriseAnalytics(pool, options = {}) {
     pool.query('SELECT * FROM application_environments ORDER BY created_at DESC'),
     pool.query('SELECT * FROM scan_scopes ORDER BY created_at DESC'),
     pool.query('SELECT * FROM workers ORDER BY last_seen DESC'),
-    pool.query('SELECT id, host, port, status, discovery_status, assessment_status, worker_id, exit_code, duration_seconds, created_at, started_at, completed_at FROM scans ORDER BY created_at DESC LIMIT 200'),
+    pool.query('SELECT id, host, port, status, discovery_status, assessment_status, worker_id, exit_code, duration_seconds, message, created_at, started_at, completed_at FROM scans ORDER BY created_at DESC LIMIT 200'),
     pool.query('SELECT * FROM assets ORDER BY last_observed DESC'),
     pool.query('SELECT * FROM asset_applications'),
     pool.query('SELECT * FROM risks ORDER BY last_seen DESC'),

@@ -506,6 +506,12 @@ router.post('/scans/:id/rescan', requireAdminAuth, async (req, res) => {
       certificate: reqObj.certificate ?? true,
       groups: reqObj.groups ?? true,
       signatures: reqObj.signatures ?? true,
+      // Keep the checks, approvals and limits of the original scan.
+      assigned_scanner_id: reqObj.assigned_scanner_id,
+      discovery_engines: reqObj.discovery_engines,
+      authorized_engines: reqObj.authorized_engines,
+      engine_configs: reqObj.engine_configs,
+      exclusions: reqObj.exclusions,
       authorized: true,
     };
     const created = await queueAssetScan(payload);
@@ -531,6 +537,7 @@ router.delete('/scans/:id', requireAdminAuth, async (req, res) => {
 
 function expandScopeItems(items) {
   const expandedItems = [];
+  const sourceRows = []; // 1-based input row of each expanded item, so later errors name the row the user sent
   const errors = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i] || {};
@@ -541,14 +548,16 @@ function expandScopeItems(items) {
           throw new Error(`Invalid IPv4 CIDR subnet: ${rawTarget}`);
         }
         expandedItems.push({ ...item, host: rawTarget, hostname: rawTarget, ip_address: rawTarget, port: 0 });
+        sourceRows.push(i + 1);
       } catch (err) {
         errors.push({ row: i + 1, error: err.message });
       }
       continue;
     }
     expandedItems.push(item);
+    sourceRows.push(i + 1);
   }
-  return { expandedItems, errors };
+  return { expandedItems, sourceRows, errors };
 }
 
 router.get('/scopes', async (_req, res) => {
@@ -841,7 +850,7 @@ router.post('/scans/bulk', requireAdminAuth, async (req, res) => {
     return res.status(400).json({ error: 'Provide at least one asset row.' });
   }
 
-  const { expandedItems, errors } = expandScopeItems(items);
+  const { expandedItems, sourceRows, errors } = expandScopeItems(items);
 
   if (expandedItems.length > 500) {
     return res.status(400).json({ error: 'Maximum 500 targets per request.' });
@@ -856,7 +865,7 @@ router.post('/scans/bulk', requireAdminAuth, async (req, res) => {
         const created = await queueAssetScan(expandedItems[i], conn);
         queued.push(created);
       } catch (err) {
-        errors.push({ row: i + 1, error: err.message });
+        errors.push({ row: sourceRows[i], error: err.message });
       }
     }
     if (queued.length === 0 && errors.length > 0) {

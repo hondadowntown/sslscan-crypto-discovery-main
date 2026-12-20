@@ -29,6 +29,8 @@ const pool = mysql.createPool({
   waitForConnections: true,
   connectionLimit: 10,
   namedPlaceholders: false,
+  // DATETIME columns are written in UTC (toMysqlDate); read them back as UTC, not server-local time.
+  timezone: 'Z',
 });
 
 export function toMysqlDate(isoOrDate) {

@@ -665,8 +665,99 @@ def run_docker_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
     parsed = parse_scan_xml(xml_path, scan_id)
     if request.get("groups", True):
         _augment_pqc_groups_openssl(parsed, str(request["host"]), int(request["port"]), min(timeout, 5))
+    _recover_tls13_openssl(parsed, str(request["host"]), int(request["port"]), min(timeout, 5),
+                           want_certificate=bool(request.get("certificate", True)))
+    for cert in parsed.get("certificates") or []:
+        _refine_certificate_key(cert)
     parsed["crypto_summary"] = build_crypto_summary(parsed)
     return parsed, raw_xml, completed.returncode, duration
+
+
+def _confirm_tls13(parsed: dict, brief_output: str) -> None:
+    """Record TLS 1.3 (and the negotiated suite) proven by a completed OpenSSL handshake.
+
+    sslscan cannot negotiate ML-KEM-only or ML-DSA servers and reports TLS 1.3 as disabled for them."""
+    protocols = parsed.setdefault("protocols", [])
+    entry = next((p for p in protocols if str(p.get("type")) == "tls" and str(p.get("version")) == "1.3"), None)
+    if entry is None:
+        protocols.append({"type": "tls", "version": "1.3", "enabled": True})
+    else:
+        entry["enabled"] = True
+    ciphers = parsed.setdefault("ciphers", [])
+    match = re.search(r"^Ciphersuite:\s*(TLS_\S+)", brief_output, re.MULTILINE)
+    if match and not any(c.get("sslversion") == "TLSv1.3" for c in ciphers):
+        name = match.group(1)
+        ciphers.append({"status": "accepted", "sslversion": "TLSv1.3", "cipher": name,
+                        "bits": "128" if "_128_" in name else "256", "strength": "strong", "curve": None, "dhebits": None})
+
+
+def _recover_tls13_openssl(parsed: dict, host: str, port: int, timeout: int = 5, want_certificate: bool = True) -> None:
+    """When sslscan found no enabled protocol, or no certificate on a TLS server, retry with OpenSSL's defaults."""
+    openssl_bin = shutil.which("openssl")
+    if not openssl_bin or not host or port <= 0:
+        return
+    has_protocol = any(p.get("enabled") for p in parsed.get("protocols") or [])
+    needs_cert = want_certificate and not parsed.get("certificates")
+    if has_protocol and not needs_cert:
+        return
+    base = [openssl_bin, "s_client", "-connect", f"{host}:{port}", "-servername", host]
+    groups = ["-groups", "X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024:MLKEM768:MLKEM1024:MLKEM512:X25519:P-256:P-384:P-521"]
+
+    def run(extra: list[str]) -> str:
+        try:
+            proc = subprocess.run(base + extra, input="", capture_output=True, text=True, errors="replace", timeout=max(3, timeout))
+            return f"{proc.stdout}\n{proc.stderr}"
+        except Exception:
+            return ""
+
+    if not has_protocol:
+        brief = run(["-tls1_3", "-brief", *groups])
+        if "CONNECTION ESTABLISHED" not in brief or "Protocol version: TLSv1.3" not in brief:
+            return
+        _confirm_tls13(parsed, brief)
+    if not needs_cert:
+        return
+    match = re.search(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", run(groups), re.DOTALL)
+    if not match:
+        return
+    pem = match.group(0)
+    try:
+        info = subprocess.run([openssl_bin, "x509", "-noout", "-subject", "-issuer", "-serial", "-dates", "-nameopt", "compat"],
+                              input=pem, capture_output=True, text=True, errors="replace", timeout=5).stdout
+    except Exception:
+        return
+    fields = dict(line.split("=", 1) for line in info.splitlines() if "=" in line)
+    subject, issuer = fields.get("subject", "").strip(), fields.get("issuer", "").strip()
+    cert = {
+        "type": "full", "subject": subject, "issuer": issuer, "serial": fields.get("serial") or None, "sans": [],
+        "pem": pem, "signature_algorithm": "", "public_key_algorithm": None, "public_key_bits": None,
+        "self_signed": bool(subject) and subject == issuer, "expired": False, "not_yet_valid": False,
+        "not_valid_before": fields.get("notBefore"), "not_valid_after": fields.get("notAfter"),
+    }
+    parsed.setdefault("certificates", []).append(cert)
+
+
+def _refine_certificate_key(cert: dict) -> None:
+    """Read the key type/size from the certificate itself. sslscan reports EC keys by security strength
+    (P-256 as 128) and does not know ML-DSA / SLH-DSA keys at all."""
+    pem, openssl_bin = cert.get("pem"), shutil.which("openssl")
+    if not pem or not openssl_bin:
+        return
+    try:
+        text = subprocess.run([openssl_bin, "x509", "-noout", "-text"], input=pem, capture_output=True,
+                              text=True, errors="replace", timeout=5).stdout
+    except Exception:
+        return
+    alg = re.search(r"Public Key Algorithm:\s*(\S+)", text)
+    if not alg:
+        return
+    name = {"id-ecPublicKey": "EC", "rsaEncryption": "RSA", "rsassaPss": "RSA", "dsaEncryption": "DSA"}.get(alg.group(1), alg.group(1))
+    bits = re.search(r"Public-Key:\s*\((\d+) bit", text)
+    cert["public_key_algorithm"] = name.upper() if name.upper().startswith(("ML-DSA", "SLH-DSA")) else name
+    cert["public_key_bits"] = int(bits.group(1)) if bits else None
+    if not cert.get("signature_algorithm"):
+        sig = re.search(r"Signature Algorithm:\s*(\S+)", text)
+        cert["signature_algorithm"] = sig.group(1) if sig else ""
 
 
 def _augment_pqc_groups_openssl(parsed: dict, host: str, port: int, timeout: int = 4) -> None:
@@ -677,11 +768,27 @@ def _augment_pqc_groups_openssl(parsed: dict, host: str, port: int, timeout: int
     candidates = [
         ("X25519MLKEM768", "hybrid", "256"),
         ("SecP256r1MLKEM768", "hybrid", "256"),
+        ("SecP384r1MLKEM1024", "hybrid", "256"),
+        ("MLKEM512", "pqc", "128"),
         ("MLKEM768", "pqc", "192"),
         ("MLKEM1024", "pqc", "256"),
     ]
     existing_names = {str(g.get("name") or "").lower() for g in (parsed.get("groups") or [])}
     hybrid_list = list(parsed.get("hybrid_groups") or [])
+    # One handshake offering every PQC group; if the server accepts none, skip the per-group probes.
+    try:
+        proc = subprocess.run(
+            [openssl_bin, "s_client", "-connect", f"{host}:{port}", "-servername", host,
+             "-groups", ":".join(c[0] for c in candidates), "-tls1_3", "-brief"],
+            input="", capture_output=True, text=True, errors="replace", timeout=max(3, timeout),
+        )
+        if "mlkem" not in f"{proc.stdout}\n{proc.stderr}".lower():
+            parsed["hybrid_groups"] = hybrid_list
+            return
+    except subprocess.TimeoutExpired:
+        pass
+    except Exception:
+        return
     for grp_name, grp_class, bits in candidates:
         if grp_name.lower() in existing_names:
             continue
@@ -718,6 +825,7 @@ def _augment_pqc_groups_openssl(parsed: dict, host: str, port: int, timeout: int
                         "confidence": "high",
                     })
                     existing_names.add(grp_name.lower())
+                    _confirm_tls13(parsed, out)
                     if grp_name not in hybrid_list:
                         hybrid_list.append(grp_name)
                     break
@@ -1105,14 +1213,24 @@ def collect_port_evidence(acc: dict, host: str, port: int, request: dict, scan_k
         return
 
     log_worker(worker_id, "TLS_SCAN_START", f"Running SSLScan on {host}:{port}")
-    try:
-        p_parsed, p_xml, _rc, p_dur = run_docker_scan(
-            scan_key,
-            {**request, "host": host, "port": port, "timeout": min(int(request.get("timeout") or 5), 5)},
-        )
-    except Exception as exc:
-        p_parsed, p_xml, p_dur = None, "", 0
-        log_worker(worker_id, "TLS_SCAN_SKIP", f"{host}:{port} no TLS service ({str(exc)[:120]})")
+    p_parsed, p_xml, p_dur, scan_error = None, "", 0, ""
+    for attempt in range(3):
+        try:
+            p_parsed, p_xml, _rc, p_dur = run_docker_scan(
+                scan_key,
+                {**request, "host": host, "port": port, "timeout": min(int(request.get("timeout") or 5), 5)},
+            )
+            scan_error = ""
+            break
+        except Exception as exc:
+            scan_error = str(exc)
+            # Discovery just found this port open, so a connect failure is usually a busy host or network: retry.
+            if attempt < 2 and re.search(r"could not open a connection|timed out\)|reset by peer", scan_error, re.IGNORECASE):
+                log_worker(worker_id, "TLS_SCAN_RETRY", f"{host}:{port} connection failed, retrying ({scan_error[:120]})")
+                time.sleep(2 * (attempt + 1))
+                continue
+            log_worker(worker_id, "TLS_SCAN_SKIP", f"{host}:{port} no TLS service ({scan_error[:120]})")
+            break
 
     has_tls = bool(p_parsed) and (
         any(pr.get("enabled") for pr in (p_parsed.get("protocols") or []))
@@ -1146,6 +1264,9 @@ def collect_port_evidence(acc: dict, host: str, port: int, request: dict, scan_k
         if banner:
             acc["http_banners"][str(port)] = banner
             log_worker(worker_id, "HTTP_PROBE_DONE", f"{host}:{port} cleartext HTTP ({banner.get('status_line')}, server={banner.get('server')})")
+            return
+    if scan_error:
+        acc.setdefault("port_probes", {})[str(port)] = {"status": "failed_handshake", "error": scan_error[:240]}
 
 
 def port_evidence_fields(acc: dict) -> dict:
@@ -1155,6 +1276,7 @@ def port_evidence_fields(acc: dict) -> dict:
         "ssh_banners": acc["ssh_banners"],
         "ssh_algorithms": acc["ssh_algorithms"],
         "http_banners": acc["http_banners"],
+        "port_probes": acc.get("port_probes", {}),
     }
 
 
@@ -1304,20 +1426,25 @@ def run_subnet_scan(scan_id: str, request: dict, worker_id: str = "worker") -> t
 
     pairs = [(ip_str, p) for ip_str in host_ips for p in SUBNET_PROBE_PORTS]
 
-    def probe_pair(pair: tuple[str, int]) -> tuple[str, int] | None:
-        ip_str, p = pair
-        try:
-            with socket.create_connection((ip_str, p), timeout=0.35):
-                return ip_str, p
-        except OSError:
-            return None
-
     open_by_ip: dict[str, list[int]] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=128) as ex:
-        for res in ex.map(probe_pair, pairs):
-            if res is not None:
-                ip_str, p = res
-                open_by_ip.setdefault(ip_str, []).append(p)
+
+    def probe_all(targets: list[tuple[str, int]], timeout: float) -> None:
+        def probe_pair(pair: tuple[str, int]) -> tuple[str, int] | None:
+            try:
+                with socket.create_connection(pair, timeout=timeout):
+                    return pair
+            except OSError:
+                return None
+
+        # Keep this low: at 128 parallel probes a /24 lost more than half of its open ports.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=32) as ex:
+            for res in ex.map(probe_pair, targets):
+                if res is not None:
+                    open_by_ip.setdefault(res[0], []).append(res[1])
+
+    probe_all(pairs, 1.0)
+    # Slow devices can miss the first pass: re-check the remaining ports on hosts that answered.
+    probe_all([(ip, p) for ip, p in pairs if ip in open_by_ip and p not in open_by_ip[ip]], 2.0)
 
     live_map: list[tuple[str, list[int]]] = [(ip, sorted(ports)) for ip, ports in sorted(open_by_ip.items())]
     disc_dur = round(time.monotonic() - started, 2)
