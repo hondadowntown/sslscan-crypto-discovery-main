@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
+import { finishedNewestFirst, groupByScanId, newerScanMissing, scanOptionLabel, scanTarget, shortWhen } from '../utils/scanScope.js';
 import TablePagination, { usePagination } from '../components/TablePagination.jsx';
+import ScanPicker from '../components/ScanPicker.jsx';
 
 function classifyCategory(assetType, openPorts = []) {
   const t = String(assetType || '').toLowerCase();
@@ -70,6 +72,14 @@ function buildInventoryData(assets) {
   const certMap = new Map();
   const algoMap = new Map();
   const protoMap = new Map();
+  const hostSeen = new Map(); // ip -> { ids: Set of scan ids, lastObserved, port }
+  const noteHost = (ip, scanId, lastObserved, port) => {
+    const e = hostSeen.get(ip) || { ids: new Set(), lastObserved: '', port: 0 };
+    if (scanId) e.ids.add(scanId);
+    if (String(lastObserved || '') > e.lastObserved) e.lastObserved = String(lastObserved);
+    if (port && !e.port) e.port = port;
+    hostSeen.set(ip, e);
+  };
 
   const registerAlgo = (name, hostKey, kind) => {
     const clean = String(name || '').trim();
@@ -106,7 +116,8 @@ function buildInventoryData(assets) {
         sig,
         expiry,
         expired: isCertExpired(expiry),
-        weakKey: bits !== null && Number(bits) < 2048,
+        // The 2048-bit floor applies to RSA / DSA / DH keys; EC-256 and Ed25519 are strong.
+        weakKey: bits !== null && /RSA|DSA|DH/i.test(pkAlg) && Number(bits) < 2048,
         weakSig: /md5|sha1/i.test(sig),
         selfSigned,
         hosts: new Set(),
@@ -177,6 +188,7 @@ function buildInventoryData(assets) {
         if (!hostMap.has(ip) || row.encrypted) {
           hostMap.set(ip, row);
         }
+        noteHost(ip, scanId, asset.last_observed, 0);
 
         protocols.forEach((p) => registerAlgo(p, ip, 'protocol'));
         algos.forEach((a) => registerAlgo(a, ip, 'algorithm'));
@@ -206,6 +218,7 @@ function buildInventoryData(assets) {
             ? 'No TLS'
             : 'Quantum-Vulnerable';
 
+      noteHost(ip, scanId, asset.last_observed, Number(asset.port) || 0);
       if (!hostMap.has(ip)) {
         hostMap.set(ip, {
           key: ip,
@@ -243,7 +256,12 @@ function buildInventoryData(assets) {
     }
   }
 
-  const hosts = Array.from(hostMap.values()).sort((a, b) => Number(b.hasWeak) - Number(a.hasWeak) || a.host.localeCompare(b.host));
+  const hosts = Array.from(hostMap.values())
+    .map((h) => {
+      const seen = hostSeen.get(h.key) || { ids: new Set(), lastObserved: '', port: 0 };
+      return { ...h, scanIds: Array.from(seen.ids), lastObserved: seen.lastObserved, port: seen.port };
+    })
+    .sort((a, b) => Number(b.hasWeak) - Number(a.hasWeak) || a.host.localeCompare(b.host));
   const certs = Array.from(certMap.values())
     .map((c) => ({ ...c, hostList: Array.from(c.hosts), appList: Array.from(c.apps) }))
     .sort((a, b) => Number(b.expired || b.weakKey || b.weakSig) - Number(a.expired || a.weakKey || a.weakSig));
@@ -257,14 +275,65 @@ function buildInventoryData(assets) {
   return { hosts, certs, protocols, algorithms };
 }
 
-export default function CryptoInventoryPage({ assets, inspectScan }) {
+export default function CryptoInventoryPage({ assets, scans, inspectScan }) {
   const [viewMode, setViewMode] = useState('hosts'); // 'hosts' | 'certs' | 'algos'
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [appFilter, setAppFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [search, setSearch] = useState('');
+  const [scanFilter, setScanFilter] = useState('ALL');
+  const [groupByScan, setGroupByScan] = useState(true);
 
-  const { hosts, certs, protocols, algorithms } = useMemo(() => buildInventoryData(assets), [assets]);
+  const scansById = useMemo(() => new Map((scans || []).map((x) => [x.id, x])), [scans]);
+  const scanTime = (id) => String(scansById.get(id)?.completed_at || scansById.get(id)?.created_at || '');
+
+  // Scan options: every scan whose results are in the inventory, with its host count.
+  const scanGroups = useMemo(() => {
+    const byScan = new Map();
+    for (const a of assets || []) {
+      const id = a.latest_scan_id || 'NONE';
+      if (!byScan.has(id)) byScan.set(id, []);
+      byScan.get(id).push(a);
+    }
+    const groups = groupByScanId(Array.from(byScan.keys()).map((id) => ({ scanId: id })), scansById);
+    return groups.map((g) => ({ ...g, count: buildInventoryData(byScan.get(g.id)).hosts.length }));
+  }, [assets, scansById]);
+
+  // Everything on the page (cards, tabs, tables, charts) follows the selected scan.
+  const scopedAssets = useMemo(
+    () => (scanFilter === 'ALL' ? assets || [] : (assets || []).filter((a) => (a.latest_scan_id || 'NONE') === scanFilter)),
+    [assets, scanFilter]
+  );
+  const selectedGroup = scanFilter === 'ALL' ? null : scanGroups.find((g) => g.id === scanFilter) || null;
+
+  // Every scan that reported each host, from all scans (not only the selected one).
+  const reportedBy = useMemo(() => {
+    const m = new Map();
+    for (const h of buildInventoryData(assets).hosts) m.set(h.key, new Set(h.scanIds));
+    return m;
+  }, [assets]);
+
+  const { hosts, certs, protocols, algorithms } = useMemo(() => {
+    const data = buildInventoryData(scopedAssets);
+    const finished = finishedNewestFirst(scans);
+    const withScan = data.hosts.map((h) => {
+      const ids = scanFilter === 'ALL' ? h.scanIds : h.scanIds.filter((id) => id === scanFilter);
+      const primary = [...ids].sort((a, b) => scanTime(b).localeCompare(scanTime(a)))[0] || h.scanId || null;
+      return {
+        ...h,
+        scanIds: ids,
+        primaryScanId: primary,
+        primaryScan: scansById.get(primary) || null,
+        missingInNewer: newerScanMissing({ host: h.host, port: h.port, scanId: primary, lastObserved: h.lastObserved, reportedBy: reportedBy.get(h.key) }, finished),
+      };
+    });
+    return { ...data, hosts: withScan };
+  }, [scopedAssets, scans, scansById, scanFilter, reportedBy]);
+
+  const groupOrder = useMemo(() => {
+    const ids = groupByScanId(hosts, scansById, (h) => h.primaryScanId);
+    return new Map(ids.map((g, i) => [g.id, { i, ...g }]));
+  }, [hosts, scansById]);
 
   const apps = useMemo(() => Array.from(new Set(hosts.map((h) => h.application))).sort(), [hosts]);
 
@@ -274,7 +343,8 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
     const weakHosts = hosts.filter((h) => h.hasWeak).length;
     const expiredOrWeakCerts = certs.filter((c) => c.expired || c.weakKey || c.weakSig).length;
     const uniqueAlgos = algorithms.length;
-    return { totalHosts, encryptedHosts, weakHosts, totalCerts: certs.length, expiredOrWeakCerts, uniqueAlgos };
+    const missing = hosts.filter((h) => h.missingInNewer).length;
+    return { totalHosts, encryptedHosts, weakHosts, totalCerts: certs.length, expiredOrWeakCerts, uniqueAlgos, missing };
   }, [hosts, certs, algorithms]);
 
   const filteredHosts = useMemo(() => {
@@ -288,13 +358,19 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
       if (q) {
         const hay = [
           h.host, h.name, h.application, h.category, h.protocols.join(' '),
-          h.algos.join(' '), h.certIssuer, h.weakTokens.join(' '), h.openPorts.join(' '),
+          h.algos.join(' '), h.certIssuer, h.weakTokens.join(' '), h.openPorts.join(' '), h.scanIds.join(' '),
         ].join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
+    }).sort((a, b) => {
+      if (!groupByScan) return 0;
+      return (
+        (groupOrder.get(a.primaryScanId || 'NONE')?.i ?? 999) - (groupOrder.get(b.primaryScanId || 'NONE')?.i ?? 999) ||
+        String(a.host).localeCompare(String(b.host), undefined, { numeric: true })
+      );
     });
-  }, [hosts, categoryFilter, appFilter, statusFilter, search]);
+  }, [hosts, categoryFilter, appFilter, statusFilter, search, groupByScan, groupOrder]);
 
   const filteredCerts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -314,6 +390,7 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
     const header = [
       'Host / IP', 'Name', 'Application', 'Category', 'Open Ports',
       'Protocols', 'Algorithms', 'Cert Key Size', 'PQC Status', 'Weak Algorithms',
+      'Found By Scan', 'Also In Scans', 'Last Seen', 'Not Found In',
     ];
     const lines = [
       header.join(','),
@@ -321,6 +398,7 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
         [
           h.host, h.name, h.application, h.category, h.openPorts.join('; '),
           h.protocols.join('; '), h.algos.join('; '), h.certKeyLength, h.pqcStatus, h.weakTokens.join('; '),
+          h.primaryScanId || '', h.scanIds.filter((id) => id !== h.primaryScanId).join('; '), shortWhen(h.lastObserved), h.missingInNewer?.id || '',
         ]
           .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
           .join(',')
@@ -353,9 +431,9 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
           </div>
           <div className="diw-hero-actions">
             <div className="diw-hero-meta">
-              <span className="diw-hero-pill">{kpis.totalHosts} Unique Hosts</span>
-              <span className="diw-hero-pill">{kpis.totalCerts} Certificates</span>
-              <span className="diw-hero-pill">{kpis.uniqueAlgos} Algorithms</span>
+              <span className="diw-hero-pill">{kpis.totalHosts} Unique Host{kpis.totalHosts === 1 ? '' : 's'}</span>
+              <span className="diw-hero-pill">{kpis.totalCerts} Certificate{kpis.totalCerts === 1 ? '' : 's'}</span>
+              <span className="diw-hero-pill">{kpis.uniqueAlgos} Algorithm{kpis.uniqueAlgos === 1 ? '' : 's'}</span>
               {kpis.weakHosts > 0 && (
                 <span className="diw-hero-pill cbom-pill-warn">{kpis.weakHosts} At Risk</span>
               )}
@@ -370,6 +448,15 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
       </section>
 
       {/* Executive KPI Strip */}
+      <ScanPicker groups={scanGroups} value={scanFilter} onChange={setScanFilter} unit="host" inspectScan={inspectScan}>
+        {viewMode === 'hosts' && (
+          <label className="cbom-group-toggle">
+            <input type="checkbox" checked={groupByScan} onChange={(e) => setGroupByScan(e.target.checked)} />
+            Group by scan
+          </label>
+        )}
+      </ScanPicker>
+
       <section className="ov-kpi-grid" aria-label="Inventory key metrics">
         <div className="ov-kpi-card ov-kpi-blue">
           <div className="ov-kpi-top">
@@ -377,7 +464,10 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
             <span className="ov-kpi-tag">Discovered</span>
           </div>
           <strong className="ov-kpi-val">{kpis.totalHosts}</strong>
-          <small className="ov-kpi-sub">Individual IPs &amp; endpoints flattened</small>
+          <small className="ov-kpi-sub">
+            {selectedGroup ? `Found by ${selectedGroup.id}` : 'Individual IPs & endpoints'}
+            {kpis.missing > 0 ? ` · ${kpis.missing} not in newer scan` : ''}
+          </small>
         </div>
 
         <div className="ov-kpi-card cbom-kpi-emerald">
@@ -386,7 +476,7 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
             <span className="ov-kpi-tag">Protected</span>
           </div>
           <strong className="ov-kpi-val">{kpis.encryptedHosts}</strong>
-          <small className="ov-kpi-sub">Hosts with active TLS/SSL</small>
+          <small className="ov-kpi-sub">{kpis.totalHosts ? `${Math.round((kpis.encryptedHosts / kpis.totalHosts) * 100)}% of hosts use TLS/SSL` : 'No hosts'}</small>
         </div>
 
         <div className="ov-kpi-card ov-kpi-critical">
@@ -517,6 +607,7 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
                 <thead>
                   <tr>
                     <th>Host / IP &amp; Application</th>
+                    <th>Found by scan</th>
                     <th>Category &amp; Ports</th>
                     <th>Protocols</th>
                     <th>Algorithms &amp; Cert Key</th>
@@ -525,8 +616,37 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {hostsPaged.pageItems.map((h) => (
-                    <tr key={h.key}>
+                  {hostsPaged.pageItems.map((h, i) => {
+                    const gid = h.primaryScanId || 'NONE';
+                    const prev = hostsPaged.pageItems[i - 1];
+                    const showGroup = groupByScan && (!prev || (prev.primaryScanId || 'NONE') !== gid);
+                    const g = groupOrder.get(gid);
+                    return (
+                    <React.Fragment key={h.key}>
+                    {showGroup && (
+                      <tr className="cbom-scan-group-tr">
+                        <td colSpan={7}>
+                          <div className="cbom-scan-group">
+                            <strong>{gid === 'NONE' ? 'Not scanned yet' : gid}</strong>
+                            {h.primaryScan ? (
+                              <>
+                                <code className="hist-id-chip">{scanTarget(h.primaryScan)}</code>
+                                <span>{h.primaryScan.status}</span>
+                                <span>·</span>
+                                <span>{shortWhen(h.primaryScan.completed_at || h.primaryScan.created_at)} UTC</span>
+                              </>
+                            ) : gid !== 'NONE' ? (
+                              <span className="cbom-scan-gone">Scan was deleted; these hosts are from its results</span>
+                            ) : null}
+                            <span className="cbom-scan-group-count">{g?.count ?? 0} host{g?.count === 1 ? '' : 's'}</span>
+                            {h.primaryScan && (
+                              <button type="button" className="cbom-act-btn" onClick={() => inspectScan(gid)}>Open scan ↗</button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                    <tr>
                       <td>
                         <div className="cbom-asset-cell">
                           <strong className="ov-cell-strong">{h.host}</strong>
@@ -536,6 +656,33 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
                             <span>{h.hosting}</span>
                           </div>
                         </div>
+                      </td>
+                      <td>
+                        {h.primaryScanId ? (
+                          <div className="cbom-scan-cell">
+                            {h.primaryScan ? (
+                              <button type="button" className="cbom-scan-link" onClick={() => inspectScan(h.primaryScanId)}>{h.primaryScanId}</button>
+                            ) : (
+                              <span className="cbom-scan-id-gone" title="This scan was deleted">{h.primaryScanId}</span>
+                            )}
+                            <small>
+                              {h.primaryScan
+                                ? scanTarget(h.primaryScan) === h.host ? 'Direct scan' : `Found in ${scanTarget(h.primaryScan)}`
+                                : 'Scan deleted'}
+                              {h.lastObserved ? ` · ${shortWhen(h.lastObserved)}` : ''}
+                            </small>
+                            {h.scanIds.length > 1 && (
+                              <small title={h.scanIds.join(', ')}>Also in {h.scanIds.filter((id) => id !== h.primaryScanId).join(', ')}</small>
+                            )}
+                            {h.missingInNewer && (
+                              <span className="cbom-weak-badge" title={`${h.missingInNewer.id} scanned ${scanTarget(h.missingInNewer)} on ${shortWhen(h.missingInNewer.completed_at)} UTC and did not report this host.`}>
+                                Not found in {h.missingInNewer.id}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="muted">Not scanned</span>
+                        )}
                       </td>
                       <td>
                         <div className="cbom-cat-cell">
@@ -595,11 +742,11 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
                         </div>
                       </td>
                       <td>
-                        {h.scanId ? (
+                        {h.primaryScan ? (
                           <button
                             type="button"
                             className="cbom-act-btn primary"
-                            onClick={() => inspectScan(h.scanId)}
+                            onClick={() => inspectScan(h.primaryScanId)}
                           >
                             Inspect ↗
                           </button>
@@ -608,7 +755,9 @@ export default function CryptoInventoryPage({ assets, inspectScan }) {
                         )}
                       </td>
                     </tr>
-                  ))}
+                    </React.Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

@@ -1,91 +1,79 @@
 import React, { useMemo, useState } from 'react';
 import { sevBadge } from '../utils/uiHelpers.js';
 import TablePagination, { usePagination } from '../components/TablePagination.jsx';
+import ScanPicker from '../components/ScanPicker.jsx';
+import { groupByScanId } from '../utils/scanScope.js';
+import { STATE_LABEL, buildRiskRows } from '../utils/riskRows.js';
 
-function inferChannel(r) {
-  const ch = String(r.payload?.channel || r.channel || '').trim();
-  if (ch) return ch;
-  const hay = `${r.rule_id || ''} ${r.component || ''} ${r.payload?.title || ''}`.toLowerCase();
-  if (hay.includes('quantum') || hay.includes('pqc') || hay.includes('hndl') || hay.includes('ml-kem') || hay.includes('kyber')) {
-    return 'Quantum';
-  }
-  return 'Classical';
-}
-
-function stateTone(state) {
-  const s = String(state || 'Open').toLowerCase();
-  if (s.includes('resolv') || s.includes('mitigat') || s.includes('closed')) return 'resolved';
-  if (s.includes('progress') || s.includes('remediat')) return 'progress';
-  return 'open';
-}
-
-export default function RiskRegisterPage({ risks = [], updateTreatment }) {
+export default function RiskRegisterPage({ risks = [], updateTreatment, enterpriseData, assets = [], scans = [], inspectScan }) {
   const [sevFilter, setSevFilter] = useState('ALL');
-  const [channelFilter, setChannelFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState('ALL');
   const [stateFilter, setStateFilter] = useState('ALL');
+  const [scanFilter, setScanFilter] = useState('ALL');
+  const [showStale, setShowStale] = useState(false);
   const [search, setSearch] = useState('');
   const [expandedId, setExpandedId] = useState(null);
 
-  const enriched = useMemo(
-    () =>
-      (risks || []).map((r) => {
-        const channel = inferChannel(r);
-        const eff = r.effective_severity || r.automated_severity || 'Unknown';
-        const auto = r.automated_severity || 'Unknown';
-        const state = r.state || 'Open';
-        return {
-          ...r,
-          channel,
-          isQuantum: channel.toLowerCase().includes('quantum'),
-          effSev: eff,
-          autoSev: auto,
-          stateLabel: state,
-          stateClass: stateTone(state),
-          title: r.payload?.title || r.payload?.summary || r.component || r.rule_id,
-          description: r.payload?.description || r.payload?.message || '',
-          remediation: r.payload?.remediation || r.payload?.recommendation || '',
-        };
-      }),
-    [risks]
+  const scansById = useMemo(() => new Map(scans.map((s) => [s.id, s])), [scans]);
+
+  const { rows, staleCount } = useMemo(
+    () => buildRiskRows({ risks, enterpriseData, assets, showStale }),
+    [risks, enterpriseData, assets, showStale]
+  );
+
+  const scanGroups = useMemo(() => {
+    const counts = new Map();
+    for (const r of rows) for (const id of r.scanIds.length ? r.scanIds : ['NONE']) counts.set(id, (counts.get(id) || 0) + 1);
+    return groupByScanId([...counts.keys()].map((id) => ({ scanId: id })), scansById).map((g) => ({ ...g, count: counts.get(g.id) }));
+  }, [rows, scansById]);
+
+  const scoped = useMemo(
+    () => (scanFilter === 'ALL' ? rows : rows.filter((r) => (r.scanIds.length ? r.scanIds : ['NONE']).includes(scanFilter))),
+    [rows, scanFilter]
   );
 
   const kpis = useMemo(() => {
-    const total = enriched.length;
-    const critical = enriched.filter((r) => r.effSev.toLowerCase() === 'critical').length;
-    const high = enriched.filter((r) => r.effSev.toLowerCase() === 'high').length;
-    const quantum = enriched.filter((r) => r.isQuantum).length;
-    const resolved = enriched.filter((r) => r.stateClass === 'resolved').length;
-    const inProgress = enriched.filter((r) => r.stateClass === 'progress').length;
-    const open = total - resolved - inProgress;
-    return { total, critical, high, quantum, resolved, inProgress, open };
-  }, [enriched]);
+    const open = scoped.filter((r) => r.stateClass !== 'resolved');
+    const hostsOf = (list) => new Set(list.map((r) => r.asset_id)).size;
+    return {
+      total: scoped.length,
+      open: open.length,
+      critical: open.filter((r) => r.sev.toLowerCase() === 'critical').length,
+      quantumHosts: hostsOf(open.filter((r) => r.issue === 'kex')),
+      certs: open.filter((r) => r.type === 'Certificate').length,
+      resolved: scoped.filter((r) => r.stateClass === 'resolved').length,
+      inProgress: scoped.filter((r) => r.stateClass === 'progress').length,
+      hosts: hostsOf(open),
+    };
+  }, [scoped]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return enriched.filter((r) => {
-      if (sevFilter !== 'ALL' && r.effSev.toLowerCase() !== sevFilter.toLowerCase()) return false;
-      if (channelFilter === 'QUANTUM' && !r.isQuantum) return false;
-      if (channelFilter === 'CLASSICAL' && r.isQuantum) return false;
+    return scoped.filter((r) => {
+      if (sevFilter !== 'ALL' && r.sev.toLowerCase() !== sevFilter.toLowerCase()) return false;
+      if (typeFilter !== 'ALL' && r.type !== typeFilter) return false;
       if (stateFilter !== 'ALL' && r.stateClass !== stateFilter) return false;
       if (q) {
-        const hay = [
-          r.asset_id, r.rule_id, r.component, r.title, r.description,
-          r.channel, r.effSev, r.autoSev, r.stateLabel,
-        ].join(' ').toLowerCase();
+        const hay = [r.asset_id, r.app, r.label, r.detail, r.where.join(' '), r.type, r.sev, r.rules.join(' '), r.scanIds.join(' ')].join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [enriched, sevFilter, channelFilter, stateFilter, search]);
+  }, [scoped, sevFilter, typeFilter, stateFilter, search]);
 
   const paged = usePagination(filtered, 10);
+  const types = [...new Set(rows.map((r) => r.type))].sort();
+
+  const setState = (r, state) => {
+    updateTreatment(r.ids, state);
+  };
 
   const exportCsv = () => {
-    const header = ['ID', 'Asset', 'Rule', 'Component', 'Channel', 'Automated Severity', 'Effective Severity', 'State', 'First Seen', 'Last Seen'];
+    const header = ['Asset', 'Application', 'Issue', 'Detail', 'Where', 'Type', 'Severity', 'State', 'Found by scan', 'Fix', 'Rules', 'First seen', 'Last seen'];
     const lines = [
       header.join(','),
       ...filtered.map((r) =>
-        [r.id, r.asset_id, r.rule_id, r.component, r.channel, r.autoSev, r.effSev, r.stateLabel, r.first_seen || '', r.last_seen || '']
+        [r.asset_id, r.app, r.label, r.detail, r.where.join(' '), r.type, r.sev, STATE_LABEL[r.stateClass], r.scanIds.join(' '), r.fix, r.rules.join(' '), r.firstSeen || '', r.lastSeen || '']
           .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
           .join(',')
       ),
@@ -94,94 +82,94 @@ export default function RiskRegisterPage({ risks = [], updateTreatment }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'zeno-quantum-risk-register.csv';
+    a.download = 'zeno-risk-register.csv';
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
   };
 
+  const ScanLinks = ({ ids }) => (
+    <div className="cbom-scan-cell">
+      {ids.length ? (
+        ids.slice(0, 2).map((id) =>
+          scansById.get(id) ? (
+            <button key={id} type="button" className="cbom-scan-link" onClick={(e) => { e.stopPropagation(); inspectScan?.(id); }}>{id}</button>
+          ) : (
+            <span key={id} className="cbom-scan-id-gone" title="This scan was deleted">{id}</span>
+          )
+        )
+      ) : (
+        <span className="muted">—</span>
+      )}
+      {ids.length > 2 && <small>+{ids.length - 2} more</small>}
+    </div>
+  );
+
   return (
     <div className="eng-shell">
-      {/* Executive Hero Banner */}
       <section className="eng-hero">
         <div className="eng-hero-grid" aria-hidden="true" />
         <div className="eng-hero-top">
           <div className="eng-hero-copy">
             <span className="eng-kicker">
               <span className="eng-kicker-dot" />
-              03 DIAGNOSE · QUANTUM &amp; CRYPTOGRAPHIC RISK REGISTER
+              03 DIAGNOSE · RISK REGISTER
             </span>
-            <h2>Quantum Risk Register &amp; Treatment</h2>
-
+            <h2>Quantum Risk Register</h2>
           </div>
           <div className="diw-hero-actions">
             <div className="diw-hero-meta">
-              <span className="diw-hero-pill">{kpis.total} Total Risks</span>
               <span className="diw-hero-pill cbom-pill-warn">{kpis.open} Open</span>
               <span className="diw-hero-pill">{kpis.inProgress} In Progress</span>
               <span className="diw-hero-pill diw-hero-pill-live">{kpis.resolved} Resolved</span>
             </div>
             <div className="ov-hero-btns">
-              <button type="button" className="diw-hero-cta" onClick={exportCsv}>
-                Export Register CSV
-              </button>
+              <button type="button" className="diw-hero-cta" onClick={exportCsv}>Export CSV</button>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Executive KPI Strip */}
+      <ScanPicker groups={scanGroups} value={scanFilter} onChange={setScanFilter} unit="risk" inspectScan={inspectScan}>
+        {staleCount > 0 && (
+          <label className="cbom-group-toggle" title="Risks an earlier scan found that the latest scan no longer reports">
+            <input type="checkbox" checked={showStale} onChange={(e) => setShowStale(e.target.checked)} />
+            Show {staleCount} no longer seen
+          </label>
+        )}
+      </ScanPicker>
+
       <section className="ov-kpi-grid" aria-label="Risk register metrics">
         <div className="ov-kpi-card ov-kpi-blue">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Total Findings</span>
-            <span className="ov-kpi-tag">Register</span>
-          </div>
-          <strong className="ov-kpi-val">{kpis.total}</strong>
-          <small className="ov-kpi-sub">Active &amp; tracked risk records</small>
+          <div className="ov-kpi-top"><span className="ov-kpi-label">Open Risks</span><span className="ov-kpi-tag">Register</span></div>
+          <strong className="ov-kpi-val">{kpis.open}</strong>
+          <small className="ov-kpi-sub">On {kpis.hosts} asset{kpis.hosts === 1 ? '' : 's'}</small>
         </div>
-
         <div className="ov-kpi-card ov-kpi-critical">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Critical</span>
-            <span className="ov-kpi-tag">P0</span>
-          </div>
+          <div className="ov-kpi-top"><span className="ov-kpi-label">Critical</span><span className="ov-kpi-tag">Fix first</span></div>
           <strong className="ov-kpi-val">{kpis.critical}</strong>
-          <small className="ov-kpi-sub">Immediate remediation priority</small>
+          <small className="ov-kpi-sub">Open risks rated critical</small>
         </div>
-
-        <div className="ov-kpi-card ov-kpi-high">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">High</span>
-            <span className="ov-kpi-tag">P1</span>
-          </div>
-          <strong className="ov-kpi-val">{kpis.high}</strong>
-          <small className="ov-kpi-sub">Elevated cryptographic risk</small>
-        </div>
-
         <div className="ov-kpi-card ov-kpi-quantum">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Quantum / HNDL</span>
-            <span className="ov-kpi-tag">PQC</span>
-          </div>
-          <strong className="ov-kpi-val">{kpis.quantum}</strong>
-          <small className="ov-kpi-sub">Post-quantum migration risks</small>
+          <div className="ov-kpi-top"><span className="ov-kpi-label">No Quantum-Safe Key Exchange</span><span className="ov-kpi-tag">HNDL</span></div>
+          <strong className="ov-kpi-val">{kpis.quantumHosts}</strong>
+          <small className="ov-kpi-sub">Assets whose traffic can be recorded now and decrypted later</small>
         </div>
-
+        <div className="ov-kpi-card ov-kpi-high">
+          <div className="ov-kpi-top"><span className="ov-kpi-label">Certificate Issues</span><span className="ov-kpi-tag">X.509</span></div>
+          <strong className="ov-kpi-val">{kpis.certs}</strong>
+          <small className="ov-kpi-sub">Expired, self-signed or short keys</small>
+        </div>
         <div className="ov-kpi-card cbom-kpi-emerald">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Resolved</span>
-            <span className="ov-kpi-tag">Treatment</span>
-          </div>
+          <div className="ov-kpi-top"><span className="ov-kpi-label">Resolved</span><span className="ov-kpi-tag">Treatment</span></div>
           <strong className="ov-kpi-val">{kpis.resolved}</strong>
-          <small className="ov-kpi-sub">{kpis.inProgress} currently in progress</small>
+          <small className="ov-kpi-sub">{kpis.inProgress} in progress</small>
         </div>
       </section>
 
-      {/* Filters & Search */}
       <section className="cbom-filter-panel">
-        <div className="cbom-cat-tabs" role="tablist" aria-label="Filter by effective severity">
+        <div className="cbom-cat-tabs" role="tablist" aria-label="Filter by severity">
           {['ALL', 'Critical', 'High', 'Medium', 'Low'].map((sev) => (
             <button
               key={sev}
@@ -195,19 +183,17 @@ export default function RiskRegisterPage({ risks = [], updateTreatment }) {
             </button>
           ))}
         </div>
-
         <div className="cbom-filter-controls">
           <input
             type="search"
             className="diw-search cbom-search"
-            placeholder="Search asset, rule ID, component, channel, or description..."
+            placeholder="Search asset, issue, endpoint, scan..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <select value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)} aria-label="Filter by channel">
-            <option value="ALL">All Channels</option>
-            <option value="QUANTUM">Quantum / PQC</option>
-            <option value="CLASSICAL">Classical TLS</option>
+          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} aria-label="Filter by type">
+            <option value="ALL">All Types</option>
+            {types.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
           <select value={stateFilter} onChange={(e) => setStateFilter(e.target.value)} aria-label="Filter by state">
             <option value="ALL">All States</option>
@@ -218,157 +204,132 @@ export default function RiskRegisterPage({ risks = [], updateTreatment }) {
         </div>
       </section>
 
-      {/* Main Risk Register Table */}
       <section className="eng-panel">
         <div className="eng-panel-head">
           <span className="eng-badge-num">01</span>
           <div className="ov-panel-title-wrap">
-            <h3>Active Risk Findings &amp; Remediation Controls</h3>
-            <p>Click any risk row to inspect evidence details, remediation guidance, and treatment history.</p>
+            <h3>Risks</h3>
+            <p>One row per problem on each asset, most severe first. Click a row for why it matters and how to fix it.</p>
           </div>
-          <span className="eng-count-pill">{filtered.length} of {enriched.length} shown</span>
+          <span className="eng-count-pill">{filtered.length} of {scoped.length}</span>
         </div>
 
         {filtered.length === 0 ? (
           <div className="ov-empty-state">
-            <strong>No risk findings match your current filters</strong>
-            <p>Clear filters or run a discovery scan to populate the Quantum Risk Register.</p>
+            <strong>No risks match the current filters</strong>
+            <p>Clear the filters or run a scan.</p>
           </div>
         ) : (
           <>
-          <div className="table cbom-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Asset &amp; Rule</th>
-                  <th>Component &amp; Channel</th>
-                  <th>Automated</th>
-                  <th>Effective</th>
-                  <th>State</th>
-                  <th>Treatment</th>
-                </tr>
-              </thead>
-              <tbody>
-                {paged.pageItems.map((r) => {
-                  const isOpen = expandedId === r.id;
-                  return (
-                    <React.Fragment key={r.id}>
-                      <tr
-                        className={`cbom-row ${isOpen ? 'is-open' : ''}`}
-                        onClick={() => setExpandedId(isOpen ? null : r.id)}
-                      >
-                        <td>
-                          <div className="cbom-asset-cell">
-                            <strong className="ov-cell-strong">{r.asset_id}</strong>
-                            <div className="cbom-asset-meta">
-                              <code className="hist-id-chip">{r.rule_id}</code>
-                              {r.severity_override && (
-                                <span className="rr-override-tag">Override Active</span>
-                              )}
-                            </div>
-                          </div>
-                        </td>
-                        <td>
-                          <div className="cbom-asset-cell">
-                            <span className="ov-cell-muted">{r.component}</span>
-                            <div>
-                              <span className={`ov-chan-chip ${r.isQuantum ? 'quantum' : 'classical'}`}>
-                                {r.channel}
-                              </span>
-                            </div>
-                          </div>
-                        </td>
-                        <td><span className={sevBadge(r.autoSev)}>{r.autoSev}</span></td>
-                        <td><span className={sevBadge(r.effSev)}>{r.effSev}</span></td>
-                        <td>
-                          <span className={`rr-state-pill state-${r.stateClass}`}>
-                            {r.stateLabel}
-                          </span>
-                        </td>
-                        <td onClick={(e) => e.stopPropagation()}>
-                          <div className="cbom-actions">
-                            {r.stateClass !== 'progress' && (
-                              <button
-                                type="button"
-                                className="cbom-act-btn"
-                                onClick={() => updateTreatment(r.id, 'In Progress')}
-                              >
-                                In Progress
-                              </button>
-                            )}
-                            {r.stateClass !== 'resolved' ? (
-                              <button
-                                type="button"
-                                className="cbom-act-btn primary"
-                                onClick={() => updateTreatment(r.id, 'Resolved')}
-                              >
-                                Resolve
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="cbom-act-btn"
-                                onClick={() => updateTreatment(r.id, 'Open')}
-                              >
-                                Reopen
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-
-                      {isOpen && (
-                        <tr className="cbom-detail-tr">
-                          <td colSpan={6}>
-                            <div className="cbom-detail-box">
-                              <div className="cbom-detail-grid">
-                                <div className="cbom-detail-card">
-                                  <h4>Finding Evidence &amp; Guidance</h4>
-                                  <dl className="cbom-dl">
-                                    <div><dt>Risk ID</dt><dd><code>{r.id}</code></dd></div>
-                                    <div><dt>Title</dt><dd>{r.title}</dd></div>
-                                    {r.description && <div><dt>Details</dt><dd>{r.description}</dd></div>}
-                                    {r.remediation && <div><dt>Remediation</dt><dd>{r.remediation}</dd></div>}
-                                    <div><dt>First Observed</dt><dd>{r.first_seen || '—'}</dd></div>
-                                    <div><dt>Last Observed</dt><dd>{r.last_seen || '—'}</dd></div>
-                                  </dl>
-                                </div>
-
-                                <div className="cbom-detail-card">
-                                  <h4>Treatment &amp; Override Audit</h4>
-                                  <dl className="cbom-dl">
-                                    <div><dt>Current State</dt><dd>{r.stateLabel}</dd></div>
-                                    <div><dt>Updated By</dt><dd>{r.treatment?.actor || 'System'}</dd></div>
-                                    <div><dt>Last Updated</dt><dd>{r.treatment?.updated_at || '—'}</dd></div>
-                                    {r.treatment?.owner && <div><dt>Owner</dt><dd>{r.treatment.owner}</dd></div>}
-                                    {r.treatment?.notes && <div><dt>Notes</dt><dd>{r.treatment.notes}</dd></div>}
-                                    {r.severity_override && (
-                                      <>
-                                        <div><dt>Override Justification</dt><dd>{r.severity_override.justification}</dd></div>
-                                        <div><dt>Override Expires</dt><dd>{r.severity_override.expires_at}</dd></div>
-                                      </>
-                                    )}
-                                  </dl>
-                                </div>
+            <div className="table cbom-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Asset</th>
+                    <th>Issue</th>
+                    <th>Type</th>
+                    <th>Severity</th>
+                    {scanFilter === 'ALL' && <th>Found by scan</th>}
+                    <th>State</th>
+                    <th>Treatment</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paged.pageItems.map((r) => {
+                    const isOpen = expandedId === r.id;
+                    return (
+                      <React.Fragment key={r.id}>
+                        <tr className={`cbom-row ${isOpen ? 'is-open' : ''}`} onClick={() => setExpandedId(isOpen ? null : r.id)}>
+                          <td>
+                            <div className="cbom-asset-cell">
+                              <strong className="ov-cell-strong">{r.asset_id}</strong>
+                              <div className="cbom-asset-meta">
+                                {r.isRange && <span className="cbom-app-tag">Subnet</span>}
+                                {r.app && <span className="cbom-app-tag">{r.app}</span>}
+                                {!r.observed && <span className="rr-override-tag">No longer seen</span>}
                               </div>
                             </div>
                           </td>
+                          <td>
+                            <div className="cbom-asset-cell" style={{ maxWidth: 360, whiteSpace: 'normal' }}>
+                              <strong className="ov-cell-strong">{r.label}</strong>
+                              {(r.detail || r.where.length > 0) && (
+                                <small className="cbom-algo-sub">
+                                  {[r.detail, r.where.length ? `on ${r.where.join(', ')}` : ''].filter(Boolean).join(' · ')}
+                                </small>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            <span className={`ov-chan-chip ${r.type === 'Quantum' ? 'quantum' : 'classical'}`}>{r.type}</span>
+                          </td>
+                          <td>
+                            <span className={sevBadge(r.sev)}>{r.sev}</span>
+                            {r.override && <div><span className="rr-override-tag">Override</span></div>}
+                          </td>
+                          {scanFilter === 'ALL' && <td><ScanLinks ids={r.scanIds} /></td>}
+                          <td><span className={`rr-state-pill state-${r.stateClass}`}>{STATE_LABEL[r.stateClass]}</span></td>
+                          <td onClick={(e) => e.stopPropagation()}>
+                            <div className="cbom-actions">
+                              {r.stateClass === 'open' && (
+                                <button type="button" className="cbom-act-btn" onClick={() => setState(r, 'In Progress')}>In Progress</button>
+                              )}
+                              {r.stateClass !== 'resolved' ? (
+                                <button type="button" className="cbom-act-btn primary" onClick={() => setState(r, 'Resolved')}>Resolve</button>
+                              ) : (
+                                <button type="button" className="cbom-act-btn" onClick={() => setState(r, 'Open')}>Reopen</button>
+                              )}
+                            </div>
+                          </td>
                         </tr>
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <TablePagination
-            page={paged.page}
-            totalPages={paged.totalPages}
-            total={paged.total}
-            pageSize={paged.pageSize}
-            onPageChange={paged.setPage}
-            onPageSizeChange={paged.setPageSize}
-          />
+
+                        {isOpen && (
+                          <tr className="cbom-detail-tr">
+                            <td colSpan={scanFilter === 'ALL' ? 7 : 6}>
+                              <div className="cbom-detail-box">
+                                <div className="cbom-detail-grid">
+                                  <div className="cbom-detail-card">
+                                    <h4>Why it matters &amp; fix</h4>
+                                    <dl className="cbom-dl">
+                                      {r.why && <div><dt>Why</dt><dd>{r.why}</dd></div>}
+                                      {r.fix && <div><dt>Fix</dt><dd>{r.fix}</dd></div>}
+                                      {r.sources.length > 0 && (
+                                        <div><dt>Reference</dt><dd>{r.sources.map((s) => `${s.authority} ${s.document}`).join('; ')}</dd></div>
+                                      )}
+                                    </dl>
+                                  </div>
+                                  <div className="cbom-detail-card">
+                                    <h4>Tracking</h4>
+                                    <dl className="cbom-dl">
+                                      <div><dt>First seen</dt><dd>{String(r.firstSeen || '—').replace('T', ' ').slice(0, 16)}</dd></div>
+                                      <div><dt>Last seen</dt><dd>{String(r.lastSeen || '—').replace('T', ' ').slice(0, 16)}</dd></div>
+                                      {r.treatment && (
+                                        <div><dt>Updated</dt><dd>{`${r.treatment.actor || 'System'} · ${String(r.treatment.updated_at || '').replace('T', ' ').slice(0, 16)}`}</dd></div>
+                                      )}
+                                      {r.treatment?.notes && <div><dt>Notes</dt><dd>{r.treatment.notes}</dd></div>}
+                                      {r.override && <div><dt>Override</dt><dd>{r.override.justification} (until {r.override.expires_at})</dd></div>}
+                                      <div><dt>Rules</dt><dd><code>{r.rules.join(', ')}</code></dd></div>
+                                    </dl>
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <TablePagination
+              page={paged.page}
+              totalPages={paged.totalPages}
+              total={paged.total}
+              pageSize={paged.pageSize}
+              onPageChange={paged.setPage}
+              onPageSizeChange={paged.setPageSize}
+            />
           </>
         )}
       </section>

@@ -1,222 +1,55 @@
 import React, { useMemo, useState } from 'react';
+import ScanPicker from '../components/ScanPicker.jsx';
+import { groupByScanId, scanTarget, shortWhen } from '../utils/scanScope.js';
+import { DOMAINS, REQUIREMENTS, evaluate, statusOf } from '../utils/targetRequirements.js';
 
-function parseTokens(str) {
-  if (!str || str === 'N/A' || str === 'None' || str === 'Disabled') return [];
-  return Array.from(
-    new Set(
-      String(str)
-        .split(',')
-        .map((s) => s.trim())
-        .filter((s) => s && s !== 'N/A' && s !== 'None' && s !== 'Disabled')
-    )
-  );
-}
+const STATUS_TONE = { ok: 'hybrid', warn: 'conventional', bad: 'notls', na: 'unassessed' };
 
-function isExpiredOrEpoch(dateStr) {
-  if (!dateStr || dateStr === 'N/A' || dateStr === '-') return false;
-  const ts = Date.parse(dateStr);
-  return Number.isFinite(ts) && ts < Date.now();
-}
-
-function extractFlatHosts(assets) {
-  const map = new Map();
-  for (const a of assets || []) {
-    const latest = a.latest || null;
-    const sub = latest?.discovered_hosts || [];
-    const items = sub.length > 0
-      ? sub.map((h) => ({
-        ip: h.host || h.ip || a.id,
-        openPorts: (h.open_ports || []).map((p) => Number(typeof p === 'object' ? p.port : p)),
-        cs: h.crypto_summary || {},
-        certs: (h.certificates || []).filter((c) => c.type !== 'short'),
-        hybridGroups: h.hybrid_groups || [],
-      }))
-      : [
-        {
-          ip: a.id,
-          openPorts: latest?.discovered_open_ports || (a.port > 0 ? [a.port] : []),
-          cs: latest?.crypto_summary || {},
-          certs: (latest?.certificates || []).filter((c) => c.type !== 'short'),
-          hybridGroups: latest?.hybrid_groups || [],
-        },
-      ];
-
-    for (const it of items) {
-      const protos = [...parseTokens(it.cs.ssl_version), ...parseTokens(it.cs.tls_version)];
-      const hasTls = protos.length > 0 || it.certs.length > 0;
-      const existing = map.get(it.ip);
-      if (!existing || (hasTls && !existing.hasTls)) {
-        map.set(it.ip, { ...it, protos, hasTls });
-      }
-    }
-  }
-  return Array.from(map.values()).sort((a, b) => a.ip.localeCompare(b.ip));
-}
-
-function evaluateRequirements(assets) {
-  const hosts = extractFlatHosts(assets);
-  const tlsHosts = hosts.filter((h) => h.hasTls);
-
-  const deprecatedProtoHosts = hosts
-    .filter((h) => h.protos.some((p) => /ssl|1\.0|1\.1/i.test(p)))
-    .map((h) => h.ip);
-
-  const plaintextHosts = hosts
-    .filter((h) => !h.hasTls && h.openPorts.some((p) => [80, 8080].includes(p)))
-    .map((h) => h.ip);
-
-  const weakCipherHosts = hosts
-    .filter((h) => /RC4|DES|3DES|NULL|EXPORT/i.test(String(h.cs.weak_algorithms_detected || '')))
-    .map((h) => h.ip);
-
-  const weakKeyHosts = hosts
-    .filter((h) => String(h.cs.certificate_key_length || '').includes('1024'))
-    .map((h) => h.ip);
-
-  const weakSigHosts = hosts
-    .filter((h) => /md5|sha1/i.test(String(h.cs.certificate_signature_algorithm || '')))
-    .map((h) => h.ip);
-
-  const invalidCertHosts = hosts
-    .filter((h) => isExpiredOrEpoch(h.cs.certificate_expiry_date))
-    .map((h) => h.ip);
-
-  // Detect shared certs (same subject + issuer + expiry across >1 host)
-  const certUse = new Map();
-  for (const h of hosts) {
-    for (const c of h.certs) {
-      const key = `${c.subject || ''}|${c.not_valid_before || ''}|${c.not_valid_after || ''}`;
-      if (!certUse.has(key)) certUse.set(key, new Set());
-      certUse.get(key).add(h.ip);
-    }
-  }
-  const sharedCertHosts = Array.from(
-    new Set(
-      Array.from(certUse.values())
-        .filter((s) => s.size > 1)
-        .flatMap((s) => Array.from(s))
-    )
-  ).sort();
-
-  const nonPqcTlsHosts = tlsHosts
-    .filter((h) => (h.hybridGroups || []).length === 0)
-    .map((h) => h.ip);
-
-  const requirements = [
-    {
-      id: 'REQ-TLS-01',
-      domain: 'Transport',
-      standard: 'NIST SP 800-52r2 / NCA NCS',
-      title: 'Eliminate Deprecated SSL/TLS Protocols',
-      target: 'TLS 1.2 minimum; TLS 1.3 preferred (zero SSLv3, TLS 1.0, TLS 1.1)',
-      priority: 'Critical',
-      impacted: deprecatedProtoHosts,
-      status: deprecatedProtoHosts.length === 0 ? 'Compliant' : 'Gap Detected',
-      action: 'Disable SSL 3.0, TLS 1.0, and TLS 1.1 on all routers, embedded appliances, and web gateways.',
-    },
-    {
-      id: 'REQ-TLS-02',
-      domain: 'Transport',
-      standard: 'NCA NCS / Zero Trust',
-      title: 'Enforce Encryption in Transit on Web Services',
-      target: 'HTTPS / TLS enabled on all HTTP endpoints (redirect port 80 -> 443)',
-      priority: 'High',
-      impacted: plaintextHosts,
-      status: plaintextHosts.length === 0 ? 'Compliant' : 'Gap Detected',
-      action: 'Provision TLS certificates on plaintext HTTP hosts or decommission unused port 80 listeners.',
-    },
-    {
-      id: 'REQ-CIP-01',
-      domain: 'Ciphers',
-      standard: 'NIST SP 800-52r2',
-      title: 'AEAD-Only Modern Cipher Suites',
-      target: 'AES-256-GCM / AES-128-GCM / ChaCha20-Poly1305 (zero RC4, DES, 3DES, NULL)',
-      priority: 'Critical',
-      impacted: weakCipherHosts,
-      status: weakCipherHosts.length === 0 ? 'Compliant' : 'Gap Detected',
-      action: 'Remove RC4, DES, 3DES (Sweet32), and MD5-MAC cipher suites from server TLS configurations.',
-    },
-    {
-      id: 'REQ-PKI-01',
-      domain: 'Certificates',
-      standard: 'NIST SP 800-57 Part 1',
-      title: 'Minimum Public-Key Strength (RSA >= 2048-bit / ECDSA P-256+)',
-      target: 'RSA-2048/3072 or ECDSA P-256/P-384 (zero 1024-bit RSA keys)',
-      priority: 'Critical',
-      impacted: weakKeyHosts,
-      status: weakKeyHosts.length === 0 ? 'Compliant' : 'Gap Detected',
-      action: 'Re-key all 1024-bit RSA endpoints with >= 2048-bit RSA or ECDSA P-256+ certificates.',
-    },
-    {
-      id: 'REQ-PKI-02',
-      domain: 'Certificates',
-      standard: 'CA/B Forum / NIST',
-      title: 'Strong Certificate Signature Hashing (SHA-256+)',
-      target: 'sha256WithRSAEncryption / ecdsa-with-SHA256+ (zero MD5 / SHA-1)',
-      priority: 'Critical',
-      impacted: weakSigHosts,
-      status: weakSigHosts.length === 0 ? 'Compliant' : 'Gap Detected',
-      action: 'Replace MD5/SHA-1 signed certificates and upgrade legacy root/intermediate CAs.',
-    },
-    {
-      id: 'REQ-PKI-03',
-      domain: 'Certificates',
-      standard: 'PKI Lifecycle Policy',
-      title: 'Valid Certificate Lifecycle & Accurate Device Clocks',
-      target: 'Active certificates within valid window (zero expired or 1969–1972 epoch-default dates)',
-      priority: 'High',
-      impacted: invalidCertHosts,
-      status: invalidCertHosts.length === 0 ? 'Compliant' : 'Gap Detected',
-      action: 'Synchronize NTP clocks on embedded devices and renew expired or epoch-default certificates.',
-    },
-    {
-      id: 'REQ-PKI-04',
-      domain: 'Certificates',
-      standard: 'Zero Trust PKI',
-      title: 'Unique Per-Endpoint Certificate Identity',
-      target: '1 unique keypair/certificate per endpoint (no shared device certificates)',
-      priority: 'Medium',
-      impacted: sharedCertHosts,
-      status: sharedCertHosts.length === 0 ? 'Compliant' : 'Gap Detected',
-      action: 'Issue unique device certificates per endpoint to prevent lateral compromise from shared private keys.',
-    },
-    {
-      id: 'REQ-PQC-01',
-      domain: 'Post-Quantum',
-      standard: 'NIST FIPS 203 (ML-KEM)',
-      title: 'Hybrid Post-Quantum Key Exchange Readiness',
-      target: 'TLS 1.3 with hybrid X25519MLKEM768 key exchange on high-sensitivity gateways',
-      priority: 'High',
-      impacted: nonPqcTlsHosts,
-      status: tlsHosts.length === 0 ? 'Not Assessed' : nonPqcTlsHosts.length === 0 ? 'Compliant' : 'Transition Required',
-      action: 'Upgrade TLS terminators to OpenSSL 3.5+ / BoringSSL / PQC-enabled load balancers supporting ML-KEM hybrid groups.',
-    },
-  ];
-
-  const allImpacted = new Set(requirements.flatMap((r) => r.impacted));
-  return { hosts, requirements, impactedHostCount: allImpacted.size };
-}
-
-export default function TargetRequirementsPage({ assets = [] }) {
+export default function TargetRequirementsPage({ enterpriseData, scans = [], inspectScan }) {
+  const [scanFilter, setScanFilter] = useState('ALL');
   const [domainFilter, setDomainFilter] = useState('ALL');
   const [expandedId, setExpandedId] = useState(null);
 
-  const { hosts, requirements, impactedHostCount } = useMemo(() => evaluateRequirements(assets), [assets]);
+  const scansById = useMemo(() => new Map(scans.map((s) => [s.id, s])), [scans]);
+  const services = enterpriseData?.services || [];
+  const certs = enterpriseData?.certificates?.items || [];
+  const keyReuse = enterpriseData?.certificates?.spki_key_reuse || [];
 
-  const passingCount = requirements.filter((r) => r.status === 'Compliant').length;
-  const failingCount = requirements.filter((r) => r.status === 'Gap Detected').length;
-  const transitionCount = requirements.filter((r) => r.status === 'Transition Required').length;
+  const perScan = useMemo(() => {
+    const by = new Map();
+    for (const s of services) {
+      if (!(s.port > 0)) continue;
+      const id = s.scan_id || 'NONE';
+      if (!by.has(id)) by.set(id, []);
+      by.get(id).push(s);
+    }
+    return groupByScanId([...by.keys()].map((id) => ({ scanId: id })), scansById).map((g) => {
+      const res = evaluate(by.get(g.id), certs, keyReuse);
+      return { ...g, count: res.endpoints, res };
+    });
+  }, [services, certs, keyReuse, scansById]);
 
-  const filtered = domainFilter === 'ALL'
-    ? requirements
-    : requirements.filter((r) => r.domain === domainFilter);
+  const selected = scanFilter === 'ALL' ? null : perScan.find((g) => g.id === scanFilter) || null;
+  const all = useMemo(() => evaluate(services, certs, keyReuse), [services, certs, keyReuse]);
+  const res = selected ? selected.res : all;
+
+  const reqs = REQUIREMENTS.map((r) => ({ ...r, status: statusOf(res, r.id), impacted: res.fails[r.id], checked: res.checked[r.id] }));
+  const met = reqs.filter((r) => r.status[0] === 'ok').length;
+  const gaps = reqs.filter((r) => r.status[0] === 'bad' || r.status[0] === 'warn').length;
+  const applicable = reqs.filter((r) => r.status[0] !== 'na').length;
+  const filtered = domainFilter === 'ALL' ? reqs : reqs.filter((r) => r.domain === domainFilter);
+
+  const pickScan = (id) => {
+    setScanFilter(id);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const exportCsv = () => {
-    const header = ['Requirement ID', 'Domain', 'Standard', 'Requirement', 'Target State', 'Priority', 'Status', 'Impacted Count', 'Impacted Hosts'];
+    const header = ['Scan', 'Domain', 'Requirement', 'Target', 'Standard', 'Priority', 'Status', 'Endpoints failing', 'Endpoints checked', 'Failing endpoints'];
     const lines = [
       header.join(','),
       ...filtered.map((r) =>
-        [r.id, r.domain, r.standard, r.title, r.target, r.priority, r.status, r.impacted.length, r.impacted.join('; ')]
+        [selected ? selected.id : 'All scans', r.domain, r.title, r.target, r.standard, r.priority, r.status[1], r.impacted.length, r.checked, r.impacted.join(' ')]
           .map((v) => `"${String(v).replace(/"/g, '""')}"`)
           .join(',')
       ),
@@ -225,97 +58,73 @@ export default function TargetRequirementsPage({ assets = [] }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'zeno-target-cryptographic-requirements.csv';
+    a.download = 'zeno-target-requirements.csv';
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
   };
 
+  const ScanLink = ({ g }) =>
+    g.scan ? (
+      <button type="button" className="cbom-scan-link" onClick={() => inspectScan?.(g.id)}>{g.id}</button>
+    ) : (
+      <span className="cbom-scan-id-gone" title="This scan was deleted">{g.id}</span>
+    );
+
   return (
     <div className="eng-shell">
-      {/* Executive Hero Banner */}
       <section className="eng-hero">
         <div className="eng-hero-grid" aria-hidden="true" />
         <div className="eng-hero-top">
           <div className="eng-hero-copy">
             <span className="eng-kicker">
               <span className="eng-kicker-dot" />
-              04 DESIGN · CRYPTOGRAPHIC TARGET ARCHITECTURE &amp; REQUIREMENTS
+              04 DESIGN · TARGET REQUIREMENTS
             </span>
             <h2>Target Cryptographic Requirements</h2>
-
           </div>
           <div className="diw-hero-actions">
             <div className="diw-hero-meta">
-              <span className="diw-hero-pill">{requirements.length} Target Controls</span>
-              <span className="diw-hero-pill diw-hero-pill-live">{passingCount} Compliant</span>
-              {failingCount > 0 && (
-                <span className="diw-hero-pill cbom-pill-warn">{failingCount} Gaps</span>
-              )}
-              <span className="diw-hero-pill">{hosts.length} Hosts Checked</span>
+              <span className="diw-hero-pill diw-hero-pill-live">{met} Met</span>
+              {gaps > 0 && <span className="diw-hero-pill cbom-pill-warn">{gaps} With Gaps</span>}
+              <span className="diw-hero-pill">{res.endpoints} Endpoints Checked</span>
             </div>
             <div className="ov-hero-btns">
-              <button type="button" className="diw-hero-cta" onClick={exportCsv}>
-                Export Policy Matrix CSV
-              </button>
+              <button type="button" className="diw-hero-cta" onClick={exportCsv}>Export CSV</button>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Executive KPI Strip */}
-      <section className="ov-kpi-grid" aria-label="Target requirement metrics">
-        <div className="ov-kpi-card ov-kpi-blue">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Target Controls</span>
-            <span className="ov-kpi-tag">Baseline</span>
-          </div>
-          <strong className="ov-kpi-val">{requirements.length}</strong>
-          <small className="ov-kpi-sub">NIST + NCA cryptographic policies</small>
-        </div>
+      <ScanPicker groups={perScan} value={scanFilter} onChange={setScanFilter} unit="endpoint" inspectScan={inspectScan} />
 
+      <section className="ov-kpi-grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }} aria-label="Requirement summary">
         <div className="ov-kpi-card cbom-kpi-emerald">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Compliant</span>
-            <span className="ov-kpi-tag">Pass</span>
-          </div>
-          <strong className="ov-kpi-val">{passingCount}</strong>
-          <small className="ov-kpi-sub">Zero violating endpoints</small>
+          <div className="ov-kpi-top"><span className="ov-kpi-label">Requirements Met</span><span className="ov-kpi-tag">Pass</span></div>
+          <strong className="ov-kpi-val">{met} <small className="qr-kpi-of">/ {applicable}</small></strong>
+          <small className="ov-kpi-sub">{REQUIREMENTS.length - applicable ? `${REQUIREMENTS.length - applicable} not applicable` : 'Met by every checked endpoint'}</small>
         </div>
-
         <div className="ov-kpi-card ov-kpi-critical">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Gaps Detected</span>
-            <span className="ov-kpi-tag">Action</span>
-          </div>
-          <strong className="ov-kpi-val">{failingCount}</strong>
-          <small className="ov-kpi-sub">Immediate classical / PKI gaps</small>
+          <div className="ov-kpi-top"><span className="ov-kpi-label">Requirements With Gaps</span><span className="ov-kpi-tag">Action</span></div>
+          <strong className="ov-kpi-val">{gaps}</strong>
+          <small className="ov-kpi-sub">{reqs.filter((r) => r.status[0] === 'bad' && r.priority === 'Critical').length} of them critical</small>
         </div>
-
-        <div className="ov-kpi-card ov-kpi-quantum">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">PQC Transition</span>
-            <span className="ov-kpi-tag">FIPS 203</span>
-          </div>
-          <strong className="ov-kpi-val">{transitionCount}</strong>
-          <small className="ov-kpi-sub">Post-quantum target controls</small>
-        </div>
-
         <div className="ov-kpi-card ov-kpi-high">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Impacted Hosts</span>
-            <span className="ov-kpi-tag">Remediation</span>
-          </div>
-          <strong className="ov-kpi-val">{impactedHostCount}</strong>
-          <small className="ov-kpi-sub">Unique hosts with 1+ policy gap</small>
+          <div className="ov-kpi-top"><span className="ov-kpi-label">Endpoints With Gaps</span><span className="ov-kpi-tag">Fix</span></div>
+          <strong className="ov-kpi-val">{res.gapEndpoints} <small className="qr-kpi-of">/ {res.endpoints}</small></strong>
+          <small className="ov-kpi-sub">Fail at least one requirement</small>
+        </div>
+        <div className="ov-kpi-card ov-kpi-quantum">
+          <div className="ov-kpi-top"><span className="ov-kpi-label">Post-Quantum Ready</span><span className="ov-kpi-tag">FIPS 203</span></div>
+          <strong className="ov-kpi-val">{res.encrypted - res.fails.pqc.length} <small className="qr-kpi-of">/ {res.encrypted}</small></strong>
+          <small className="ov-kpi-sub">Encrypted endpoints with hybrid ML-KEM</small>
         </div>
       </section>
 
-      {/* Domain Filter Bar */}
       <section className="cbom-filter-panel">
         <div className="cbom-cat-tabs" role="tablist" aria-label="Filter requirements by domain">
-          {['ALL', 'Transport', 'Ciphers', 'Certificates', 'Post-Quantum'].map((dom) => (
+          {['ALL', ...DOMAINS].map((dom) => (
             <button
               key={dom}
               type="button"
@@ -330,71 +139,49 @@ export default function TargetRequirementsPage({ assets = [] }) {
         </div>
       </section>
 
-      {/* Policy Evaluation Matrix */}
       <section className="eng-panel">
         <div className="eng-panel-head">
           <span className="eng-badge-num">01</span>
           <div className="ov-panel-title-wrap">
-            <h3>Target Cryptographic Policy Matrix</h3>
-            <p>Click any control to view recommended remediation steps and exact impacted hosts.</p>
+            <h3>Requirements{selected ? ` · ${selected.id}` : ''}</h3>
+            <p>Click a requirement to see the endpoints that fail it and what to change.</p>
           </div>
-          <span className="eng-count-pill">{filtered.length} controls</span>
+          <span className="eng-count-pill">{filtered.length} requirements</span>
         </div>
 
         <div className="table cbom-table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Control &amp; Standard</th>
-                <th>Target Requirement</th>
+                <th>Requirement</th>
+                <th>Domain</th>
                 <th>Priority</th>
-                <th>Live Status</th>
-                <th>Impacted Hosts</th>
+                <th>Status</th>
+                <th>Endpoints failing</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map((req) => {
                 const isOpen = expandedId === req.id;
-                const statusTone =
-                  req.status === 'Compliant'
-                    ? 'hybrid'
-                    : req.status === 'Transition Required'
-                      ? 'conventional'
-                      : req.status === 'Not Assessed'
-                        ? 'unassessed'
-                        : 'notls';
                 return (
                   <React.Fragment key={req.id}>
-                    <tr
-                      className={`cbom-row ${isOpen ? 'is-open' : ''}`}
-                      onClick={() => setExpandedId(isOpen ? null : req.id)}
-                    >
+                    <tr className={`cbom-row ${isOpen ? 'is-open' : ''}`} onClick={() => setExpandedId(isOpen ? null : req.id)}>
                       <td>
-                        <div className="cbom-asset-cell">
-                          <code className="hist-id-chip">{req.id}</code>
-                          <div className="cbom-asset-meta">
-                            <span className="cbom-app-tag">{req.domain}</span>
-                            <span>{req.standard}</span>
-                          </div>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="cbom-asset-cell">
+                        <div className="cbom-asset-cell" style={{ whiteSpace: 'normal', maxWidth: 460 }}>
                           <strong className="ov-cell-strong">{req.title}</strong>
-                          <small className="cbom-algo-sub">{req.target}</small>
+                          <small className="cbom-algo-sub">{req.target} · {req.standard}</small>
                         </div>
                       </td>
+                      <td><span className="cbom-app-tag">{req.domain}</span></td>
+                      <td><span className={`badge ${req.priority.toLowerCase()}`}>{req.priority}</span></td>
+                      <td><span className={`cbom-assess-pill tone-${STATUS_TONE[req.status[0]]}`}>{req.status[1]}</span></td>
                       <td>
-                        <span className={`badge ${req.priority.toLowerCase()}`}>{req.priority}</span>
-                      </td>
-                      <td>
-                        <span className={`cbom-assess-pill tone-${statusTone}`}>{req.status}</span>
-                      </td>
-                      <td>
-                        {req.impacted.length === 0 ? (
-                          <span className="cbom-clean-tag">0 hosts</span>
+                        {!req.checked ? (
+                          <span className="muted">—</span>
+                        ) : req.impacted.length === 0 ? (
+                          <span className="cbom-clean-tag">0 of {req.checked}</span>
                         ) : (
-                          <span className="cbom-weak-badge">{req.impacted.length} host(s) ▾</span>
+                          <span className="cbom-weak-badge">{req.impacted.length} of {req.checked} ▾</span>
                         )}
                       </td>
                     </tr>
@@ -405,18 +192,16 @@ export default function TargetRequirementsPage({ assets = [] }) {
                           <div className="cbom-detail-box">
                             <div className="cbom-detail-grid">
                               <div className="cbom-detail-card">
-                                <h4>Recommended Engineering Action</h4>
+                                <h4>What to change</h4>
                                 <p className="cov-info-body">{req.action}</p>
                               </div>
                               <div className="cbom-detail-card">
-                                <h4>Impacted Endpoints ({req.impacted.length})</h4>
+                                <h4>Failing endpoints ({req.impacted.length})</h4>
                                 {req.impacted.length === 0 ? (
-                                  <span className="cbom-clean-tag">✓ All scanned endpoints meet this target requirement.</span>
+                                  <span className="cbom-clean-tag">{req.checked ? 'All checked endpoints meet this requirement.' : 'Nothing to check in this scope.'}</span>
                                 ) : (
                                   <div className="cbom-ports-row">
-                                    {req.impacted.map((ip) => (
-                                      <code key={ip} className="hist-id-chip">{ip}</code>
-                                    ))}
+                                    {req.impacted.map((ep) => <code key={ep} className="hist-id-chip">{ep}</code>)}
                                   </div>
                                 )}
                               </div>
@@ -433,34 +218,54 @@ export default function TargetRequirementsPage({ assets = [] }) {
         </div>
       </section>
 
-      {/* Approved Target Cryptographic Reference Standard */}
       <section className="eng-panel">
         <div className="eng-panel-head">
           <span className="eng-badge-num">02</span>
           <div className="ov-panel-title-wrap">
-            <h3>Approved Enterprise Target Standard</h3>
-            <p>Reference target cryptographic profile for new deployments and PQC migration wave planning.</p>
+            <h3>Results by scan</h3>
+            <p>Endpoints failing each requirement in every scan. ✓ means every checked endpoint meets it; — means nothing to check.</p>
           </div>
-          <span className="eng-count-pill">Reference Profile</span>
+          <span className="eng-count-pill">{perScan.length} scans</span>
         </div>
-
-        <div className="cov-key-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
-          <div className="cov-key-box">
-            <span>Transport Protocol</span>
-            <strong>TLS 1.3 (RFC 8446)</strong>
-          </div>
-          <div className="cov-key-box">
-            <span>Key Exchange (Hybrid PQC)</span>
-            <strong>X25519MLKEM768 (FIPS 203)</strong>
-          </div>
-          <div className="cov-key-box">
-            <span>Symmetric AEAD Cipher</span>
-            <strong>AES-256-GCM / ChaCha20-Poly1305</strong>
-          </div>
-          <div className="cov-key-box">
-            <span>Signatures &amp; PKI</span>
-            <strong>ECDSA P-384 / RSA-3072 → ML-DSA (FIPS 204)</strong>
-          </div>
+        <div className="table cbom-table-wrap">
+          <table className="tr-matrix">
+            <thead>
+              <tr>
+                <th>Scan</th>
+                {REQUIREMENTS.map((r) => <th key={r.id} title={r.title}>{r.title}</th>)}
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {perScan.map((g) => {
+                const active = g.id === scanFilter;
+                return (
+                  <tr key={g.id} className={active ? 'qr-res-active' : undefined}>
+                    <td>
+                      <div className="cbom-scan-cell">
+                        <ScanLink g={g} />
+                        <small>{g.scan ? `${scanTarget(g.scan)} · ${shortWhen(g.scan.completed_at || g.scan.created_at)}` : 'Deleted; results kept'}</small>
+                      </div>
+                    </td>
+                    {REQUIREMENTS.map((r) => {
+                      const [tone] = statusOf(g.res, r.id);
+                      const n = g.res.fails[r.id].length;
+                      return (
+                        <td key={r.id} className={`tr-cell tr-${tone}`} title={`${r.title}: ${tone === 'na' ? 'nothing to check' : `${n} of ${g.res.checked[r.id]} failing`}`}>
+                          {tone === 'na' ? '—' : tone === 'ok' ? '✓' : n}
+                        </td>
+                      );
+                    })}
+                    <td>
+                      <button type="button" className="cbom-act-btn" onClick={() => pickScan(active ? 'ALL' : g.id)}>
+                        {active ? 'Show all' : 'Show'}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       </section>
     </div>

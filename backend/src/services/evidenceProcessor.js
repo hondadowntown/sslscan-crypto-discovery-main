@@ -2226,6 +2226,10 @@ export async function syncEnterpriseCatalogAfterScan(conn, { scanId, host, port,
     if (!aRows.length) continue;
     const assetRow = aRows[0];
     const services = deriveServiceInstancesForAsset(assetRow);
+    // Risks and certificates name the TLS endpoint. The asset record port can be another port
+    // (e.g. 80 on a host found by a subnet scan), which would label a 443 finding as :80.
+    const tlsSvc = services.find((s) => s.crypto_status === 'confirmed_tls');
+    const tlsEndpoint = `${assetRow.host}:${tlsSvc?.port || assetRow.port || 443}`;
 
     for (const svc of services) {
       await conn.execute(
@@ -2307,7 +2311,7 @@ export async function syncEnterpriseCatalogAfterScan(conn, { scanId, host, port,
           cid.selfSigned ? 'self_signed' : cid.fingerprintVerified ? 'ca_issued_observed' : 'unverified',
           valEval.validity_status,
           JSON.stringify(valEval.suspicious_flags),
-          JSON.stringify([`${assetRow.host}:${assetRow.port || 443}`]),
+          JSON.stringify([tlsEndpoint]),
           nowSql,
           nowSql,
         ]
@@ -2322,7 +2326,7 @@ export async function syncEnterpriseCatalogAfterScan(conn, { scanId, host, port,
         saasRisks.push({
           rule_id: rule.rule_id,
           rule_version: RULESET_VERSION,
-          component: `${assetRow.host}:${assetRow.port || 443} (${p.type || 'TLS'} ${p.version})`,
+          component: `${tlsEndpoint} (${p.type || 'TLS'} ${p.version})`,
           severity: rule.severity,
           title: rule.title,
           rationale: rule.rationale,
@@ -2374,7 +2378,7 @@ export async function syncEnterpriseCatalogAfterScan(conn, { scanId, host, port,
       saasRisks.push({
         rule_id: kexRule.rule_id,
         rule_version: RULESET_VERSION,
-        component: `${assetRow.host}:${assetRow.port || 443} Classical Key Exchange`,
+        component: `${tlsEndpoint} Classical Key Exchange`,
         severity: kexRule.severity,
         title: kexRule.title,
         rationale: kexRule.rationale,
@@ -2388,7 +2392,7 @@ export async function syncEnterpriseCatalogAfterScan(conn, { scanId, host, port,
       saasRisks.push({
         rule_id: chRule.rule_id,
         rule_version: RULESET_VERSION,
-        component: `${assetRow.host}:${assetRow.port || 443} AES-256 over Classical KEX`,
+        component: `${tlsEndpoint} AES-256 over Classical KEX`,
         severity: chRule.severity,
         title: chRule.title,
         rationale: chRule.rationale,

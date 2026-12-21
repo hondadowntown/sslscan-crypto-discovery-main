@@ -179,7 +179,7 @@ export function ProtocolCell({ on, deprecated, preferred }) {
 export function StatTile({ label, value, unit, foot, tone, onClick }) {
   const Comp = onClick ? 'button' : 'div';
   return (
-    <Comp type={onClick ? 'button' : undefined} className={`zd-card zd-stat ${onClick ? 'zd-stat-click' : ''}`} onClick={onClick}>
+    <Comp type={onClick ? 'button' : undefined} className={`zd-card zd-stat zd-stat-${tone || 'neutral'} ${onClick ? 'zd-stat-click' : ''}`} onClick={onClick}>
       <p className="zd-stat-label">{label}</p>
       <p className={`zd-stat-val ${tone ? `zd-tone-${tone}` : ''}`}>
         {value}

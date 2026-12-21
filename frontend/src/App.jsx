@@ -42,7 +42,7 @@ import {
   DependencyGraphView,
 } from './pages/CryptographicInventoryViews.jsx';
 import Sidebar from './components/Sidebar.jsx';
-import ScanInspectDrawer from './components/ScanInspectDrawer.jsx';
+import ScanDetailPage from './pages/ScanDetailPage.jsx';
 
 const NAV_DEFINE = [
   { id: 'new', label: 'Engagement & Scope' },
@@ -129,8 +129,16 @@ function terminalScanMap(scanList) {
   return m;
 }
 
+const SCAN_HASH_RE = /^scan\/(.+)$/;
+
+function getScanIdFromHash() {
+  const m = window.location.hash.replace(/^#\/?/, '').trim().match(SCAN_HASH_RE);
+  return m ? decodeURIComponent(m[1]) : '';
+}
+
 function getTabFromHash() {
   const hash = window.location.hash.replace(/^#\/?/, '').trim();
+  if (SCAN_HASH_RE.test(hash)) return 'scan_detail';
   return ALL_TABS.some((t) => t.id === hash) ? hash : 'overview';
 }
 
@@ -262,7 +270,8 @@ export default function App() {
   const [overview, setOverview] = useState(null);
   const [scans, setScans] = useState([]);
   const [selectedScan, setSelectedScan] = useState(null);
-  const [drawerTab, setDrawerTab] = useState('crypto');
+  const [scanDetailId, setScanDetailId] = useState(getScanIdFromHash);
+  const scanReturnHashRef = useRef('#/history');
   const [historySearch, setHistorySearch] = useState('');
   const [historyStatusFilter, setHistoryStatusFilter] = useState('ALL');
   const [historyPage, setHistoryPage] = useState(1);
@@ -335,7 +344,10 @@ export default function App() {
       setIsAuthenticated(false);
       setAutoLogin('pending'); // try an automatic session again before showing the login form
     };
-    const onHash = () => setTab(getTabFromHash());
+    const onHash = () => {
+      setTab(getTabFromHash());
+      setScanDetailId(getScanIdFromHash());
+    };
     window.addEventListener('zeno:unauthorized', onUnauth);
     window.addEventListener('hashchange', onHash);
     return () => {
@@ -363,9 +375,6 @@ export default function App() {
       : `${finished.length} scans finished${failedCount ? ` (${failedCount} failed/cancelled)` : ''}.`;
     setMessage({ type: failedCount ? 'warn' : 'ok', text: label });
 
-    if (selectedScan && finished.some((s) => s.id === selectedScan.id)) {
-      apiFetch(`/api/scans/${selectedScan.id}`).then(setSelectedScan).catch(() => {});
-    }
   }, [scans]);
 
   useEffect(() => {
@@ -818,14 +827,18 @@ export default function App() {
     }
   }
 
-  async function inspectScan(id) {
-    try {
-      const detail = await apiFetch(`/api/scans/${id}`);
-      setDrawerTab('quantum');
-      setSelectedScan(detail);
-    } catch (err) {
-      setMessage({ type: 'error', text: err.message });
+  // Scan details open as their own page (#/scan/<id>); Back returns to the page it was opened from.
+  function inspectScan(id) {
+    if (!id) return;
+    if (!SCAN_HASH_RE.test(window.location.hash.replace(/^#\/?/, ''))) {
+      scanReturnHashRef.current = window.location.hash || '#/history';
     }
+    window.location.hash = `#/scan/${encodeURIComponent(id)}`;
+    window.scrollTo(0, 0);
+  }
+
+  function closeScanDetail() {
+    window.location.hash = scanReturnHashRef.current || '#/history';
   }
 
   async function handleRescan(id) {
@@ -890,6 +903,7 @@ export default function App() {
     try {
       await apiFetch(`/api/scans/${id}`, { method: 'DELETE' });
       if (selectedScan?.id === id) setSelectedScan(null);
+      if (scanDetailId === id) closeScanDetail();
       setMessage({ type: 'ok', text: `Scan ${id} deleted.` });
       await loadAll();
     } catch (err) {
@@ -899,20 +913,27 @@ export default function App() {
     }
   }
 
+  // riskId: one id, or every id behind one register row (a problem reported by more than one rule).
   async function updateTreatment(riskId, state) {
+    const ids = Array.isArray(riskId) ? riskId : [riskId];
     try {
-      await apiFetch('/api/risk/treatment', {
-        method: 'POST',
-        body: JSON.stringify({ risk_id: riskId, state }),
-      });
-      setMessage({ type: 'ok', text: `Updated risk ${riskId} state to ${state}.` });
+      for (const id of ids) {
+        await apiFetch('/api/risk/treatment', {
+          method: 'POST',
+          body: JSON.stringify({ risk_id: id, state }),
+        });
+      }
+      setMessage({ type: 'ok', text: `Risk marked ${state}.` });
       await loadAll();
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
     }
   }
 
-  const currentTab = ALL_TABS.find((t) => t.id === tab) || ALL_TABS[0];
+  const currentTab =
+    tab === 'scan_detail'
+      ? { id: 'scan_detail', label: 'Scan Details', group: '02 Discover' }
+      : ALL_TABS.find((t) => t.id === tab) || ALL_TABS[0];
   const maxExposure = Math.max(
     1,
     ...Object.values(overview?.exposure || {}).flatMap((v) => [v.classical || 0, v.quantum || 0])
@@ -1159,9 +1180,9 @@ export default function App() {
           />
         )}
 
-        {tab === 'assets' && <AssetsPage assets={assets} setMessage={setMessage} inspectScan={inspectScan} />}
+        {tab === 'assets' && <AssetsPage assets={assets} scans={scans} setMessage={setMessage} inspectScan={inspectScan} />}
 
-        {tab === 'inventory' && <CryptoInventoryPage assets={assets} inspectScan={inspectScan} />}
+        {tab === 'inventory' && <CryptoInventoryPage assets={assets} scans={scans} inspectScan={inspectScan} />}
 
         {tab === 'analytics' && (
           <AnalyticsPage
@@ -1180,27 +1201,28 @@ export default function App() {
         )}
 
         {tab === 'register' && (
-          <RiskRegisterPage risks={risks} updateTreatment={updateTreatment} />
+          <RiskRegisterPage risks={risks} updateTreatment={updateTreatment} enterpriseData={enterpriseDashboard} assets={assets} scans={scans} inspectScan={inspectScan} />
         )}
 
         {tab === 'treatment' && (
           <ActionsMilestonesPage
+            enterpriseData={enterpriseDashboard}
             assets={assets}
             risks={risks}
             scans={scans}
             updateTreatment={updateTreatment}
+            inspectScan={inspectScan}
             navigate={navigate}
           />
         )}
 
         {tab === 'refresh' && (
           <InventoryRefreshPage
+            enterpriseData={enterpriseDashboard}
             assets={assets}
-            savedScopes={savedScopes}
             scans={scans}
-            workers={workers}
-            startingScopes={startingScopes}
-            handleStartSavedScopes={handleStartSavedScopes}
+            onRescan={handleRescan}
+            rescanningId={rescanningId}
             onRefresh={loadAll}
             inspectScan={inspectScan}
             navigate={navigate}
@@ -1220,28 +1242,19 @@ export default function App() {
         )}
 
         {tab === 'readiness' && (
-          <QuantumReadinessPage assets={assets} assetFilter={assetFilter} />
+          <QuantumReadinessPage enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard} scans={scans} inspectScan={inspectScan} assetFilter={assetFilter} />
         )}
 
         {tab === 'requirements' && (
-          <TargetRequirementsPage assets={assets} />
+          <TargetRequirementsPage enterpriseData={enterpriseDashboard} scans={scans} inspectScan={inspectScan} />
         )}
 
         {tab === 'roadmap' && (
-          <MigrationRoadmapPage
-            assets={assets}
-            risks={risks}
-            updateTreatment={updateTreatment}
-          />
+          <MigrationRoadmapPage enterpriseData={enterpriseDashboard} scans={scans} inspectScan={inspectScan} />
         )}
 
         {tab === 'validation' && (
-          <ValidationPlanPage
-            assets={assets}
-            scans={scans}
-            workers={workers}
-            navigate={navigate}
-          />
+          <ValidationPlanPage enterpriseData={enterpriseDashboard} scans={scans} inspectScan={inspectScan} navigate={navigate} />
         )}
 
         {tab === 'users' && (
@@ -1257,36 +1270,40 @@ export default function App() {
         )}
 
         {tab === 'crypto_register' && (
-          <CryptoRegisterView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard} />
+          <CryptoRegisterView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard} scans={scans} inspectScan={inspectScan} />
         )}
 
         {tab === 'algorithm_inventory' && (
-          <AlgorithmInventoryView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard} />
+          <AlgorithmInventoryView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard} scans={scans} inspectScan={inspectScan} />
         )}
 
         {tab === 'certificate_inventory' && (
-          <CertificateInventoryView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard} />
+          <CertificateInventoryView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard} scans={scans} inspectScan={inspectScan} />
         )}
 
         {tab === 'cryptographic_keys' && (
-          <CryptographicKeysView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard} />
+          <CryptographicKeysView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard} scans={scans} inspectScan={inspectScan} />
+        )}
+
+        {tab === 'scan_detail' && (
+          <ScanDetailPage
+            scanId={scanDetailId}
+            scans={scans}
+            onBack={closeScanDetail}
+            onRescan={handleRescan}
+            onDelete={handleDeleteScan}
+            deletingId={deletingId}
+            rescanningId={rescanningId}
+            apiDownload={apiDownload}
+            setMessage={setMessage}
+          />
         )}
 
         {tab === 'dependencies' && (
-          <DependencyGraphView enterpriseData={enterpriseDashboard} />
+          <DependencyGraphView enterpriseData={enterpriseDashboard} scans={scans} inspectScan={inspectScan} />
         )}
       </main>
 
-      {selectedScan && (
-        <ScanInspectDrawer
-          selectedScan={selectedScan}
-          onClose={() => setSelectedScan(null)}
-          deletingId={deletingId}
-          handleDeleteScan={handleDeleteScan}
-          apiDownload={apiDownload}
-          setMessage={setMessage}
-        />
-      )}
 
       {showAccountDrawer && (
         <div className="drawer-backdrop" onClick={() => setShowAccountDrawer(false)}>

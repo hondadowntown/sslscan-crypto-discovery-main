@@ -1,0 +1,704 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { apiFetch } from '../api.js';
+import {
+  TLS_PROTOCOLS,
+  RESULT_ORDER,
+  isTls,
+  isSsh,
+  hasPqc,
+  checkTls,
+  checkSsh,
+  keyExchangeGroups,
+  isPqcGroup,
+  uncheckedReason,
+  shortDate,
+  ResultPill,
+  Tag,
+  ProtocolCell,
+  StatTile,
+  PageHeader,
+  Panel,
+  Segmented,
+} from './dashboardShared.jsx';
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+const cnOf = (dn) => {
+  const m = String(dn || '').match(/CN=([^/,]+)/);
+  return m ? m[1] : String(dn || '—');
+};
+
+const targetOf = (job) => (job?.port > 0 ? `${job.host}:${job.port}` : job?.host || '');
+const ipOf = (endpoint) => String(endpoint || '').replace(/:\d+$/, '');
+const portOf = (endpoint) => Number(String(endpoint || '').split(':').pop()) || 0;
+
+function downloadCsv(filename, columns, rows) {
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [columns.map((c) => esc(c.label)).join(',')];
+  for (const r of rows) lines.push(columns.map((c) => esc(c.csv ? c.csv(r) : '')).join(','));
+  const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function certProblems(c) {
+  const out = [];
+  if (c.suspicious_flags?.length || c.validity_status === 'suspicious_metadata') out.push('Invalid dates');
+  else if (c.validity_status === 'expired') out.push('Expired');
+  else if (c.days_remaining != null && c.days_remaining <= 30) out.push(`Expires in ${c.days_remaining}d`);
+  if (/RSA/i.test(c.pk_algorithm) && c.pk_bits && c.pk_bits < 2048) out.push(`RSA-${c.pk_bits} key`);
+  if (/sha1|md5/i.test(c.signature_algorithm || '')) out.push('SHA-1/MD5 signature');
+  if (c.self_signed || c.trust_status === 'self_signed') out.push('Self-signed');
+  return out;
+}
+
+function priorityTone(p) {
+  const s = String(p || '');
+  if (/^P1/.test(s)) return 'bad';
+  if (/^P2/.test(s)) return 'warn';
+  if (/^P[34]/.test(s)) return 'neutral';
+  return 'good';
+}
+
+function statusTone(s) {
+  const v = String(s || '').toLowerCase();
+  if (/broken|weak|deprecated|insufficient|vulnerable/.test(v)) return 'bad';
+  if (/legacy|reduced/.test(v)) return 'warn';
+  if (/strong|adequate|hybrid|pqc|safe/.test(v)) return 'good';
+  return 'neutral';
+}
+
+/** Generic table with an optional CSV export; each column renders its own cell. */
+function DataTable({ columns, rows, empty, exportName, limit = 25 }) {
+  const [showAll, setShowAll] = useState(false);
+  useEffect(() => setShowAll(false), [rows]);
+  const shown = showAll ? rows : rows.slice(0, limit);
+  return (
+    <>
+      <div className="zd-table-scroll">
+        <table className="zd-table">
+          <thead>
+            <tr>
+              {columns.map((c) => (
+                <th key={c.label} scope="col" className={c.center ? 'zd-center' : undefined}>{c.label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {shown.length === 0 ? (
+              <tr>
+                <td colSpan={columns.length} className="zd-empty">{empty}</td>
+              </tr>
+            ) : (
+              shown.map((r, i) => (
+                <tr key={r.__key || i}>
+                  {columns.map((c) => (
+                    <td key={c.label} className={c.center ? 'zd-center' : undefined}>{c.cell(r)}</td>
+                  ))}
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+      {(rows.length > limit || (exportName && rows.length > 0)) && (
+        <div className="zd-table-foot">
+          {rows.length > limit ? (
+            <button type="button" className="zd-link-btn" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? 'Show less' : `Show all ${rows.length}`}
+            </button>
+          ) : <span />}
+          {exportName && rows.length > 0 && (
+            <button type="button" className="zd-link-btn" onClick={() => downloadCsv(exportName, columns, rows)}>
+              Export CSV
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+const n = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+/** Key exchange shown for a service: named groups when reported, else the method (DHE / ECDHE / RSA). */
+function keyExchangeLabels(svc) {
+  const groups = keyExchangeGroups(svc);
+  if (groups.length) return groups;
+  const dh = Number(svc.evidence?.min_dh_bits) || 0;
+  return (svc.algorithms || [])
+    .filter((a) => /^(ECDHE|DHE|ECDH|DH|RSA)$/.test(a))
+    .map((a) => (a === "DHE" && dh ? `DHE ${dh}-bit` : a === "RSA" ? "RSA key transport" : a));
+}
+
+const sub = (text) => (text ? <p className="zd-cell-sub">{text}</p> : null);
+
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
+
+export default function ScanDetailPage({ scanId, scans, onBack, onRescan, onDelete, deletingId, rescanningId, apiDownload, setMessage }) {
+  const [scan, setScan] = useState(null);
+  const [ws, setWs] = useState(null);
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState('summary');
+  const [checkFilter, setCheckFilter] = useState('all');
+
+  const liveStatus = (scans || []).find((s) => s.id === scanId)?.status;
+
+  useEffect(() => {
+    setTab('summary');
+    setCheckFilter('all');
+  }, [scanId]);
+
+  useEffect(() => {
+    if (!scanId) return undefined;
+    let alive = true;
+    setError('');
+    Promise.all([
+      apiFetch(`/api/scans/${encodeURIComponent(scanId)}`),
+      apiFetch(`/api/scans/${encodeURIComponent(scanId)}/workspace`).catch(() => null),
+    ])
+      .then(([s, w]) => {
+        if (!alive) return;
+        setScan(s);
+        setWs(w);
+      })
+      .catch((err) => alive && setError(err.message || 'Scan not found'));
+    return () => {
+      alive = false;
+    };
+    // Reload when the scan's status changes (e.g. it finishes while the page is open).
+  }, [scanId, liveStatus]);
+
+  const items = (id) => ws?.tabs?.find((t) => t.id === id)?.items || [];
+  const job = ws?.job || scan || {};
+
+  const model = useMemo(() => {
+    const assets = items('infrastructure_assets');
+    const services = [...items('services')].sort(
+      (a, b) => ipOf(a.endpoint).localeCompare(ipOf(b.endpoint), undefined, { numeric: true }) || a.port - b.port
+    );
+    const certs = items('certificates').filter((c) => !c.chain_role || c.chain_role === 'leaf');
+    const algorithms = items('algorithms');
+    // The backend suggests hybrid ML-KEM for every classical key exchange; on a service that already
+    // offers it, say so instead of asking for it again.
+    const pqcEndpoints = new Set(items('services').filter(hasPqc).map((s) => s.endpoint));
+    const actions = items('migration_actions').map((a) => {
+      if (!pqcEndpoints.has(a.service_endpoint)) return a;
+      if (a.purpose === 'Key Establishment') {
+        return { ...a, done: true, treatment_target: 'Hybrid ML-KEM is already offered. Remove classical-only groups once all clients support ML-KEM.' };
+      }
+      if (/Key Transport|Public-Key Encryption/i.test(`${a.purpose} ${a.quantum_concern}`)) {
+        return { ...a, treatment_target: 'Remove TLS_RSA_* key-transport suites (no forward secrecy). Hybrid ML-KEM is already offered on TLS 1.3.' };
+      }
+      return a;
+    });
+    const warnings = items('warnings');
+    const pqcEvidence = items('pqc_evidence').filter((p) => !['UnsupportedCheck', 'Unknown'].includes(p.family_bucket));
+
+    const tlsRows = services
+      .filter(isTls)
+      .map((s) => ({ svc: s, ...checkTls(s), __key: s.endpoint }))
+      .sort((a, b) => RESULT_ORDER[a.result] - RESULT_ORDER[b.result] || a.svc.endpoint.localeCompare(b.svc.endpoint, undefined, { numeric: true }));
+    const sshRows = services.filter(isSsh).map((s) => ({ svc: s, ...checkSsh(s), __key: s.endpoint }));
+    const checked = [...tlsRows, ...sshRows];
+    const unchecked = services.filter((s) => !isTls(s) && !isSsh(s));
+    const plain = unchecked.filter((s) => ['confirmed_plaintext', 'identified_service'].includes(s.crypto_status) && /http/i.test(s.detected_protocol || ''));
+    const certByEp = new Map();
+    for (const c of certs) for (const ep of c.associated_endpoints || []) certByEp.set(ep, c);
+    const badCerts = certs.filter((c) => certProblems(c).length);
+
+    // One row per host for subnet scans.
+    const hostMap = new Map();
+    for (const a of assets) {
+      const ip = String(a.host || '').split(':')[0];
+      if (!hostMap.has(ip)) hostMap.set(ip, { ip, asset: a, svcs: [] });
+    }
+    for (const s of services) {
+      const ip = ipOf(s.endpoint);
+      if (!hostMap.has(ip)) hostMap.set(ip, { ip, asset: null, svcs: [] });
+      hostMap.get(ip).svcs.push(s);
+    }
+    const hosts = Array.from(hostMap.values())
+      .map((h) => {
+        const tls = tlsRows.filter((r) => ipOf(r.svc.endpoint) === h.ip);
+        const ssh = sshRows.filter((r) => ipOf(r.svc.endpoint) === h.ip);
+        const all = [...tls, ...ssh];
+        const result = all.length ? all.reduce((w, r) => (RESULT_ORDER[r.result] < RESULT_ORDER[w] ? r.result : w), 'pass') : null;
+        return {
+          ...h,
+          __key: h.ip,
+          ports: h.svcs.map((s) => s.port).sort((x, y) => x - y),
+          protocols: [...new Set(all.flatMap((r) => r.svc.tls_ssh_versions || []))].sort(),
+          pqc: all.some((r) => hasPqc(r.svc)),
+          result,
+          note: all.length ? all.filter((r) => r.result !== 'pass').map((r) => `${r.svc.port}: ${r.reason}`).join('; ') : h.asset?.last_scan_error ? `Scan failed: ${h.asset.last_scan_error}` : h.svcs.length ? h.svcs.map((s) => `${s.port}: ${uncheckedReason(s)}`).join('; ') : 'No open ports found',
+        };
+      })
+      .sort((a, b) => a.ip.localeCompare(b.ip, undefined, { numeric: true }));
+
+    // Findings, worst first.
+    const findings = [];
+    const old = tlsRows.filter((r) => r.weak.length);
+    const ciphers = tlsRows.filter((r) => r.ciphers.length);
+    const noTls13 = tlsRows.filter((r) => !r.enabled.has('TLS 1.3'));
+    const weakDh = tlsRows.filter((r) => (Number(r.svc.evidence?.min_dh_bits) || 0) > 0 && r.svc.evidence.min_dh_bits < 2048);
+    const sshBad = sshRows.filter((r) => r.result !== 'pass');
+    const pqcSvcs = checked.filter((r) => hasPqc(r.svc));
+    if (old.length) findings.push({ tone: 'bad', tab: 'checks', text: `${old.length} of ${n(tlsRows.length, 'TLS service')} allow${old.length === 1 ? 's' : ''} old protocols (${[...new Set(old.flatMap((r) => r.weak))].join(', ')}).` });
+    if (ciphers.length) findings.push({ tone: 'bad', tab: 'checks', text: `${n(ciphers.length, 'TLS service')} accept${ciphers.length === 1 ? 's' : ''} weak ciphers (${[...new Set(ciphers.flatMap((r) => r.ciphers))].slice(0, 4).join(', ')}).` });
+    if (weakDh.length) findings.push({ tone: 'bad', tab: 'checks', text: `${n(weakDh.length, 'TLS service')} use${weakDh.length === 1 ? 's' : ''} DH parameters below 2048 bits.` });
+    const weakKeys = certs.filter((c) => /RSA/i.test(c.pk_algorithm) && c.pk_bits && c.pk_bits < 2048);
+    if (weakKeys.length) findings.push({ tone: 'bad', tab: 'certificates', text: `${n(weakKeys.length, 'certificate')} use${weakKeys.length === 1 ? 's an RSA key' : ' RSA keys'} below 2048 bits.` });
+    const invalid = certs.filter((c) => certProblems(c).some((p) => /Invalid|Expired/.test(p)));
+    if (invalid.length) findings.push({ tone: 'bad', tab: 'certificates', text: `${n(invalid.length, 'certificate')} ${invalid.length === 1 ? 'is expired or has' : 'are expired or have'} invalid dates.` });
+    if (sshBad.length) findings.push({ tone: 'bad', tab: 'checks', text: `${n(sshBad.length, 'SSH service')} still offer${sshBad.length === 1 ? 's' : ''} weak algorithms.` });
+    if (noTls13.length) findings.push({ tone: 'warn', tab: 'quantum', text: `${noTls13.length} of ${n(tlsRows.length, 'TLS service')} ${noTls13.length === 1 ? 'has' : 'have'} no TLS 1.3, so post-quantum key exchange is not possible there.` });
+    const selfSigned = certs.filter((c) => c.self_signed || c.trust_status === 'self_signed');
+    if (selfSigned.length) findings.push({ tone: 'warn', tab: 'certificates', text: `${n(selfSigned.length, 'certificate')} ${selfSigned.length === 1 ? 'is' : 'are'} self-signed.` });
+    if (plain.length) findings.push({ tone: 'warn', tab: 'ports', text: `${n(plain.length, 'port')} serve${plain.length === 1 ? 's' : ''} plain HTTP without encryption.` });
+    if (checked.length) {
+      findings.push(
+        pqcSvcs.length
+          ? { tone: 'good', tab: 'quantum', text: `${pqcSvcs.length} of ${n(checked.length, 'encrypted service')} offer${pqcSvcs.length === 1 ? 's' : ''} hybrid post-quantum key exchange (${[...new Set(pqcSvcs.flatMap((r) => keyExchangeGroups(r.svc).filter(isPqcGroup)))].join(', ')}).` }
+          : { tone: 'warn', tab: 'quantum', text: checked.length === 1 ? 'The encrypted service does not offer post-quantum key exchange.' : `None of the ${checked.length} encrypted services offer post-quantum key exchange.` }
+      );
+    }
+    if (checked.length && !findings.some((f) => f.tone === 'bad')) findings.unshift({ tone: 'good', tab: 'checks', text: 'No outdated protocols, weak ciphers or weak certificate keys found.' });
+
+    return { assets, services, certs, algorithms, actions, warnings, pqcEvidence, tlsRows, sshRows, checked, unchecked, plain, certByEp, badCerts, hosts, findings };
+  }, [ws]);
+
+  if (error) {
+    return (
+      <div className="z-dash">
+        <PageHeader title="Scan not found" subtitle={error}>
+          <button type="button" className="zd-btn-secondary" onClick={onBack}>← Back</button>
+        </PageHeader>
+      </div>
+    );
+  }
+  if (!scan) {
+    return (
+      <div className="z-dash">
+        <div className="zd-card-lg" style={{ textAlign: 'center', padding: 36 }}>
+          <p className="zd-subtitle">Loading scan {scanId}…</p>
+        </div>
+      </div>
+    );
+  }
+
+  const isSubnet = /\//.test(scan.host || '') || model.hosts.length > 1;
+  const running = /queued|running|pending|scanning/i.test(scan.status || '');
+  const failed = model.checked.filter((r) => r.result === 'fail').length;
+  const meta = scan.request?.asset_metadata || {};
+  const title = meta.asset_name || scan.result?.actual_asset_name || targetOf(scan);
+
+  const TABS = [
+    ['summary', 'Summary', true],
+    ['hosts', `Hosts (${model.hosts.length})`, isSubnet],
+    ['checks', `Security checks (${model.checked.length})`, model.checked.length > 0],
+    ['quantum', 'Quantum readiness', model.checked.length > 0],
+    ['certificates', `Certificates (${model.certs.length})`, model.certs.length > 0],
+    ['algorithms', `Algorithms (${model.algorithms.length})`, model.algorithms.length > 0],
+    ['ports', `Open ports (${model.services.length})`, model.services.length > 0],
+    ['actions', `Actions (${model.actions.filter((a) => !a.done).length})`, model.actions.length > 0],
+    ['warnings', `Warnings (${model.warnings.length})`, model.warnings.length > 0],
+  ].filter((t) => t[2]);
+  const activeTab = TABS.some((t) => t[0] === tab) ? tab : 'summary';
+  const csvName = (part) => `scan-${scan.id}-${part}.csv`;
+
+  const download = (v) =>
+    apiDownload(`/api/scans/${scan.id}/cbom?version=${v}&download=1`, `cbom-${scan.id}-${v}.json`).catch((err) =>
+      setMessage?.({ type: 'error', text: err.message })
+    );
+
+  /* ---------------- tab bodies ---------------- */
+
+  const summary = (
+    <>
+      <section className={`zd-kpi-grid ${isSubnet ? "zd-kpi-grid-5" : ""}`} aria-label="Scan summary">
+        {isSubnet && (
+          <StatTile label="Hosts found" value={model.hosts.length} foot={`${scan.host}`} onClick={() => setTab('hosts')} />
+        )}
+        <StatTile
+          label="Encrypted services"
+          value={model.checked.length}
+          unit={`/ ${model.services.length} ports`}
+          foot={`${model.tlsRows.length} TLS · ${model.sshRows.length} SSH · ${model.plain.length} plain HTTP`}
+          onClick={model.services.length ? () => setTab('ports') : undefined}
+        />
+        <StatTile
+          label="Failed checks"
+          value={failed}
+          unit={`/ ${model.checked.length}`}
+          tone={failed ? 'error' : model.checked.length ? 'success' : undefined}
+          foot={failed ? 'Old protocols, weak ciphers or keys' : 'No failed checks'}
+          onClick={model.checked.length ? () => setTab('checks') : undefined}
+        />
+        <StatTile
+          label="Quantum-safe services"
+          value={model.checked.filter((r) => hasPqc(r.svc)).length}
+          unit={`/ ${model.checked.length}`}
+          foot="Offer hybrid ML-KEM key exchange"
+          onClick={model.checked.length ? () => setTab('quantum') : undefined}
+        />
+        <StatTile
+          label="Certificate issues"
+          value={model.badCerts.length}
+          unit={`/ ${model.certs.length}`}
+          tone={model.badCerts.length ? 'warning' : undefined}
+          foot="Weak key, invalid dates or self-signed"
+          onClick={model.certs.length ? () => setTab('certificates') : undefined}
+        />
+      </section>
+
+      <section className="zd-split-12">
+        <article className="zd-card-lg zd-col-7">
+          <header className="zd-card-head">
+            <h2 className="zd-h2">Key findings</h2>
+          </header>
+          {running ? (
+            <p className="zd-empty-text">The scan is still running. Results appear here when it finishes.</p>
+          ) : model.findings.length === 0 ? (
+            <p className="zd-empty-text">
+              {model.services.length ? 'No encrypted service was found on the open ports.' : 'No open ports were found on this target.'}
+            </p>
+          ) : (
+            <ul className="zd-findings">
+              {model.findings.map((f) => (
+                <li key={f.text} className="zd-finding">
+                  <span className={`zd-sev zd-sev-${f.tone}`} aria-hidden="true" />
+                  <span className="zd-finding-text">{f.text}</span>
+                  {TABS.some((t) => t[0] === f.tab) && (
+                    <button type="button" className="zd-link-btn" onClick={() => setTab(f.tab)}>View →</button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </article>
+
+        <article className="zd-card-lg zd-col-5">
+          <header className="zd-card-head">
+            <h2 className="zd-h2">Scan details</h2>
+          </header>
+          <dl className="zd-dl">
+            {[
+              ['Target', <span className="zd-mono">{targetOf(scan)}</span>],
+              ['Application', job.application || meta.application_name],
+              ['Environment', job.environment || meta.environment],
+              ['Status', scan.status],
+              ['Scanner', job.active_scanner || scan.worker_id],
+              ['Started', shortDate(job.started_at || scan.created_at)],
+              ['Duration', scan.duration_seconds != null ? `${Math.round(scan.duration_seconds)} s` : running ? 'Running…' : '—'],
+              ...(scan.message && !/^Scan completed/i.test(scan.message) ? [['Scanner message', scan.message]] : []),
+            ].map(([k, v]) => (
+              <div key={k} className="zd-dl-row">
+                <dt className="zd-dl-dt">{k}</dt>
+                <dd>{v || '—'}</dd>
+              </div>
+            ))}
+          </dl>
+        </article>
+      </section>
+    </>
+  );
+
+  const hostsTab = (
+    <Panel title="Hosts" hint="Every live host found in the range, with its worst check result.">
+      <DataTable
+        exportName={csvName('hosts')}
+        empty="No live hosts were found."
+        rows={model.hosts}
+        columns={[
+          { label: 'Host', cell: (h) => <><p className="zd-mono zd-strong">{h.ip}</p>{h.asset?.display_name !== h.ip && sub(h.asset?.display_name)}</>, csv: (h) => h.ip },
+          { label: 'Type', cell: (h) => h.asset?.asset_type || '—', csv: (h) => h.asset?.asset_type },
+          { label: 'Open ports', cell: (h) => <span className="zd-mono">{h.ports.join(', ') || '—'}</span>, csv: (h) => h.ports.join(' ') },
+          { label: 'Protocols', cell: (h) => h.protocols.length ? <div className="zd-tag-wrap">{h.protocols.map((p) => <Tag key={p} tone={/SSL|1\.0|1\.1/.test(p) ? 'bad' : 'good'}>{p}</Tag>)}</div> : <span className="zd-cell-sub">None</span>, csv: (h) => h.protocols.join(' ') },
+          { label: 'PQC', center: true, cell: (h) => (h.result ? (h.pqc ? <Tag tone="good">Yes</Tag> : <Tag>No</Tag>) : '—'), csv: (h) => (h.result ? (h.pqc ? 'Yes' : 'No') : '') },
+          { label: 'Result', cell: (h) => <>{h.result ? <ResultPill result={h.result} /> : <Tag>Not checked</Tag>}{sub(h.note)}</>, csv: (h) => `${h.result || 'not checked'}: ${h.note}` },
+        ]}
+      />
+    </Panel>
+  );
+
+  const shownChecks = checkFilter === 'all' ? model.tlsRows : model.tlsRows.filter((r) => r.result === checkFilter);
+  const checksTab = (
+    <>
+      {model.tlsRows.length > 0 && (
+        <Panel
+          title="TLS security check"
+          hint="SSL 2.0 – TLS 1.1 should be Off, TLS 1.3 should be On, no weak ciphers."
+          right={
+            <Segmented
+              value={checkFilter}
+              onChange={setCheckFilter}
+              options={[
+                ['all', `All ${model.tlsRows.length}`],
+                ['fail', `Fail ${model.tlsRows.filter((r) => r.result === 'fail').length}`],
+                ['warn', `Warning ${model.tlsRows.filter((r) => r.result === 'warn').length}`],
+                ['pass', `Pass ${model.tlsRows.filter((r) => r.result === 'pass').length}`],
+              ]}
+            />
+          }
+        >
+          <DataTable
+            exportName={csvName('tls-checks')}
+            empty="Nothing in this filter."
+            rows={shownChecks}
+            columns={[
+              { label: 'Endpoint', cell: (r) => <p className="zd-mono zd-strong">{r.svc.endpoint}</p>, csv: (r) => r.svc.endpoint },
+              ...TLS_PROTOCOLS.map((p) => ({
+                label: p.label,
+                center: true,
+                cell: (r) => <ProtocolCell on={r.enabled.has(p.label)} deprecated={p.deprecated} preferred={p.preferred} />,
+                csv: (r) => (r.enabled.has(p.label) ? 'On' : 'Off'),
+              })),
+              {
+                label: 'Weak ciphers',
+                cell: (r) => r.ciphers.length ? <div className="zd-tag-wrap">{r.ciphers.slice(0, 3).map((c) => <Tag key={c} tone="bad">{c}</Tag>)}{r.ciphers.length > 3 && <span className="zd-cell-sub">+{r.ciphers.length - 3}</span>}</div> : <span className="zd-cell-sub">None</span>,
+                csv: (r) => r.ciphers.join(' '),
+              },
+              { label: 'Result', cell: (r) => <><ResultPill result={r.result} />{r.result !== 'pass' && sub(r.reason)}</>, csv: (r) => `${r.result}: ${r.reason}` },
+            ]}
+          />
+        </Panel>
+      )}
+      {model.sshRows.length > 0 && (
+        <Panel title="SSH security check" hint="SSH 2.0 only, no SHA-1 key exchange, no ssh-rsa / ssh-dss host keys, no CBC or MD5.">
+          <DataTable
+            exportName={csvName('ssh-checks')}
+            empty="No SSH services."
+            rows={model.sshRows}
+            columns={[
+              { label: 'Endpoint', cell: (r) => <p className="zd-mono zd-strong">{r.svc.endpoint}</p>, csv: (r) => r.svc.endpoint },
+              { label: 'Version', cell: (r) => r.version, csv: (r) => r.version },
+              { label: 'Weak algorithms', cell: (r) => r.weak.length ? <div className="zd-tag-wrap">{r.weak.slice(0, 4).map((a) => <Tag key={a} tone="bad">{a}</Tag>)}</div> : <span className="zd-cell-sub">None</span>, csv: (r) => r.weak.join(' ') },
+              { label: 'Result', cell: (r) => <><ResultPill result={r.result} />{r.result !== 'pass' && sub(r.reason)}</>, csv: (r) => `${r.result}: ${r.reason}` },
+            ]}
+          />
+        </Panel>
+      )}
+    </>
+  );
+
+  const quantumTab = (
+    <Panel
+      title="Quantum readiness per service"
+      hint="Post-quantum key exchange needs TLS 1.3 (or a modern SSH server) and a hybrid ML-KEM group. Certificates are still classical everywhere today."
+    >
+      <DataTable
+        exportName={csvName('quantum')}
+        empty="No encrypted services."
+        rows={model.checked}
+        columns={[
+          { label: 'Endpoint', cell: (r) => <p className="zd-mono zd-strong">{r.svc.endpoint}</p>, csv: (r) => r.svc.endpoint },
+          {
+            label: 'TLS 1.3',
+            center: true,
+            cell: (r) => (isSsh(r.svc) ? <Tag>SSH</Tag> : r.enabled.has('TLS 1.3') ? <Tag tone="good">On</Tag> : <Tag tone="warn">Off</Tag>),
+            csv: (r) => (isSsh(r.svc) ? 'SSH' : r.enabled.has('TLS 1.3') ? 'On' : 'Off'),
+          },
+          {
+            label: 'Key exchange',
+            cell: (r) => {
+              const g = keyExchangeLabels(r.svc);
+              if (!g.length) return <span className="zd-cell-sub">Not reported</span>;
+              return <div className="zd-tag-wrap">{g.slice(0, 5).map((x) => <Tag key={x} tone={isPqcGroup(x) ? 'good' : 'neutral'}>{x}</Tag>)}{g.length > 5 && <span className="zd-cell-sub">+{g.length - 5}</span>}</div>;
+            },
+            csv: (r) => keyExchangeLabels(r.svc).join(' '),
+          },
+          {
+            label: 'Certificate key',
+            cell: (r) => {
+              const c = model.certByEp.get(r.svc.endpoint);
+              return c ? `${c.pk_algorithm || '?'}${c.pk_bits ? `-${c.pk_bits}` : ''}` : '—';
+            },
+            csv: (r) => {
+              const c = model.certByEp.get(r.svc.endpoint);
+              return c ? `${c.pk_algorithm}-${c.pk_bits || ''}` : '';
+            },
+          },
+          {
+            label: 'Status',
+            cell: (r) =>
+              hasPqc(r.svc) ? (
+                <><Tag tone="good">Quantum-safe key exchange</Tag>{sub('Certificate signature is still classical')}</>
+              ) : (
+                <><Tag tone="bad">Not quantum-safe</Tag>{sub(isTls(r.svc) && !r.enabled.has('TLS 1.3') ? 'Enable TLS 1.3 first, then a hybrid ML-KEM group' : 'Enable a hybrid ML-KEM group (e.g. X25519MLKEM768)')}</>
+              ),
+            csv: (r) => (hasPqc(r.svc) ? 'Quantum-safe key exchange' : 'Not quantum-safe'),
+          },
+        ]}
+      />
+    </Panel>
+  );
+
+  const certsTab = (
+    <Panel title="Certificates" hint="Server certificates presented during the TLS handshake.">
+      <DataTable
+        exportName={csvName('certificates')}
+        empty="No certificates."
+        rows={model.certs.map((c) => ({ ...c, __key: c.id, problems: certProblems(c) }))}
+        columns={[
+          { label: 'Common name', cell: (c) => <><p className="zd-strong">{cnOf(c.subject)}</p>{sub(`Issuer: ${cnOf(c.issuer)}`)}</>, csv: (c) => cnOf(c.subject) },
+          { label: 'Used on', cell: (c) => <span className="zd-mono">{(c.associated_endpoints || []).slice(0, 3).join(', ')}{(c.associated_endpoints || []).length > 3 ? ` +${c.associated_endpoints.length - 3}` : ''}</span>, csv: (c) => (c.associated_endpoints || []).join(' ') },
+          { label: 'Key', cell: (c) => <Tag tone={c.problems.some((p) => /key/.test(p)) ? 'bad' : 'neutral'}>{`${c.pk_algorithm || '?'}${c.pk_bits ? `-${c.pk_bits}` : ''}`}</Tag>, csv: (c) => `${c.pk_algorithm}-${c.pk_bits || ''}` },
+          { label: 'Signature', cell: (c) => c.signature_algorithm || '—', csv: (c) => c.signature_algorithm },
+          {
+            label: 'Expires',
+            cell: (c) => (c.problems.includes('Invalid dates') ? <span className="zd-tone-error">Invalid dates</span> : <>{String(c.not_valid_after_iso || '').slice(0, 10) || '—'}{c.days_remaining != null && sub(c.days_remaining < 0 ? `Expired ${-c.days_remaining}d ago` : `${c.days_remaining} days left`)}</>),
+            csv: (c) => String(c.not_valid_after_iso || '').slice(0, 10),
+          },
+          { label: 'Issues', cell: (c) => (c.problems.length ? <div className="zd-tag-wrap">{c.problems.map((p) => <Tag key={p} tone={/Self/.test(p) ? 'warn' : 'bad'}>{p}</Tag>)}</div> : <Tag tone="good">OK</Tag>), csv: (c) => c.problems.join('; ') || 'OK' },
+        ]}
+      />
+    </Panel>
+  );
+
+  const algorithmsTab = (
+    <Panel title="Algorithms in use" hint="Every algorithm seen in the handshakes and certificates, with its classical and quantum status.">
+      <DataTable
+        exportName={csvName('algorithms')}
+        empty="No algorithms."
+        rows={[...model.algorithms]
+          .map((a) => ({ ...a, __key: a.id || a.name }))
+          .sort((a, b) => String(a.migration_priority || 'Z').localeCompare(String(b.migration_priority || 'Z')))}
+        columns={[
+          { label: 'Algorithm', cell: (a) => <><p className="zd-strong">{a.name}</p>{a.parameter_set && a.parameter_set !== a.name && sub(a.parameter_set)}</>, csv: (a) => a.name },
+          { label: 'Used for', cell: (a) => a.function_group || a.purpose || '—', csv: (a) => a.function_group || a.purpose },
+          { label: 'Classical', cell: (a) => <Tag tone={statusTone(a.classical_status)}>{a.classical_status || '—'}</Tag>, csv: (a) => a.classical_status },
+          { label: 'Quantum', cell: (a) => <Tag tone={statusTone(a.quantum_status)}>{a.quantum_status || '—'}</Tag>, csv: (a) => a.quantum_status },
+          { label: 'Priority', cell: (a) => <Tag tone={priorityTone(a.migration_priority)}>{a.migration_priority || '—'}</Tag>, csv: (a) => a.migration_priority },
+          ...(model.checked.length > 1
+            ? [{ label: 'Services', center: true, cell: (a) => a.affected_services_count ?? '—', csv: (a) => a.affected_services_count }]
+            : []),
+        ]}
+      />
+    </Panel>
+  );
+
+  const portsTab = (
+    <Panel title="Open ports" hint="Every open port the scan found and what was checked on it.">
+      <DataTable
+        exportName={csvName('ports')}
+        empty="No open ports."
+        rows={model.services.map((s) => ({ ...s, __key: s.endpoint }))}
+        columns={[
+          { label: 'Endpoint', cell: (s) => <p className="zd-mono zd-strong">{s.endpoint}</p>, csv: (s) => s.endpoint },
+          { label: 'Service', cell: (s) => <>{String(s.detected_protocol || '—').toUpperCase()}{sub([s.product_name, s.product_version].filter(Boolean).join(' '))}</>, csv: (s) => s.detected_protocol },
+          {
+            label: 'Encryption',
+            cell: (s) => (isTls(s) || isSsh(s) ? <div className="zd-tag-wrap">{(s.tls_ssh_versions || []).map((v) => <Tag key={v} tone={/SSL|1\.0|1\.1/.test(v) ? 'bad' : 'good'}>{v}</Tag>)}</div> : <Tag tone={/plaintext|identified/.test(s.crypto_status) ? 'warn' : 'neutral'}>{uncheckedReason(s)}</Tag>),
+            csv: (s) => (isTls(s) || isSsh(s) ? (s.tls_ssh_versions || []).join(' ') : uncheckedReason(s)),
+          },
+          {
+            label: 'Result',
+            cell: (s) => {
+              const c = isTls(s) ? checkTls(s) : isSsh(s) ? checkSsh(s) : null;
+              return c ? <><ResultPill result={c.result} />{c.result !== 'pass' && sub(c.reason)}</> : /http/i.test(s.detected_protocol || '') && /plaintext|identified/.test(s.crypto_status) ? <Tag tone="warn">No encryption</Tag> : <span className="zd-cell-sub">Not checked</span>;
+            },
+            csv: (s) => {
+              const c = isTls(s) ? checkTls(s) : isSsh(s) ? checkSsh(s) : null;
+              return c ? `${c.result}: ${c.reason}` : 'not checked';
+            },
+          },
+        ]}
+      />
+    </Panel>
+  );
+
+  const actionsTab = (
+    <Panel title="Recommended actions" hint="What to change on each service, most urgent first.">
+      <DataTable
+        exportName={csvName('actions')}
+        empty="No actions."
+        rows={[...model.actions]
+          .map((a) => ({ ...a, __key: a.id }))
+          .sort((a, b) => Number(!!a.done) - Number(!!b.done) || String(a.priority).localeCompare(String(b.priority)) || String(a.service_endpoint).localeCompare(String(b.service_endpoint), undefined, { numeric: true }))}
+        columns={[
+          { label: 'Endpoint', cell: (a) => <p className="zd-mono zd-strong">{a.service_endpoint}</p>, csv: (a) => a.service_endpoint },
+          { label: 'Current', cell: (a) => <>{a.current_mechanism}{sub(a.protocol)}</>, csv: (a) => a.current_mechanism },
+          { label: 'Problem', cell: (a) => <>{a.quantum_concern}{a.classical_concern && !/^None/.test(a.classical_concern) && sub(a.classical_concern)}</>, csv: (a) => a.quantum_concern },
+          { label: 'Change to', cell: (a) => <span className="zd-cell-sub">{a.treatment_target}</span>, csv: (a) => a.treatment_target },
+          { label: 'Priority', cell: (a) => (a.done ? <Tag tone="good">Already offered</Tag> : <Tag tone={priorityTone(a.priority)}>{a.priority}</Tag>), csv: (a) => (a.done ? 'Already offered' : a.priority) },
+        ]}
+      />
+    </Panel>
+  );
+
+  const warningsTab = (
+    <Panel title="Scan warnings" hint="Problems the scanner hit while running.">
+      <DataTable
+        empty="No warnings."
+        rows={model.warnings}
+        columns={[
+          { label: 'Target', cell: (w) => <span className="zd-mono">{w.target || '—'}</span> },
+          { label: 'Stage', cell: (w) => w.stage || '—' },
+          { label: 'Message', cell: (w) => w.message || w.code },
+        ]}
+      />
+    </Panel>
+  );
+
+  const BODY = { summary, hosts: hostsTab, checks: checksTab, quantum: quantumTab, certificates: certsTab, algorithms: algorithmsTab, ports: portsTab, actions: actionsTab, warnings: warningsTab };
+
+  return (
+    <div className="z-dash">
+      <PageHeader
+        title={title}
+        subtitle={
+          <>
+            <ResultPill result={/fail|cancel/i.test(scan.status) ? 'fail' : /warn|running|queued/i.test(scan.status) ? 'warn' : 'pass'}>{scan.status}</ResultPill>
+            <span className="zd-dot-sep" />
+            <span className="zd-mono">{scan.id}</span>
+            <span className="zd-dot-sep" />
+            {isSubnet ? 'Subnet scan' : 'Host scan'} · <span className="zd-mono">{targetOf(scan)}</span>
+            {scan.completed_at && (
+              <>
+                <span className="zd-dot-sep" />
+                {shortDate(scan.completed_at)}
+              </>
+            )}
+          </>
+        }
+      >
+        <button type="button" className="zd-btn-secondary" onClick={onBack}>← Back</button>
+        <button type="button" className="zd-btn-secondary" onClick={() => download('1.7')}>CBOM 1.7</button>
+        <button type="button" className="zd-btn-secondary" onClick={() => download('1.6')}>CBOM 1.6</button>
+        {onRescan && (
+          <button type="button" className="zd-btn-secondary" disabled={running || rescanningId === scan.id} onClick={() => onRescan(scan.id)}>
+            {rescanningId === scan.id ? 'Starting…' : 'Scan again'}
+          </button>
+        )}
+        <button type="button" className="zd-btn-secondary zd-tone-error" disabled={deletingId === scan.id} onClick={() => onDelete(scan.id)}>
+          {deletingId === scan.id ? 'Deleting…' : 'Delete'}
+        </button>
+      </PageHeader>
+
+      {model.warnings.length > 0 && activeTab !== 'warnings' && (
+        <div className="zd-card zd-scan-warn">
+          {model.warnings.length} scan warning{model.warnings.length > 1 ? 's' : ''}: {model.warnings[0].message}{' '}
+          <button type="button" className="zd-link-btn" onClick={() => setTab('warnings')}>View →</button>
+        </div>
+      )}
+
+      <div className="zd-scan-tabs">
+        <Segmented options={TABS.map(([id, label]) => [id, label])} value={activeTab} onChange={setTab} />
+      </div>
+
+      {!ws && !running ? (
+        <div className="zd-card-lg"><p className="zd-empty-text">Detailed results are not available for this scan.</p></div>
+      ) : (
+        BODY[activeTab]
+      )}
+    </div>
+  );
+}

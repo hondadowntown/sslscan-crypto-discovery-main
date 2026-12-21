@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
+import { finishedNewestFirst, groupByScanId, newerScanMissing, scanOptionLabel, scanTarget, shortWhen } from "../utils/scanScope.js";
 import { apiDownload } from '../api.js';
 import TablePagination, { usePagination } from '../components/TablePagination.jsx';
+import ScanPicker from '../components/ScanPicker.jsx';
 
 function classifyCategory(assetType, openPorts = []) {
   const t = String(assetType || '').toLowerCase();
@@ -138,38 +140,71 @@ function buildAssetRow(asset) {
     discoveredHosts,
     findingsCount: (latest?.findings || []).length,
     latestScanId: asset.latest_scan_id,
+    isRange: String(asset.host || "").includes("/"),
     lastObserved: asset.last_observed || '',
   };
 }
 
-export default function AssetsPage({ assets, setMessage, inspectScan }) {
+export default function AssetsPage({ assets, scans, setMessage, inspectScan }) {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [sourceFilter, setSourceFilter] = useState('ALL');
   const [assessFilter, setAssessFilter] = useState('ALL');
   const [riskFilter, setRiskFilter] = useState('ALL');
   const [expandedId, setExpandedId] = useState(null);
+  const [scanFilter, setScanFilter] = useState("ALL");
+  const [groupByScan, setGroupByScan] = useState(true);
 
-  const rows = useMemo(() => (assets || []).map(buildAssetRow), [assets]);
+  const scansById = useMemo(() => new Map((scans || []).map((s) => [s.id, s])), [scans]);
+  const rows = useMemo(() => {
+    const finished = finishedNewestFirst(scans);
+    return (assets || []).map((asset) => {
+      const r = buildAssetRow(asset);
+      const missingInNewer = newerScanMissing(
+        { host: asset.host, port: asset.port, scanId: asset.latest_scan_id, lastObserved: asset.last_observed },
+        finished
+      );
+      return { ...r, scan: scansById.get(asset.latest_scan_id) || null, missingInNewer };
+    });
+  }, [assets, scans, scansById]);
 
-  const sources = useMemo(() => Array.from(new Set(rows.map((r) => r.source))).sort(), [rows]);
+  // One entry per scan that reported assets, newest first; deleted scans are listed last.
+  const scanGroups = useMemo(() => groupByScanId(rows, scansById, (r) => r.latestScanId), [rows, scansById]);
+  const groupOrder = useMemo(() => new Map(scanGroups.map((g, i) => [g.id, i])), [scanGroups]);
+
+  // Cards, category tabs and the hosting list follow the selected scan.
+  const scopedRows = useMemo(
+    () => (scanFilter === "ALL" ? rows : rows.filter((r) => (r.latestScanId || "NONE") === scanFilter)),
+    [rows, scanFilter]
+  );
+  const selectedGroup = scanFilter === "ALL" ? null : scanGroups.find((g) => g.id === scanFilter) || null;
+  const scopeLabel = selectedGroup
+    ? `${selectedGroup.id}${selectedGroup.scan ? ` · ${scanTarget(selectedGroup.scan)}` : " (deleted)"}`
+    : "All scans";
+
+  const sources = useMemo(() => Array.from(new Set(scopedRows.map((r) => r.source))).sort(), [scopedRows]);
 
   const categoryCounts = useMemo(() => {
-    const counts = { ALL: rows.length, Network: 0, Database: 0, Server: 0, Endpoint: 0 };
-    rows.forEach((r) => {
+    const counts = { ALL: scopedRows.length, Network: 0, Database: 0, Server: 0, Endpoint: 0 };
+    scopedRows.forEach((r) => {
       counts[r.category] = (counts[r.category] || 0) + 1;
     });
     return counts;
-  }, [rows]);
+  }, [scopedRows]);
 
+  // A scanned range (e.g. 192.168.2.0/24) sums up its hosts, which are also listed one by one:
+  // count hosts and endpoints only, so nothing is counted twice.
   const kpis = useMemo(() => {
-    const total = rows.length;
-    const encrypted = rows.filter((r) => r.encryptionEnabled).length;
-    const weak = rows.filter((r) => r.hasWeak).length;
-    const hybrid = rows.filter((r) => r.assessTone === 'hybrid').length;
-    const certs = rows.reduce((sum, r) => sum + (r.certCount || 0), 0);
-    return { total, encrypted, weak, hybrid, certs };
-  }, [rows]);
+    const units = scopedRows.filter((r) => !r.isRange);
+    const ranges = scopedRows.length - units.length;
+    const total = units.length;
+    const encrypted = units.filter((r) => r.encryptionEnabled).length;
+    const weak = units.filter((r) => r.hasWeak).length;
+    const hybrid = units.filter((r) => r.assessTone === 'hybrid').length;
+    const certs = units.reduce((sum, r) => sum + (r.certCount || 0), 0);
+    const missing = units.filter((r) => r.missingInNewer).length;
+    return { total, ranges, encrypted, weak, hybrid, certs, missing };
+  }, [scopedRows]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -179,17 +214,26 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
       if (assessFilter !== 'ALL' && r.assessment !== assessFilter) return false;
       if (riskFilter === 'WEAK' && !r.hasWeak) return false;
       if (riskFilter === 'CLEAN' && r.hasWeak) return false;
+      if (scanFilter !== "ALL" && (r.latestScanId || "NONE") !== scanFilter) return false;
       if (q) {
         const hay = [
           r.name, r.target, r.application, r.source, r.assetType, r.category,
           r.algorithm, r.certIssuer, r.protocols.join(' '), r.weakTokens.join(' '),
-          r.openPorts.join(' '),
+          r.openPorts.join(' '), r.latestScanId || '',
         ].join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
+    }).sort((a, b) => {
+      if (!groupByScan) return 0;
+      // Within a scan: the scanned range first, then hosts by IP.
+      return (
+        (groupOrder.get(a.latestScanId || "NONE") ?? 999) - (groupOrder.get(b.latestScanId || "NONE") ?? 999) ||
+        Number(b.isRange) - Number(a.isRange) ||
+        String(a.target).localeCompare(String(b.target), undefined, { numeric: true })
+      );
     });
-  }, [rows, search, categoryFilter, sourceFilter, assessFilter, riskFilter]);
+  }, [rows, search, categoryFilter, sourceFilter, assessFilter, riskFilter, scanFilter, groupByScan, groupOrder]);
 
   const paged = usePagination(filtered, 10);
 
@@ -197,7 +241,7 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
     const header = [
       'Asset Name', 'Target', 'Application', 'Category', 'Hosting', 'Environment',
       'Open Ports', 'Protocols', 'Algorithms', 'Key Length', 'PQC Assessment',
-      'Weak Algorithms', 'Certificates', 'Latest Scan',
+      'Weak Algorithms', 'Certificates', 'Found By Scan', 'Scan Target', 'Last Seen', 'Not Found In',
     ];
     const lines = [
       header.join(','),
@@ -206,6 +250,7 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
           r.name, r.target, r.application, r.category, r.source, r.environment,
           r.openPorts.join('; '), r.protocols.join('; '), r.algorithm, r.keyLength,
           r.assessment, r.weakTokens.join('; '), r.certCount, r.latestScanId || '',
+          r.scan ? scanTarget(r.scan) : r.latestScanId ? 'deleted' : '', shortWhen(r.lastObserved), r.missingInNewer?.id || '',
         ]
           .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
           .join(',')
@@ -238,8 +283,8 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
           </div>
           <div className="diw-hero-actions">
             <div className="diw-hero-meta">
-              <span className="diw-hero-pill">{kpis.total} Assets</span>
-              <span className="diw-hero-pill">{kpis.certs} Certificates</span>
+              <span className="diw-hero-pill">{kpis.total} Asset{kpis.total === 1 ? "" : "s"}</span>
+              <span className="diw-hero-pill">{kpis.certs} Certificate{kpis.certs === 1 ? "" : "s"}</span>
               {kpis.weak > 0 && (
                 <span className="diw-hero-pill cbom-pill-warn">{kpis.weak} Weak Crypto</span>
               )}
@@ -277,6 +322,13 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
       </section>
 
       {/* Executive KPI Strip */}
+      <ScanPicker groups={scanGroups} value={scanFilter} onChange={setScanFilter} unit="asset" inspectScan={inspectScan}>
+        <label className="cbom-group-toggle">
+          <input type="checkbox" checked={groupByScan} onChange={(e) => setGroupByScan(e.target.checked)} />
+          Group by scan
+        </label>
+      </ScanPicker>
+
       <section className="ov-kpi-grid" aria-label="CBOM inventory summary">
         <div className="ov-kpi-card ov-kpi-blue">
           <div className="ov-kpi-top">
@@ -284,7 +336,11 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
             <span className="ov-kpi-tag">Inventory</span>
           </div>
           <strong className="ov-kpi-val">{kpis.total}</strong>
-          <small className="ov-kpi-sub">Scoped &amp; discovered targets</small>
+          <small className="ov-kpi-sub">
+            {selectedGroup ? `Found by ${selectedGroup.id}` : "Hosts & endpoints"}
+            {kpis.ranges > 0 ? ` · ${kpis.ranges} range${kpis.ranges > 1 ? "s" : ""} scanned` : ""}
+            {kpis.missing > 0 ? ` · ${kpis.missing} not in newer scan` : ""}
+          </small>
         </div>
 
         <div className="ov-kpi-card cbom-kpi-emerald">
@@ -293,7 +349,7 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
             <span className="ov-kpi-tag">In-Transit</span>
           </div>
           <strong className="ov-kpi-val">{kpis.encrypted}</strong>
-          <small className="ov-kpi-sub">Active TLS/SSL endpoints</small>
+          <small className="ov-kpi-sub">{kpis.total ? `${Math.round((kpis.encrypted / kpis.total) * 100)}% of assets use TLS/SSL` : "No assets"}</small>
         </div>
 
         <div className="ov-kpi-card ov-kpi-critical">
@@ -379,14 +435,14 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
             <h3>Cryptographic Asset Register</h3>
             <p>Click any asset row to inspect its full CycloneDX CBOM primitives, certificates, and discovered subnet hosts.</p>
           </div>
-          <span className="eng-count-pill">{filtered.length} of {rows.length} shown</span>
+          <span className="eng-count-pill">{filtered.length} of {scopedRows.length} shown{selectedGroup ? ` · ${selectedGroup.id}` : ""}</span>
         </div>
 
         {filtered.length === 0 ? (
           <div className="ov-empty-state">
             <strong>No cryptographic assets match your filters</strong>
             <p>Adjust your search or category filter, or run a new discovery scan to populate the CBOM library.</p>
-            {(search || categoryFilter !== 'ALL' || sourceFilter !== 'ALL' || assessFilter !== 'ALL' || riskFilter !== 'ALL') && (
+            {(search || categoryFilter !== 'ALL' || sourceFilter !== 'ALL' || assessFilter !== 'ALL' || riskFilter !== 'ALL' || scanFilter !== 'ALL') && (
               <button
                 type="button"
                 className="button"
@@ -396,6 +452,7 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
                   setSourceFilter('ALL');
                   setAssessFilter('ALL');
                   setRiskFilter('ALL');
+                  setScanFilter('ALL');
                 }}
               >
                 Reset Filters
@@ -409,6 +466,7 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
               <thead>
                 <tr>
                   <th>Asset &amp; Application</th>
+                  <th>Found by scan</th>
                   <th>Category &amp; Ports</th>
                   <th>Protocols</th>
                   <th>Algorithms &amp; Keys</th>
@@ -417,10 +475,39 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
                 </tr>
               </thead>
               <tbody>
-                {paged.pageItems.map((r) => {
+                {paged.pageItems.map((r, i) => {
                   const isOpen = expandedId === r.id;
+                  const gid = r.latestScanId || "NONE";
+                  const prev = paged.pageItems[i - 1];
+                  const showGroup = groupByScan && (!prev || (prev.latestScanId || "NONE") !== gid);
+                  const group = scanGroups.find((g) => g.id === gid);
                   return (
                     <React.Fragment key={r.id}>
+                      {showGroup && (
+                        <tr className="cbom-scan-group-tr">
+                          <td colSpan={7}>
+                            <div className="cbom-scan-group">
+                              <strong>{gid === "NONE" ? "Not scanned yet" : gid}</strong>
+                              {r.scan ? (
+                                <>
+                                  <code className="hist-id-chip">{scanTarget(r.scan)}</code>
+                                  <span>{r.scan.status}</span>
+                                  <span>·</span>
+                                  <span>{shortWhen(r.scan.completed_at || r.scan.created_at)} UTC</span>
+                                </>
+                              ) : gid !== "NONE" ? (
+                                <span className="cbom-scan-gone">Scan was deleted; these assets are from its results</span>
+                              ) : null}
+                              <span className="cbom-scan-group-count">{group?.count ?? 0} asset{group?.count === 1 ? "" : "s"}</span>
+                              {r.scan && (
+                                <button type="button" className="cbom-act-btn" onClick={() => inspectScan(gid)}>
+                                  Open scan ↗
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
                       <tr
                         className={`cbom-row ${isOpen ? 'is-open' : ''}`}
                         onClick={() => setExpandedId(isOpen ? null : r.id)}
@@ -439,6 +526,29 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
                               )}
                             </div>
                           </div>
+                        </td>
+                        <td onClick={(e) => e.stopPropagation()}>
+                          {r.latestScanId ? (
+                            <div className="cbom-scan-cell">
+                              {r.scan ? (
+                                <button type="button" className="cbom-scan-link" onClick={() => inspectScan(r.latestScanId)}>
+                                  {r.latestScanId}
+                                </button>
+                              ) : (
+                                <span className="cbom-scan-id-gone" title="This scan was deleted">{r.latestScanId}</span>
+                              )}
+                              <small>
+                                {r.scan ? `${r.isRange ? "Range scanned" : scanTarget(r.scan) === r.target ? "Direct scan" : `Found in ${scanTarget(r.scan)}`} · ${shortWhen(r.lastObserved)}` : `Scan deleted · ${shortWhen(r.lastObserved)}`}
+                              </small>
+                              {r.missingInNewer && (
+                                <span className="cbom-weak-badge" title={`${r.missingInNewer.id} scanned ${scanTarget(r.missingInNewer)} on ${shortWhen(r.missingInNewer.completed_at)} UTC and did not report this asset.`}>
+                                  Not found in {r.missingInNewer.id}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="muted">Not scanned</span>
+                          )}
                         </td>
                         <td>
                           <div className="cbom-cat-cell">
@@ -501,7 +611,7 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
                             >
                               {isOpen ? 'Hide ▴' : 'CBOM ▾'}
                             </button>
-                            {r.latestScanId && (
+                            {r.scan && (
                               <button
                                 type="button"
                                 className="cbom-act-btn primary"
@@ -516,7 +626,7 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
 
                       {isOpen && (
                         <tr className="cbom-detail-tr">
-                          <td colSpan={6}>
+                          <td colSpan={7}>
                             <div className="cbom-detail-box">
                               <div className="cbom-detail-grid">
                                 <div className="cbom-detail-card">
@@ -551,7 +661,7 @@ export default function AssetsPage({ assets, setMessage, inspectScan }) {
                                       <span className="cbom-clean-tag">✓ No weak algorithms detected</span>
                                     )}
                                   </div>
-                                  {r.latestScanId && (
+                                  {r.scan && (
                                     <div className="cbom-detail-actions">
                                       <button
                                         type="button"

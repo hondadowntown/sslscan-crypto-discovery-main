@@ -110,7 +110,8 @@ export default function EnterpriseDataTable({
   title,
   subtitle,
   rows = [],
-  columns = [],
+  columns: allColumns = [],
+  hideKeys = [],
   filters = [],
   loading = false,
   error = '',
@@ -123,6 +124,9 @@ export default function EnterpriseDataTable({
   initialSearch = '',
 }) {
   const storageKey = `zeno_cols_${tableId}`;
+  // Columns a page leaves out for now (e.g. "Found By Scan" while one scan is selected).
+  const hideSig = hideKeys.join('|');
+  const columns = useMemo(() => allColumns.filter((c) => !hideKeys.includes(c.key)), [allColumns, hideSig]);
   const [search, setSearch] = useState(initialSearch);
   const [filterValues, setFilterValues] = useState({});
   const [sortKey, setSortKey] = useState('');

@@ -1,302 +1,116 @@
 import React, { useMemo, useState } from 'react';
-import { sevBadge } from '../utils/uiHelpers.js';
-import TablePagination, { usePagination } from '../components/TablePagination.jsx';
+import ScanPicker from '../components/ScanPicker.jsx';
+import { groupByScanId, scanTarget, shortWhen } from '../utils/scanScope.js';
+import { evaluate } from '../utils/targetRequirements.js';
+import { WAVES, plan } from '../utils/migrationWaves.js';
 
-function parseTokens(str) {
-  if (!str || str === 'N/A' || str === 'None' || str === 'Disabled') return [];
-  return Array.from(
-    new Set(
-      String(str)
-        .split(',')
-        .map((s) => s.trim())
-        .filter((s) => s && s !== 'N/A' && s !== 'None' && s !== 'Disabled')
-    )
-  );
-}
+export default function MigrationRoadmapPage({ enterpriseData, scans = [], inspectScan }) {
+  const [scanFilter, setScanFilter] = useState('ALL');
+  const [openTask, setOpenTask] = useState(null);
 
-function isExpiredOrEpoch(dateStr) {
-  if (!dateStr || dateStr === 'N/A' || dateStr === '-') return false;
-  const ts = Date.parse(dateStr);
-  return Number.isFinite(ts) && ts < Date.now();
-}
+  const scansById = useMemo(() => new Map(scans.map((s) => [s.id, s])), [scans]);
+  const services = enterpriseData?.services || [];
+  const certs = enterpriseData?.certificates?.items || [];
+  const keyReuse = enterpriseData?.certificates?.spki_key_reuse || [];
 
-function extractFlatHosts(assets) {
-  const map = new Map();
-  for (const a of assets || []) {
-    const latest = a.latest || null;
-    const sub = latest?.discovered_hosts || [];
-    const items = sub.length > 0
-      ? sub.map((h) => ({
-          ip: h.host || h.ip || a.id,
-          openPorts: (h.open_ports || []).map((p) => Number(typeof p === 'object' ? p.port : p)),
-          cs: h.crypto_summary || {},
-          certs: (h.certificates || []).filter((c) => c.type !== 'short'),
-          hybridGroups: h.hybrid_groups || [],
-        }))
-      : [
-          {
-            ip: a.id,
-            openPorts: latest?.discovered_open_ports || (a.port > 0 ? [a.port] : []),
-            cs: latest?.crypto_summary || {},
-            certs: (latest?.certificates || []).filter((c) => c.type !== 'short'),
-            hybridGroups: latest?.hybrid_groups || [],
-          },
-        ];
-
-    for (const it of items) {
-      const protos = [...parseTokens(it.cs.ssl_version), ...parseTokens(it.cs.tls_version)];
-      const hasTls = protos.length > 0 || it.certs.length > 0;
-      const existing = map.get(it.ip);
-      if (!existing || (hasTls && !existing.hasTls)) {
-        map.set(it.ip, { ...it, protos, hasTls });
-      }
+  const perScan = useMemo(() => {
+    const by = new Map();
+    for (const s of services) {
+      if (!(s.port > 0)) continue;
+      const id = s.scan_id || 'NONE';
+      if (!by.has(id)) by.set(id, []);
+      by.get(id).push(s);
     }
-  }
-  return Array.from(map.values()).sort((a, b) => a.ip.localeCompare(b.ip));
-}
+    return groupByScanId([...by.keys()].map((id) => ({ scanId: id })), scansById).map((g) => {
+      const p = plan(evaluate(by.get(g.id), certs, keyReuse));
+      return { ...g, count: p.endpoints, plan: p };
+    });
+  }, [services, certs, keyReuse, scansById]);
 
-function assignRiskWave(r) {
-  const sev = String(r.effective_severity || r.automated_severity || '').toLowerCase();
-  const hay = `${r.rule_id || ''} ${r.component || ''} ${r.payload?.title || ''}`.toLowerCase();
-  if (hay.includes('quantum') || hay.includes('pqc') || hay.includes('hndl') || hay.includes('ml-kem')) {
-    return hay.includes('cert') || hay.includes('sign') ? 'wave4' : 'wave3';
-  }
-  if (sev === 'critical' || hay.includes('ssl') || hay.includes('rc4') || hay.includes('md5') || hay.includes('1024') || hay.includes('des') || hay.includes('expired')) {
-    return 'wave1';
-  }
-  return 'wave2';
-}
+  const all = useMemo(() => plan(evaluate(services, certs, keyReuse)), [services, certs, keyReuse]);
+  const selected = scanFilter === 'ALL' ? null : perScan.find((g) => g.id === scanFilter) || null;
+  const { waves, endpoints } = selected ? selected.plan : all;
+  const openTasks = waves.reduce((n, w) => n + w.open, 0);
 
-export default function MigrationRoadmapPage({ assets = [], risks = [], updateTreatment }) {
-  const [waveFilter, setWaveFilter] = useState('ALL');
-
-  const hosts = useMemo(() => extractFlatHosts(assets), [assets]);
-
-  const waves = useMemo(() => {
-    const w1Hosts = hosts
-      .filter((h) => {
-        const weak = String(h.cs.weak_algorithms_detected || '');
-        const sig = String(h.cs.certificate_signature_algorithm || '');
-        const key = String(h.cs.certificate_key_length || '');
-        return (
-          /ssl|rc4|des|3des|md5/i.test(weak) ||
-          /md5|sha1/i.test(sig) ||
-          key.includes('1024') ||
-          isExpiredOrEpoch(h.cs.certificate_expiry_date)
-        );
-      })
-      .map((h) => h.ip);
-
-    const w2Hosts = hosts
-      .filter((h) => {
-        const hasOldTls = h.protos.some((p) => /1\.0|1\.1/i.test(p));
-        const isPlainHttp = !h.hasTls && h.openPorts.some((p) => [80, 8080].includes(p));
-        return hasOldTls || isPlainHttp;
-      })
-      .map((h) => h.ip);
-
-    const w3Hosts = hosts
-      .filter((h) => h.hasTls && (h.hybridGroups || []).length === 0)
-      .map((h) => h.ip);
-
-    const w4Hosts = hosts
-      .filter((h) => h.certs.length > 0)
-      .map((h) => h.ip);
-
-    return [
-      {
-        id: 'wave1',
-        num: 'WAVE 01',
-        horizon: '0 – 30 Days',
-        tone: 'critical',
-        title: 'Emergency Classical Hygiene & Broken PKI',
-        standard: 'NIST SP 800-52r2 / CA-B',
-        summary: 'Eliminate immediately exploitable SSL 3.0, RC4/DES/3DES ciphers, MD5 signatures, 1024-bit RSA keys, and expired/epoch-default certificates.',
-        hosts: w1Hosts,
-        milestones: [
-          'Disable SSL 3.0 & RC4/DES/3DES on legacy appliances',
-          'Re-key all 1024-bit RSA & MD5-signed certificates to >= 2048-bit SHA-256',
-          'Fix NTP clocks and renew expired / 1969–1972 epoch-default certificates',
-        ],
-      },
-      {
-        id: 'wave2',
-        num: 'WAVE 02',
-        horizon: '30 – 90 Days',
-        tone: 'high',
-        title: 'TLS 1.2 / 1.3 Baseline & Transport Hardening',
-        standard: 'NCA NCS / Zero Trust',
-        summary: 'Retire TLS 1.0/1.1 across network routers and web services, encrypt plaintext HTTP endpoints, and issue unique per-device certificates.',
-        hosts: w2Hosts,
-        milestones: [
-          'Disable TLS 1.0 & TLS 1.1 on Netgear routers and embedded web interfaces',
-          'Enable HTTPS or restrict plaintext port 80 services',
-          'Replace shared certificates with unique per-endpoint identities',
-        ],
-      },
-      {
-        id: 'wave3',
-        num: 'WAVE 03',
-        horizon: '3 – 9 Months',
-        tone: 'quantum',
-        title: 'Hybrid Post-Quantum Key Exchange (HNDL Defense)',
-        standard: 'NIST FIPS 203 (ML-KEM)',
-        summary: 'Deploy TLS 1.3 with hybrid X25519MLKEM768 key exchange on internet-facing gateways, load balancers, and high-confidentiality applications.',
-        hosts: w3Hosts,
-        milestones: [
-          'Upgrade TLS terminators to OpenSSL 3.5+ / BoringSSL / PQC-ready proxies',
-          'Enable hybrid X25519MLKEM768 alongside classical ECDHE',
-          'Verify negotiated hybrid groups with pqcscan in CI/CD & scheduled scans',
-        ],
-      },
-      {
-        id: 'wave4',
-        num: 'WAVE 04',
-        horizon: '9 – 18 Months',
-        tone: 'blue',
-        title: 'PQC Signatures, PKI Modernization & Crypto Agility',
-        standard: 'NIST FIPS 204 / 205 (ML-DSA / SLH-DSA)',
-        summary: 'Transition enterprise CAs, code signing, and service certificates to post-quantum digital signatures with automated certificate rotation.',
-        hosts: w4Hosts,
-        milestones: [
-          'Inventory internal & vendor CA chains for ML-DSA / SLH-DSA support',
-          'Establish automated ACME / short-lived certificate lifecycle management',
-          'Integrate continuous CycloneDX 1.7 CBOM validation into release gates',
-        ],
-      },
-    ];
-  }, [hosts]);
-
-  const mappedRisks = useMemo(
-    () =>
-      (risks || []).map((r) => ({
-        ...r,
-        waveId: assignRiskWave(r),
-        effSev: r.effective_severity || r.automated_severity || 'Unknown',
-        stateLabel: r.state || 'Open',
-      })),
-    [risks]
-  );
-
-  const resolvedRisks = mappedRisks.filter((r) => /resolv|mitigat|closed/i.test(r.stateLabel)).length;
-  const progressPct = mappedRisks.length > 0 ? Math.round((resolvedRisks / mappedRisks.length) * 100) : 0;
-
-  const filteredRisks = waveFilter === 'ALL'
-    ? mappedRisks
-    : mappedRisks.filter((r) => r.waveId === waveFilter);
-  const risksPaged = usePagination(filteredRisks, 10);
+  const pickScan = (id) => {
+    setScanFilter(id);
+    setOpenTask(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const exportCsv = () => {
-    const header = ['Wave', 'Horizon', 'Title', 'Standard', 'Impacted Hosts Count', 'Impacted Hosts'];
-    const lines = [
-      header.join(','),
-      ...waves.map((w) =>
-        [w.num, w.horizon, w.title, w.standard, w.hosts.length, w.hosts.join('; ')]
-          .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
-          .join(',')
-      ),
-    ];
+    const header = ['Scan', 'Wave', 'Horizon', 'Task', 'What to change', 'Endpoints', 'Checked', 'Endpoint list'];
+    const rows = waves.flatMap((w) =>
+      w.tasks.map((t) => [selected ? selected.id : 'All scans', w.num, w.horizon, t.title, t.action, t.endpoints.length, t.checked, t.endpoints.join(' ')])
+    );
+    const lines = [header, ...rows].map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'zeno-pqc-migration-roadmap.csv';
+    a.download = 'zeno-migration-roadmap.csv';
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
   };
 
+  const ScanLink = ({ g }) =>
+    g.scan ? (
+      <button type="button" className="cbom-scan-link" onClick={() => inspectScan?.(g.id)}>{g.id}</button>
+    ) : (
+      <span className="cbom-scan-id-gone" title="This scan was deleted">{g.id}</span>
+    );
+
+  const KPI_TONE = { critical: 'ov-kpi-critical', high: 'ov-kpi-high', quantum: 'ov-kpi-quantum', blue: 'ov-kpi-blue' };
+
   return (
     <div className="eng-shell">
-      {/* Executive Hero Banner */}
       <section className="eng-hero">
         <div className="eng-hero-grid" aria-hidden="true" />
         <div className="eng-hero-top">
           <div className="eng-hero-copy">
             <span className="eng-kicker">
               <span className="eng-kicker-dot" />
-              04 DESIGN · PHASED PQC &amp; CRYPTOGRAPHIC MIGRATION ROADMAP
+              04 DESIGN · MIGRATION ROADMAP
             </span>
             <h2>Migration Roadmap</h2>
-            <p>
-              Risk-prioritized 4-wave remediation plan sequencing immediate classical TLS/PKI fixes,
-              hybrid ML-KEM key exchange rollout, and full post-quantum cryptographic agility.
-            </p>
           </div>
           <div className="diw-hero-actions">
             <div className="diw-hero-meta">
-              <span className="diw-hero-pill">4 Migration Waves</span>
-              <span className="diw-hero-pill">{hosts.length} Scanned Hosts</span>
-              <span className="diw-hero-pill">{mappedRisks.length} Tracked Risks</span>
-              <span className="diw-hero-pill diw-hero-pill-live">{progressPct}% Resolved</span>
+              <span className="diw-hero-pill">{openTasks} Open Tasks</span>
+              <span className="diw-hero-pill">{endpoints} Endpoints Checked</span>
             </div>
             <div className="ov-hero-btns">
-              <button type="button" className="diw-hero-cta" onClick={exportCsv}>
-                Export Roadmap CSV
-              </button>
+              <button type="button" className="diw-hero-cta" onClick={exportCsv}>Export CSV</button>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Executive KPI Strip */}
-      <section className="ov-kpi-grid" aria-label="Migration wave counts">
-        <div className="ov-kpi-card ov-kpi-critical">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Wave 1 · 0–30d</span>
-            <span className="ov-kpi-tag">Immediate</span>
-          </div>
-          <strong className="ov-kpi-val">{waves[0].hosts.length}</strong>
-          <small className="ov-kpi-sub">Hosts with broken crypto / PKI</small>
-        </div>
+      <ScanPicker groups={perScan} value={scanFilter} onChange={pickScan} unit="endpoint" inspectScan={inspectScan} />
 
-        <div className="ov-kpi-card ov-kpi-high">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Wave 2 · 30–90d</span>
-            <span className="ov-kpi-tag">Short-Term</span>
+      <section className="ov-kpi-grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }} aria-label="Endpoints per wave">
+        {waves.map((w) => (
+          <div key={w.id} className={`ov-kpi-card ${w.endpoints ? KPI_TONE[w.tone] : 'cbom-kpi-emerald'}`}>
+            <div className="ov-kpi-top">
+              <span className="ov-kpi-label">{w.num} · {w.horizon}</span>
+              <span className="ov-kpi-tag">{w.open ? `${w.open} of ${w.tasks.length} tasks` : 'Done'}</span>
+            </div>
+            <strong className="ov-kpi-val">{w.endpoints}</strong>
+            <small className="ov-kpi-sub">Endpoints to fix · {w.title}</small>
           </div>
-          <strong className="ov-kpi-val">{waves[1].hosts.length}</strong>
-          <small className="ov-kpi-sub">Hosts with TLS 1.0/1.1 or HTTP</small>
-        </div>
-
-        <div className="ov-kpi-card ov-kpi-quantum">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Wave 3 · 3–9m</span>
-            <span className="ov-kpi-tag">FIPS 203</span>
-          </div>
-          <strong className="ov-kpi-val">{waves[2].hosts.length}</strong>
-          <small className="ov-kpi-sub">TLS hosts for hybrid ML-KEM</small>
-        </div>
-
-        <div className="ov-kpi-card ov-kpi-blue">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Wave 4 · 9–18m</span>
-            <span className="ov-kpi-tag">FIPS 204/205</span>
-          </div>
-          <strong className="ov-kpi-val">{waves[3].hosts.length}</strong>
-          <small className="ov-kpi-sub">PKI endpoints for PQC certs</small>
-        </div>
-
-        <div className="ov-kpi-card cbom-kpi-emerald">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Remediation</span>
-            <span className="ov-kpi-tag">Progress</span>
-          </div>
-          <strong className="ov-kpi-val">{progressPct}%</strong>
-          <small className="ov-kpi-sub">{resolvedRisks} of {mappedRisks.length} risks resolved</small>
-        </div>
+        ))}
       </section>
 
-      {/* Panel 01: 4-Wave Phased Timeline */}
       <section className="eng-panel">
         <div className="eng-panel-head">
           <span className="eng-badge-num">01</span>
           <div className="ov-panel-title-wrap">
-            <h3>Phased Migration Waves</h3>
-            <p>Each wave is populated directly from your live discovered infrastructure and certificate telemetry.</p>
+            <h3>Migration waves{selected ? ` · ${selected.id}` : ''}</h3>
+            <p>Each task is a requirement the scanned endpoints fail. Click a task to see its endpoints.</p>
           </div>
-          <span className="eng-count-pill">18-Month Horizon</span>
+          <span className="eng-count-pill">{openTasks} open tasks</span>
         </div>
 
         <div className="road-waves-grid">
@@ -308,151 +122,96 @@ export default function MigrationRoadmapPage({ assets = [], risks = [], updateTr
               </div>
               <h4>{w.title}</h4>
               <div className="road-wave-std">{w.standard}</div>
-              <p className="road-wave-summary">{w.summary}</p>
 
-              <ul className="road-milestones">
-                {w.milestones.map((m) => (
-                  <li key={m}>{m}</li>
-                ))}
+              <ul className="road-tasks">
+                {w.tasks.map((t) => {
+                  const key = `${w.id}:${t.id}`;
+                  const isOpen = openTask === key;
+                  const n = t.endpoints.length;
+                  return (
+                    <li key={t.id} className={n ? 'road-task-open' : 'road-task-done'}>
+                      <button
+                        type="button"
+                        className="road-task-btn"
+                        disabled={!n}
+                        aria-expanded={isOpen}
+                        onClick={() => setOpenTask(isOpen ? null : key)}
+                      >
+                        <span className="road-task-mark">{n ? '!' : '✓'}</span>
+                        <span className="road-task-title">{t.title}</span>
+                        {t.checked ? (
+                          n ? <span className="cbom-weak-badge">{n} of {t.checked} {isOpen ? '▴' : '▾'}</span> : <span className="cbom-clean-tag">Done</span>
+                        ) : (
+                          <span className="muted">Nothing to check</span>
+                        )}
+                      </button>
+                      {isOpen && (
+                        <div className="road-task-detail">
+                          <p>{t.action}</p>
+                          <div className="cbom-ports-row">
+                            {t.endpoints.map((ep) => <code key={ep} className="hist-id-chip">{ep}</code>)}
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
-
-              <div className="road-wave-foot">
-                <span className="road-hosts-lbl">Impacted Hosts ({w.hosts.length})</span>
-                {w.hosts.length === 0 ? (
-                  <span className="cbom-clean-tag">✓ 0 hosts in this wave</span>
-                ) : (
-                  <div className="cbom-ports-row">
-                    {w.hosts.slice(0, 6).map((ip) => (
-                      <code key={ip} className="hist-id-chip">{ip}</code>
-                    ))}
-                    {w.hosts.length > 6 && (
-                      <span className="cbom-more-tag">+{w.hosts.length - 6} more</span>
-                    )}
-                  </div>
-                )}
-              </div>
             </article>
           ))}
         </div>
       </section>
 
-      {/* Panel 02: Actionable Risk Backlog by Wave */}
       <section className="eng-panel">
         <div className="eng-panel-head">
           <span className="eng-badge-num">02</span>
           <div className="ov-panel-title-wrap">
-            <h3>Wave Remediation Backlog</h3>
-            <p>Track and update live treatment status for every finding assigned to a migration wave.</p>
+            <h3>Results by scan</h3>
+            <p>Endpoints with work in each wave, per scan. ✓ means the wave has nothing to do there.</p>
           </div>
-          <span className="eng-count-pill">{filteredRisks.length} items</span>
+          <span className="eng-count-pill">{perScan.length} scans</span>
         </div>
-
-        <div className="cov-filter-row">
-          <div className="cbom-cat-tabs">
-            {[
-              { id: 'ALL', label: `All Waves (${mappedRisks.length})` },
-              { id: 'wave1', label: 'Wave 1 · Immediate' },
-              { id: 'wave2', label: 'Wave 2 · Short-Term' },
-              { id: 'wave3', label: 'Wave 3 · Hybrid PQC' },
-              { id: 'wave4', label: 'Wave 4 · PQC PKI' },
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={`cbom-cat-tab ${waveFilter === t.id ? 'active' : ''}`}
-                onClick={() => setWaveFilter(t.id)}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+        <div className="table cbom-table-wrap">
+          <table className="tr-matrix">
+            <thead>
+              <tr>
+                <th>Scan</th>
+                <th>Endpoints</th>
+                {WAVES.map((w) => <th key={w.id} title={w.title}>{w.num}<br />{w.title}</th>)}
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {perScan.map((g) => {
+                const active = g.id === scanFilter;
+                return (
+                  <tr key={g.id} className={active ? 'qr-res-active' : undefined}>
+                    <td>
+                      <div className="cbom-scan-cell">
+                        <ScanLink g={g} />
+                        <small>{g.scan ? `${scanTarget(g.scan)} · ${shortWhen(g.scan.completed_at || g.scan.created_at)}` : 'Deleted; results kept'}</small>
+                      </div>
+                    </td>
+                    <td className="tr-cell tr-na">{g.plan.endpoints}</td>
+                    {g.plan.waves.map((w) => {
+                      const tone = !w.tasks.some((t) => t.checked) ? 'na' : w.endpoints ? (w.id === 'w1' || w.id === 'w2' ? 'bad' : 'warn') : 'ok';
+                      return (
+                        <td key={w.id} className={`tr-cell tr-${tone}`} title={`${w.title}: ${w.endpoints} endpoints, ${w.open} open tasks`}>
+                          {tone === 'na' ? '—' : tone === 'ok' ? '✓' : w.endpoints}
+                        </td>
+                      );
+                    })}
+                    <td>
+                      <button type="button" className="cbom-act-btn" onClick={() => pickScan(active ? 'ALL' : g.id)}>
+                        {active ? 'Show all' : 'Show'}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
-
-        {filteredRisks.length === 0 ? (
-          <div className="ov-empty-state">
-            <strong>No tracked risk items in this wave</strong>
-            <p>Select another wave or run a scan to populate actionable remediation tasks.</p>
-          </div>
-        ) : (
-          <>
-          <div className="table cbom-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Wave</th>
-                  <th>Asset &amp; Rule</th>
-                  <th>Component</th>
-                  <th>Severity</th>
-                  <th>State</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {risksPaged.pageItems.map((r) => {
-                  const isResolved = /resolv|mitigat|closed/i.test(r.stateLabel);
-                  const isProg = /progress|remediat/i.test(r.stateLabel);
-                  return (
-                    <tr key={r.id}>
-                      <td><code className="hist-id-chip">{r.waveId.toUpperCase()}</code></td>
-                      <td>
-                        <div className="cbom-asset-cell">
-                          <strong className="ov-cell-strong">{r.asset_id}</strong>
-                          <small className="cbom-algo-sub">{r.rule_id}</small>
-                        </div>
-                      </td>
-                      <td className="ov-cell-muted">{r.component}</td>
-                      <td><span className={sevBadge(r.effSev)}>{r.effSev}</span></td>
-                      <td>
-                        <span className={`rr-state-pill state-${isResolved ? 'resolved' : isProg ? 'progress' : 'open'}`}>
-                          {r.stateLabel}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="cbom-actions">
-                          {!isProg && !isResolved && (
-                            <button
-                              type="button"
-                              className="cbom-act-btn"
-                              onClick={() => updateTreatment(r.id, 'In Progress')}
-                            >
-                              Start
-                            </button>
-                          )}
-                          {!isResolved ? (
-                            <button
-                              type="button"
-                              className="cbom-act-btn primary"
-                              onClick={() => updateTreatment(r.id, 'Resolved')}
-                            >
-                              Resolve
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="cbom-act-btn"
-                              onClick={() => updateTreatment(r.id, 'Open')}
-                            >
-                              Reopen
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <TablePagination
-            page={risksPaged.page}
-            totalPages={risksPaged.totalPages}
-            total={risksPaged.total}
-            pageSize={risksPaged.pageSize}
-            onPageChange={risksPaged.setPage}
-            onPageSizeChange={risksPaged.setPageSize}
-          />
-          </>
-        )}
       </section>
     </div>
   );
