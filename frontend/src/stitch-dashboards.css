@@ -1453,3 +1453,21 @@ tr.qr-res-active td:first-child { box-shadow: inset 3px 0 0 #0b2e59; }
 
 .zd-result-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .zd-issue-tags { gap: 4px; }
+
+/* Expandable detail rows (e.g. algorithm -> services) */
+.zd-count-btn {
+  border: 1px solid var(--zd-outline-variant);
+  background: #fff;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--zd-primary);
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.zd-count-btn:hover, .zd-count-btn.is-open { background: #eef2ff; border-color: var(--zd-primary); }
+.zd-table tr.zd-row-open > td { background: #f6f7fd; }
+.zd-table tr.zd-row-detail > td { background: #f6f7fd; padding: 4px 18px 16px; }
+.zd-alg-detail-head { margin: 0 0 8px; font-size: 13px; }

@@ -57,6 +57,12 @@ function certProblems(c) {
   return out;
 }
 
+/** Worst problem of a certificate: fail (weak key, expired, bad dates, SHA-1/MD5), warn (self-signed, expiring) or pass. */
+function certResult(problems) {
+  if (problems.some((p) => /Invalid|Expired|key|SHA-1/.test(p))) return 'fail';
+  return problems.length ? 'warn' : 'pass';
+}
+
 function priorityTone(p) {
   const s = String(p || '');
   if (/^P1/.test(s)) return 'bad';
@@ -74,7 +80,7 @@ function statusTone(s) {
 }
 
 /** Generic table with an optional CSV export; each column renders its own cell. */
-function DataTable({ columns, rows, empty, exportName, limit = 25 }) {
+function DataTable({ columns, rows, empty, exportName, limit = 25, detail }) {
   const [showAll, setShowAll] = useState(false);
   useEffect(() => setShowAll(false), [rows]);
   const shown = showAll ? rows : rows.slice(0, limit);
@@ -95,13 +101,23 @@ function DataTable({ columns, rows, empty, exportName, limit = 25 }) {
                 <td colSpan={columns.length} className="zd-empty">{empty}</td>
               </tr>
             ) : (
-              shown.map((r, i) => (
-                <tr key={r.__key || i}>
-                  {columns.map((c) => (
-                    <td key={c.label} className={c.center ? 'zd-center' : undefined}>{c.cell(r)}</td>
-                  ))}
-                </tr>
-              ))
+              shown.map((r, i) => {
+                const extra = detail ? detail(r) : null;
+                return (
+                  <React.Fragment key={r.__key || i}>
+                    <tr className={extra ? 'zd-row-open' : undefined}>
+                      {columns.map((c) => (
+                        <td key={c.label} className={c.center ? 'zd-center' : undefined}>{c.cell(r)}</td>
+                      ))}
+                    </tr>
+                    {extra && (
+                      <tr className="zd-row-detail">
+                        <td colSpan={columns.length}>{extra}</td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })
             )}
           </tbody>
         </table>
@@ -166,6 +182,29 @@ function IssueTags({ tags, max = 5 }) {
   );
 }
 
+const RESULT_TONE = { fail: 'bad', warn: 'warn', pass: 'good' };
+const RESULT_WORD = { fail: 'Insecure', warn: 'Needs update', pass: 'Secure' };
+
+/** The services an algorithm was seen on, coloured by each service's security check result. */
+function AlgServices({ alg, resultOf }) {
+  const eps = [...(alg.endpoints || [])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  return (
+    <div className="zd-alg-detail">
+      <p className="zd-alg-detail-head">
+        <strong>{alg.name}</strong> was seen on {n(eps.length, 'service')}
+        {alg.migration_direction ? <span className="zd-cell-sub"> · {alg.migration_direction}</span> : null}
+      </p>
+      <div className="zd-tag-wrap">
+        {eps.map((ep) => (
+          <Tag key={ep} tone={RESULT_TONE[resultOf.get(ep)] || 'neutral'} title={RESULT_WORD[resultOf.get(ep)] || 'Not checked'}>
+            <span className="zd-mono">{ep}</span>
+          </Tag>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const RESULT_SEGMENTS = [
   ['fail', 'Insecure', 'var(--zd-error)'],
   ['warn', 'Needs update', 'var(--zd-warning)'],
@@ -210,7 +249,7 @@ function ResultDonut({ counts, unit, value, onPick, hint }) {
           return el;
         })}
         <text x="55" y="54" textAnchor="middle" className="zd-donut-num">{total}</text>
-        <text x="55" y="69" textAnchor="middle" className="zd-donut-unit">{unit}</text>
+        <text x="55" y="69" textAnchor="middle" className="zd-donut-unit" style={unit.length > 9 ? { fontSize: 7.5, letterSpacing: 0 } : undefined}>{unit}</text>
       </svg>
       <div className="zd-donut-side">
         <ul className="zd-donut-legend">
@@ -250,6 +289,9 @@ export default function ScanDetailPage({ scanId, scans, onBack, onRescan, onDele
   const [tab, setTab] = useState('summary');
   const [checkFilter, setCheckFilter] = useState('all');
   const [hostFilter, setHostFilter] = useState('all');
+  const [openAlg, setOpenAlg] = useState(null);
+  const [certFilter, setCertFilter] = useState('all');
+  const [openCert, setOpenCert] = useState(null);
 
   const liveStatus = (scans || []).find((s) => s.id === scanId)?.status;
 
@@ -257,6 +299,9 @@ export default function ScanDetailPage({ scanId, scans, onBack, onRescan, onDele
     setTab('summary');
     setCheckFilter('all');
     setHostFilter('all');
+    setCertFilter('all');
+    setOpenAlg(null);
+    setOpenCert(null);
   }, [scanId]);
 
   useEffect(() => {
@@ -704,23 +749,72 @@ export default function ScanDetailPage({ scanId, scans, onBack, onRescan, onDele
     </Panel>
   );
 
+  const resultOf = new Map(model.checked.map((r) => [r.svc.endpoint, r.result]));
+
+  const certRows = model.certs.map((c) => {
+    const problems = certProblems(c);
+    return { ...c, __key: c.id, problems, result: certResult(problems) };
+  });
+  const shownCerts = certFilter === 'all' ? certRows : certRows.filter((c) => c.result === certFilter);
+
   const certsTab = (
     <Panel title="Certificates" hint="Server certificates presented during the TLS handshake.">
+      <div className="zd-donut-band">
+        <ResultDonut
+          counts={{ fail: 0, warn: 0, pass: 0, ...countBy(certRows, (c) => c.result) }}
+          unit="certificates"
+          value={certFilter}
+          onPick={setCertFilter}
+          hint="Insecure: weak key, expired, invalid dates or SHA-1/MD5 signature. Needs update: self-signed or expiring within 30 days."
+        />
+      </div>
       <DataTable
         exportName={csvName('certificates')}
-        empty="No certificates."
-        rows={model.certs.map((c) => ({ ...c, __key: c.id, problems: certProblems(c) }))}
+        empty="No certificates in this filter."
+        rows={shownCerts}
+        detail={(c) =>
+          openCert === c.__key ? <AlgServices alg={{ name: cnOf(c.subject), endpoints: c.associated_endpoints }} resultOf={resultOf} /> : null
+        }
         columns={[
           { label: 'Common name', cell: (c) => <><p className="zd-strong">{cnOf(c.subject)}</p>{sub(`Issuer: ${cnOf(c.issuer)}`)}</>, csv: (c) => cnOf(c.subject) },
-          { label: 'Used on', cell: (c) => <span className="zd-mono">{(c.associated_endpoints || []).slice(0, 3).join(', ')}{(c.associated_endpoints || []).length > 3 ? ` +${c.associated_endpoints.length - 3}` : ''}</span>, csv: (c) => (c.associated_endpoints || []).join(' ') },
+          {
+            label: 'Used on',
+            cell: (c) => {
+              const eps = c.associated_endpoints || [];
+              if (eps.length <= 2) return <span className="zd-mono">{eps.join(', ') || '—'}</span>;
+              return (
+                <>
+                  <span className="zd-mono">{eps[0]}</span>{' '}
+                  <button
+                    type="button"
+                    className={`zd-count-btn ${openCert === c.__key ? 'is-open' : ''}`}
+                    aria-expanded={openCert === c.__key}
+                    onClick={() => setOpenCert(openCert === c.__key ? null : c.__key)}
+                  >
+                    +{eps.length - 1} <span aria-hidden="true">{openCert === c.__key ? '▴' : '▾'}</span>
+                  </button>
+                </>
+              );
+            },
+            csv: (c) => (c.associated_endpoints || []).join(' '),
+          },
           { label: 'Key', cell: (c) => <Tag tone={c.problems.some((p) => /key/.test(p)) ? 'bad' : 'neutral'}>{`${c.pk_algorithm || '?'}${c.pk_bits ? `-${c.pk_bits}` : ''}`}</Tag>, csv: (c) => `${c.pk_algorithm}-${c.pk_bits || ''}` },
-          { label: 'Signature', cell: (c) => c.signature_algorithm || '—', csv: (c) => c.signature_algorithm },
+          { label: 'Signature', cell: (c) => <span className={/sha1|md5/i.test(c.signature_algorithm || '') ? 'zd-tone-error' : undefined}>{c.signature_algorithm || '—'}</span>, csv: (c) => c.signature_algorithm },
           {
             label: 'Expires',
             cell: (c) => (c.problems.includes('Invalid dates') ? <span className="zd-tone-error">Invalid dates</span> : <>{String(c.not_valid_after_iso || '').slice(0, 10) || '—'}{c.days_remaining != null && sub(c.days_remaining < 0 ? `Expired ${-c.days_remaining}d ago` : `${c.days_remaining} days left`)}</>),
             csv: (c) => String(c.not_valid_after_iso || '').slice(0, 10),
           },
-          { label: 'Issues', cell: (c) => (c.problems.length ? <div className="zd-tag-wrap">{c.problems.map((p) => <Tag key={p} tone={/Self/.test(p) ? 'warn' : 'bad'}>{p}</Tag>)}</div> : <Tag tone="good">OK</Tag>), csv: (c) => c.problems.join('; ') || 'OK' },
+          {
+            label: 'Result',
+            cell: (c) => (
+              <div className="zd-result-cell">
+                <ResultPill result={c.result} />
+                <IssueTags tags={c.problems.map((p) => ({ label: p, tone: /Self|Expires in/.test(p) ? 'warn' : 'bad' }))} />
+              </div>
+            ),
+            csv: (c) => `${c.result}: ${c.problems.join('; ') || 'OK'}`,
+          },
         ]}
       />
     </Panel>
@@ -741,9 +835,26 @@ export default function ScanDetailPage({ scanId, scans, onBack, onRescan, onDele
           { label: 'Quantum', cell: (a) => <Tag tone={statusTone(a.quantum_status)}>{a.quantum_status || '—'}</Tag>, csv: (a) => a.quantum_status },
           { label: 'Priority', cell: (a) => <Tag tone={priorityTone(a.migration_priority)}>{a.migration_priority || '—'}</Tag>, csv: (a) => a.migration_priority },
           ...(model.checked.length > 1
-            ? [{ label: 'Services', center: true, cell: (a) => a.affected_services_count ?? '—', csv: (a) => a.affected_services_count }]
+            ? [{
+                label: 'Services',
+                center: true,
+                cell: (a) =>
+                  (a.endpoints || []).length ? (
+                    <button
+                      type="button"
+                      className={`zd-count-btn ${openAlg === a.__key ? 'is-open' : ''}`}
+                      aria-expanded={openAlg === a.__key}
+                      onClick={() => setOpenAlg(openAlg === a.__key ? null : a.__key)}
+                      title="Show the services that use it"
+                    >
+                      {a.affected_services_count ?? a.endpoints.length} <span aria-hidden="true">{openAlg === a.__key ? '▴' : '▾'}</span>
+                    </button>
+                  ) : (a.affected_services_count ?? '—'),
+                csv: (a) => `${a.affected_services_count ?? ''} ${(a.endpoints || []).join(' ')}`.trim(),
+              }]
             : []),
         ]}
+        detail={(a) => (openAlg === a.__key ? <AlgServices alg={a} resultOf={resultOf} /> : null)}
       />
     </Panel>
   );
