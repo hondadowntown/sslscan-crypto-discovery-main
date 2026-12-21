@@ -20,6 +20,8 @@ import {
   isTls,
   lastScanLabel,
 } from './dashboardShared.jsx';
+import ScanPicker from '../components/ScanPicker.jsx';
+import { useScanScope } from '../utils/useScanScope.js';
 import '../stitch-dashboards.css';
 
 const ROW_LIMIT = 10;
@@ -92,12 +94,15 @@ function buildFindings({ tlsRows, sshRows, plainHttp, unchecked, certs, k }) {
 }
 
 export default function ExecutiveDashboardNewView({
-  enterpriseData,
+  enterpriseData: allData,
   workers = [],
   scans = [],
   loading = false,
   onNavigate,
+  inspectScan,
 }) {
+  const scope = useScanScope(allData, scans);
+  const enterpriseData = scope.data;
   const [filter, setFilter] = useState('all');
   const [showAll, setShowAll] = useState(false);
 
@@ -151,7 +156,7 @@ export default function ExecutiveDashboardNewView({
     ).catch(() => onNavigate?.('reports_exports'));
   };
 
-  if (loading && !enterpriseData) return <Loading />;
+  if (loading && !allData) return <Loading />;
 
   return (
     <div className="z-dash">
@@ -169,6 +174,8 @@ export default function ExecutiveDashboardNewView({
         <button type="button" className="zd-btn-secondary" onClick={handleDownload}>Download report</button>
         <button type="button" className="zd-btn-primary" onClick={() => onNavigate?.('scan_jobs')}>Run scan</button>
       </PageHeader>
+
+      <ScanPicker groups={scope.groups} value={scope.scanId} onChange={scope.setScanId} unit="host" inspectScan={inspectScan} />
 
       <section className="zd-kpi-grid" aria-label="Summary">
         <StatTile

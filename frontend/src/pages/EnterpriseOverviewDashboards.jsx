@@ -20,6 +20,8 @@ import {
   uncheckedReason,
   uniqueEndpoints,
 } from './dashboardShared.jsx';
+import ScanPicker from '../components/ScanPicker.jsx';
+import { useScanScope } from '../utils/useScanScope.js';
 import '../stitch-dashboards.css';
 
 const cn = (subject) => {
@@ -66,13 +68,16 @@ function appStatus(app, pqcServices) {
   return ['bad', 'Not ready'];
 }
 
-export function QuantumReadinessDashboardView({ enterpriseData, scans = [], loading, onNavigate }) {
+export function QuantumReadinessDashboardView({ enterpriseData: allData, scans = [], loading, onNavigate, inspectScan }) {
+  const scope = useScanScope(allData, scans);
+  const enterpriseData = scope.data;
   const [svcFilter, setSvcFilter] = useState('all');
 
   const k = enterpriseData?.kpis || {};
   const readiness = enterpriseData?.readiness || {};
   const dims = Array.isArray(readiness.dimensions) ? readiness.dimensions : [];
-  const apps = Array.isArray(readiness.application_comparison) ? readiness.application_comparison : [];
+  const allApps = Array.isArray(readiness.application_comparison) ? readiness.application_comparison : [];
+  const scoped = Boolean(enterpriseData?.scoped_scan);
   const services = useMemo(() => uniqueEndpoints(enterpriseData?.services), [enterpriseData]);
   const certs = Array.isArray(enterpriseData?.certificates?.items) ? enterpriseData.certificates.items : [];
 
@@ -101,19 +106,30 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
     [services, certByEndpoint]
   );
 
+  // With a scan selected, list only the applications it found and count their services from it.
+  const apps = useMemo(() => {
+    if (!scoped) return allApps;
+    const byName = new Map(allApps.map((a) => [a.application, a]));
+    const names = [...new Set(rows.map((r) => r.svc.application_name || 'Unassigned'))].sort();
+    return names.map((n) => {
+      const verified = rows.filter((r) => (r.svc.application_name || 'Unassigned') === n).length;
+      return { ...(byName.get(n) || { application: n }), application: n, crypto_services_total: verified, crypto_services_verified: verified };
+    });
+  }, [scoped, allApps, rows]);
+
   const tlsCount = rows.filter((r) => isTls(r.svc)).length;
   const pqcCount = rows.filter((r) => r.status === 'good').length;
   const tls13Count = rows.filter((r) => r.tls13).length;
   const unknownCount = rows.filter((r) => r.status === 'unknown').length;
   const hndl = k.hndl_exposed_assets?.value ?? 0;
 
-  const score = readiness.overall_suppressed ? null : readiness.overall_score;
+  const score = scoped || readiness.overall_suppressed ? null : readiness.overall_score;
 
   const visible = svcFilter === 'all' ? rows : rows.filter((r) => r.status === svcFilter);
 
   const leafCerts = certs.filter((c) => !c.chain_role || c.chain_role === 'leaf');
 
-  if (loading && !enterpriseData) return <Loading />;
+  if (loading && !allData) return <Loading />;
 
   return (
     <div className="z-dash">
@@ -125,13 +141,15 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
         <button type="button" className="zd-btn-primary" onClick={() => onNavigate?.('migration_roadmap')}>Migration roadmap</button>
       </PageHeader>
 
+      <ScanPicker groups={scope.groups} value={scope.scanId} onChange={scope.setScanId} unit="host" inspectScan={inspectScan} />
+
       <section className="zd-kpi-grid" aria-label="Summary">
         <StatTile
           label="Readiness score"
           value={score ?? '—'}
           unit={score != null ? '/ 100' : undefined}
           tone={scoreToneOf(score) === 'muted' ? undefined : scoreToneOf(score)}
-          foot={score != null ? 'Average of the areas below' : 'Not enough scan data yet'}
+          foot={scoped ? 'Calculated for All Scans only' : score != null ? 'Average of the areas below' : 'Not enough scan data yet'}
         />
         <StatTile
           label="Quantum-safe key exchange"
@@ -276,7 +294,9 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
           <header className="zd-card-head">
             <h2 className="zd-h2">Score by area</h2>
           </header>
-          {dims.length === 0 ? (
+          {scoped ? (
+            <p className="zd-empty-text">The readiness score covers all scans. Select All Scans to see it by area.</p>
+          ) : dims.length === 0 ? (
             <p className="zd-empty-text">Run a scan to calculate the score.</p>
           ) : (
             <ul className="zd-dim-list">
@@ -360,7 +380,9 @@ const STATUS_BUCKET = (s) => {
 
 const BUCKET_TONE = { checked: 'good', plain: 'warn', unchecked: 'neutral' };
 
-export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], loading, onNavigate }) {
+export function AssessmentCoverageDashboardView({ enterpriseData: allData, scans = [], loading, onNavigate, inspectScan }) {
+  const scope = useScanScope(allData, scans);
+  const enterpriseData = scope.data;
   const [hostQuery, setHostQuery] = useState('');
   const [gapFilter, setGapFilter] = useState('unchecked');
   const [busy, setBusy] = useState({});
@@ -429,7 +451,7 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
     }
   };
 
-  if (loading && !enterpriseData) return <Loading />;
+  if (loading && !allData) return <Loading />;
 
   const bar = (n) => `${services.length ? (n / services.length) * 100 : 0}%`;
 
@@ -442,6 +464,8 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
         <button type="button" className="zd-btn-secondary" onClick={() => onNavigate?.('scan_history')}>Scan history</button>
         <button type="button" className="zd-btn-primary" onClick={() => onNavigate?.('scan_jobs')}>Run scan</button>
       </PageHeader>
+
+      <ScanPicker groups={scope.groups} value={scope.scanId} onChange={scope.setScanId} unit="host" inspectScan={inspectScan} />
 
       <section className="zd-kpi-grid zd-kpi-grid-5" aria-label="Summary">
         <StatTile label="Hosts scanned" value={hostsScanned} unit={`/ ${hostsTotal}`} foot={`${hostsTotal - hostsScanned} not scanned yet`} />

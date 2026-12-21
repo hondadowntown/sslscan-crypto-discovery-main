@@ -1081,6 +1081,7 @@ export default function App() {
             scans={scans}
             loading={!enterpriseDashboard}
             onNavigate={navigate}
+            inspectScan={inspectScan}
           />
         )}
 
@@ -1091,6 +1092,7 @@ export default function App() {
             scans={scans}
             loading={!enterpriseDashboard}
             onNavigate={navigate}
+            inspectScan={inspectScan}
             mode="dashboard"
           />
         )}
@@ -1102,6 +1104,7 @@ export default function App() {
             scans={scans}
             loading={!enterpriseDashboard}
             onNavigate={navigate}
+            inspectScan={inspectScan}
           />
         )}
 

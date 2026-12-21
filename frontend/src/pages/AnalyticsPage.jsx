@@ -4,6 +4,7 @@ import ScanPicker from '../components/ScanPicker.jsx';
 
 import { checkSsh, checkTls, hasPqc, isSsh, isTls, uncheckedReason } from './dashboardShared.jsx';
 import { groupByScanId, scanOptionLabel } from '../utils/scanScope.js';
+import { hostsByScan, scopeToScan } from '../utils/useScanScope.js';
 
 function isDeprecatedProto(proto) {
   const p = String(proto || '').toLowerCase();
@@ -75,7 +76,10 @@ function buildCoverageModel(enterpriseData) {
     const notChecked = svcs.filter((s) => NOT_CHECKED_STATES.includes(s.crypto_status));
 
     const protocols = Array.from(new Set(checked.flatMap((s) => s.tls_ssh_versions || []))).sort();
-    for (const p of protocols) protoCounts.set(p, (protoCounts.get(p) || 0) + 1);
+    // Count per TLS endpoint (host:port), the same way the Overview's "Protocols in use" does.
+    for (const s of checked.filter(isTls)) {
+      for (const p of checkTls(s).enabled) protoCounts.set(p, (protoCounts.get(p) || 0) + 1);
+    }
 
     const diag = new Set();
     for (const s of checked) {
@@ -157,51 +161,6 @@ function buildCoverageModel(enterpriseData) {
     publicKeys: Array.from(keySizes.entries()).map(([k, n]) => `${k} (${n})`).sort(),
     symmetricAlgos: namesOf('Symmetric Encryption'),
     hashAlgos: namesOf('Hashes'),
-  };
-}
-
-const isHostRecord = (a) => {
-  const host = String(a?.host || '').trim();
-  return host && !host.includes('/');
-};
-
-/** Hosts each scan found: from the services it recorded, plus hosts whose latest scan it was (no open ports). */
-function hostsByScan(enterpriseData) {
-  const assets = Array.isArray(enterpriseData?.assets) ? enterpriseData.assets : [];
-  const assetById = new Map(assets.map((a) => [a.id, a]));
-  const m = new Map();
-  const add = (id, host) => {
-    if (!id || !host) return;
-    if (!m.has(id)) m.set(id, new Set());
-    m.get(id).add(host);
-  };
-  for (const s of enterpriseData?.services || []) {
-    const a = assetById.get(s.asset_id);
-    if (a && isHostRecord(a)) add(s.scan_id, String(a.host).trim());
-  }
-  for (const a of assets) if (isHostRecord(a)) add(a.latest_scan_id, String(a.host).trim());
-  return m;
-}
-
-/** The enterprise data cut down to what one scan found, so the same model builds this page for it. */
-function scopeToScan(enterpriseData, scanId, hosts) {
-  if (!enterpriseData || scanId === 'ALL') return enterpriseData;
-  const services = (enterpriseData.services || []).filter((s) => s.scan_id === scanId);
-  const svcIds = new Set(services.map((s) => s.id));
-  const endpoints = new Set(services.map((s) => s.endpoint));
-  const assets = (enterpriseData.assets || [])
-    .filter((a) => isHostRecord(a) && hosts.has(String(a.host).trim()))
-    .map((a) => ({ ...a, latest_scan_id: scanId, last_scan_error: a.latest_scan_id === scanId ? a.last_scan_error : null }));
-  const items = (enterpriseData.certificates?.items || []).filter((c) => (c.associated_endpoints || []).some((ep) => endpoints.has(ep)));
-  const all = (enterpriseData.algorithm_inventory?.all || []).filter((a) => (a.endpoints || []).some((ep) => endpoints.has(ep)));
-  const obs = (enterpriseData.crypto_register?.endpoint_observations || []).filter((o) => svcIds.has(o.service_id));
-  return {
-    ...enterpriseData,
-    assets,
-    services,
-    certificates: { ...enterpriseData.certificates, items },
-    algorithm_inventory: { ...enterpriseData.algorithm_inventory, all },
-    crypto_register: { ...enterpriseData.crypto_register, endpoint_observations: obs },
   };
 }
 
@@ -356,7 +315,7 @@ export default function AnalyticsPage({ enterpriseData, scans = [], inspectScan 
                         {p.deprecated && <span className="cbom-weak-badge">Deprecated</span>}
                       </div>
                       <span className="inv-algo-count">
-                        <strong>{p.count}</strong> host(s)
+                        <strong>{p.count}</strong> endpoint(s)
                       </span>
                     </div>
                     <div className="ov-bar-track">

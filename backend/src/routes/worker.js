@@ -609,7 +609,12 @@ router.post('/results', async (req, res) => {
       const risks = Array.isArray(assessment.risks) ? assessment.risks : [];
       for (const r of risks) {
         const ruleId = r.rule || r.rule_id || 'unknown';
-        const component = r.component || 'endpoint';
+        // Subnet scans can merge per-host lists ("tls 1.1, tls 1.1, ..."); dedupe and fit VARCHAR(255).
+        let component = String(r.component || 'endpoint');
+        if (component.length > 255) {
+          component = [...new Set(component.split(',').map((s) => s.trim()).filter(Boolean))].join(', ');
+          if (component.length > 255) component = `${component.slice(0, 252)}...`;
+        }
         const riskId = crypto
           .createHash('sha256')
           .update(`${assetId}|${ruleId}|${component}`)

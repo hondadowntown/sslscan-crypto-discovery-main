@@ -457,7 +457,7 @@ def evaluate_risks(parsed: dict, context: dict | None, context_revision: int) ->
         likelihood = 4
         risks.append({
             "rule_id": "TLS-DEPRECATED-PROTOCOL",
-            "component": ", ".join(deprecated_protos),
+            "component": ", ".join(dict.fromkeys(deprecated_protos)),
             "severity": _severity_from_score(impact, likelihood),
             "channel": "Classical",
             "impact": impact,
