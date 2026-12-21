@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import {
   AUTHORITATIVE_RULES,
   RULESET_VERSION,
+  describeSshAlgorithm,
   evaluatePrimitive,
   lookupCipherSuite,
   normalizeProtocolVersion,
@@ -177,6 +178,19 @@ export function evaluateCertificateValidity(certIdObj, { basisDateIso, basisType
  *   - not_assessed
  * Never labels all services TLS!
  */
+/** Key size of a named group: secp384r1 -> 384, x25519 -> 255, ffdhe2048 -> 2048; null for hybrids. */
+export function groupKeyBits(name) {
+  const n = String(name || '').toLowerCase();
+  if (/mlkem|kyber/.test(n)) return null;
+  if (n === 'x25519') return 255;
+  if (n === 'x448') return 448;
+  const m = n.match(/^(?:secp|sect|brainpoolp|ffdhe|p-)(\d+)/);
+  return m ? Number(m[1]) : null;
+}
+
+/** sslscan prints the ECDHE curve as "25519" or "P-256". */
+const curveLabel = (curve) => ({ 25519: 'X25519', 448: 'X448' }[String(curve).trim()] || String(curve).trim());
+
 export function deriveServiceInstancesForAsset(assetRow) {
   const host = String(assetRow.host || '').trim();
   if (!host || host.includes('/')) return [];
@@ -685,7 +699,13 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
     // Asset classification & confidence (manual overrides take precedence and persist across re-scans!)
     const inferredType = latest.detected_asset_type || ctx.asset_type || 'Server';
     const assetType = manual.asset_type || inferredType;
-    const displayName = manual.display_name || latest.actual_asset_name || ctx.asset_name || assetRow.host;
+    // Certificate CNs on appliances are often serial numbers or hashes; those are not names.
+    // (ingestion also copies that CN into context.asset_name, so filter both).
+    const usable = (n) => {
+      const s = String(n || '').trim();
+      return s && !/^-?(\d+|[0-9a-f]{12,})$/i.test(s) ? s : null;
+    };
+    const displayName = manual.display_name || usable(latest.actual_asset_name) || usable(ctx.asset_name) || assetRow.host;
     const manufacturer = manual.manufacturer || ctx.manufacturer || (String(latest.certificates?.[0]?.issuer || '').includes('Cloudflare') ? 'Cloudflare' : 'Unverified');
     const productModel = manual.product_model || services.find((s) => s.product_name)?.product_name || ctx.product_model || 'Unverified';
     const osFirmware = manual.os_firmware || ctx.os_version || (assetType.includes('Linux') ? 'Linux (Inferred)' : assetType.includes('Windows') ? 'Windows (Inferred)' : 'Unverified');
@@ -811,14 +831,16 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
       claimType = 'offered_by_server',
       discoveryMethod = 'Active Network TLS Handshake',
       evidenceDetail = {},
+      override = null,
+      shownName = null,
     }) => {
-      const ev = evaluatePrimitive({ name: algName, purpose, keyBits, parameterSet, claimType });
+      const ev = { ...evaluatePrimitive({ name: algName, purpose, keyBits, parameterSet, claimType }), ...(override || {}) };
       const compId = shaId('comp', `${ev.family}|${ev.name}|${ev.function_group}|${ev.parameter_set}`, 12);
       const implId = shaId('impl', `${assetRow.id}|${svc?.endpoint || assetRow.host}|${protocolLabel}|${cipherSuite || ''}|${ev.name}|${purpose}`, 14);
       const obsId = shaId('obs', `${implId}|${assetRow.latest_scan_id || 'latest'}|${claimType}`, 14);
 
       assetImplCount += 1;
-      if (ev.classical_security.startsWith('Broken') || ev.classical_security.startsWith('Weak') || ev.classical_security === 'Deprecated') {
+      if (ev.classical_security.startsWith('Broken') || ev.classical_security.startsWith('Weak') || ev.classical_security.startsWith('Deprecated')) {
         assetClassicalBroken += 1;
       }
       if (ev.quantum_vulnerability === 'Shor-Vulnerable' || ev.quantum_vulnerability === 'Grover-Insufficient') {
@@ -838,7 +860,7 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
         service_id: svc?.id || null,
         endpoint: svc?.endpoint || `${assetRow.host}:${assetRow.port || 443}`,
         protocol_version: protocolLabel || 'TLS',
-        algorithm: ev.name,
+        algorithm: shownName || ev.name,
         family: ev.family,
         purpose: ev.function_group,
         key_length: ev.key_bits,
@@ -933,6 +955,55 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
       return algNodeId;
     };
 
+    // SSH services: key exchange, host keys, ciphers and MACs offered in KEXINIT.
+    for (const sshSvc of services.filter((s) => s.crypto_status === 'confirmed_ssh')) {
+      const sshEv = sshSvc.evidence || {};
+      const sshLabel = sshSvc.tls_ssh_versions?.[0] || 'SSH 2.0';
+      let sshHybrid = null;
+      for (const field of ['kex', 'host_key', 'encryption', 'mac']) {
+        for (const raw of sshEv[field] || []) {
+          const d = describeSshAlgorithm(raw, field);
+          if (!d) continue;
+          recordCryptoItem({
+            svc: sshSvc,
+            protocolLabel: sshLabel,
+            algName: d.name,
+            shownName: d.ssh_name,
+            purpose: d.purpose,
+            keyBits: d.keyBits,
+            parameterSet: d.keyBits ? `${d.name} (${d.keyBits}-bit)` : d.name,
+            cipherSuite: field === 'kex' ? d.ssh_name : null,
+            protectionState: field === 'host_key' ? 'Host Identity' : 'In Transit',
+            claimType: 'offered_by_server',
+            discoveryMethod: 'SSH KEXINIT Enumeration',
+            evidenceDetail: { ssh_field: field, algorithm: d.ssh_name },
+            override: d.override,
+          });
+          if (field === 'kex' && !sshHybrid && /MLKEM|SNTRUP/i.test(d.name)) sshHybrid = d.ssh_name;
+        }
+      }
+      if (sshHybrid) {
+        pqcEvidenceRows.push({
+          id: shaId('pqc', `${sshSvc.id}|${sshHybrid}`),
+          application: primaryAppName,
+          asset: displayName,
+          asset_id: assetRow.id,
+          service: 'ssh',
+          endpoint: sshSvc.endpoint,
+          protocol: sshLabel,
+          algorithm: sshHybrid,
+          parameter_set: sshHybrid,
+          family_bucket: 'Hybrids',
+          hybrid_combination: sshHybrid,
+          claim_type: 'advertised_kex',
+          scanner_capability: sshEv.source || 'ssh-kexinit',
+          verification_status: 'verified_kexinit',
+          fallback_behavior: 'Classical key exchange also offered',
+          evidence: `Offered in SSH KEXINIT on ${sshSvc.endpoint}.`,
+        });
+      }
+    }
+
     // Process TLS Services: Ciphers, Protocols, Groups, Certificates
     const tlsServices = services.filter((s) => s.crypto_status === 'confirmed_tls');
     const primaryTlsSvc = tlsServices[0] || services[0] || null;
@@ -986,8 +1057,8 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
               protocolLabel: pv.label,
               algName: spec.key_exchange,
               purpose: spec.key_exchange === 'RSA' ? 'Public-Key Encryption (Key Transport)' : 'Key Establishment',
-              keyBits: kBits,
-              parameterSet: c.curve || (kBits ? `${kBits}-bit` : spec.key_exchange),
+              keyBits: kBits ?? (c.curve ? groupKeyBits(curveLabel(c.curve)) : null),
+              parameterSet: c.curve ? curveLabel(c.curve) : (kBits ? `${kBits}-bit` : spec.key_exchange),
               cipherSuite: spec.iana_name,
               namedGroup: c.curve || '—',
               claimType: claim,
@@ -1048,7 +1119,8 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
           protocolLabel: pv.label,
           algName: gName,
           purpose: 'Key Establishment',
-          keyBits: g.bits ? Number(g.bits) : null,
+          // sslscan reports a group's security strength (P-256 = 128); the register shows key size.
+          keyBits: /mlkem|kyber/i.test(gName) ? null : groupKeyBits(gName) ?? (g.bits ? Number(g.bits) : null),
           parameterSet: gName,
           namedGroup: gName,
           claimType: 'offered_by_server',

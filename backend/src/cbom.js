@@ -344,7 +344,7 @@ export function buildCycloneDxCbom(records = [], specVersion = '1.7', options = 
 
         suiteObjs.push({
           name: spec.iana_name,
-          identifiers: spec.identifiers,
+          ...(spec.identifiers ? { identifiers: spec.identifiers } : {}),
           algorithms: algRefs,
         });
       }

@@ -2,208 +2,168 @@ import React, { useMemo, useState } from 'react';
 import { sevBadge } from '../utils/uiHelpers.js';
 import TablePagination, { usePagination } from '../components/TablePagination.jsx';
 
-const NON_RAW_TLS_PORTS = {
-  445: 'SMB',
-  3306: 'MySQL',
-  5432: 'PostgreSQL',
-  1433: 'MSSQL',
-  1521: 'Oracle',
-};
-
-const DEFAULT_SCANNED_PORTS = [22, 80, 443, 445, 1433, 3306, 5432, 8080, 8443];
-
-function parseTokens(str) {
-  if (!str || str === 'N/A' || str === 'None' || str === 'Disabled') return [];
-  return Array.from(
-    new Set(
-      String(str)
-        .split(',')
-        .map((s) => s.trim())
-        .filter((s) => s && s !== 'N/A' && s !== 'None' && s !== 'Disabled')
-    )
-  );
-}
+import { checkSsh, checkTls, hasPqc, isSsh, isTls, uncheckedReason } from './dashboardShared.jsx';
 
 function isDeprecatedProto(proto) {
   const p = String(proto || '').toLowerCase();
   return p.includes('ssl') || p.includes('1.0') || p.includes('1.1');
 }
 
-function isEpochOrExpired(dateStr) {
-  if (!dateStr || dateStr === 'N/A' || dateStr === '-') return false;
-  const ts = Date.parse(dateStr);
-  return Number.isFinite(ts) && ts < Date.now();
-}
+const CHECKED_STATES = ['confirmed_tls', 'confirmed_ssh'];
+const NOT_CHECKED_STATES = ['unsupported_protocol', 'failed_handshake', 'open_port_only', 'not_assessed'];
 
-function buildCoverageModel(analytics, assets, scans) {
+/**
+ * One row per host, built from the analysed enterprise data (the same services, checks and
+ * certificates the dashboards use), so this page cannot disagree with them.
+ */
+function buildCoverageModel(enterpriseData) {
+  const assets = Array.isArray(enterpriseData?.assets) ? enterpriseData.assets : [];
+  const services = Array.isArray(enterpriseData?.services) ? enterpriseData.services : [];
+  const certs = Array.isArray(enterpriseData?.certificates?.items) ? enterpriseData.certificates.items : [];
+  const algs = Array.isArray(enterpriseData?.algorithm_inventory?.all) ? enterpriseData.algorithm_inventory.all : [];
+
+  const assetById = new Map(assets.map((a) => [a.id, a]));
   const hostMap = new Map();
+  const hostOf = (a) => String(a.host || '').trim();
+
+  for (const a of assets) {
+    const host = hostOf(a);
+    if (!host || host.includes('/')) continue; // a subnet record is not a host
+    const h = hostMap.get(host) || {
+      ip: host,
+      name: null,
+      applications: new Set(),
+      services: new Map(),
+      scanId: null,
+      lastAssessed: null,
+      scanError: null,
+    };
+    if (a.display_name && a.display_name !== host && !h.name) h.name = a.display_name;
+    if (a.application && a.application !== 'Unassigned') h.applications.add(a.application);
+    if (a.last_scan_error) h.scanError = a.last_scan_error;
+    if (a.latest_scan_id && (!h.lastAssessed || String(a.last_assessed) > String(h.lastAssessed))) {
+      h.scanId = a.latest_scan_id;
+      h.lastAssessed = a.last_assessed;
+    }
+    hostMap.set(host, h);
+  }
+  for (const s of services) {
+    const a = assetById.get(s.asset_id);
+    const h = a && hostMap.get(hostOf(a));
+    if (!h || !(s.port > 0)) continue;
+    const prev = h.services.get(s.port);
+    // Two records for one host (e.g. a subnet scan and a direct scan): keep the checked one.
+    if (!prev || (!CHECKED_STATES.includes(prev.crypto_status) && CHECKED_STATES.includes(s.crypto_status))) {
+      h.services.set(s.port, s);
+    }
+  }
+
+  const certsByEndpoint = new Map();
+  for (const c of certs) {
+    if (c.chain_role && c.chain_role !== 'leaf') continue;
+    for (const ep of c.associated_endpoints || []) certsByEndpoint.set(ep, c);
+  }
+
+  const hosts = [];
   const protoCounts = new Map();
-  const publicKeys = new Set();
-  const symmetricKeys = new Set();
-  const hashAlgos = new Set();
-  let totalObservations = 0;
   let hybridObservedHosts = 0;
 
-  for (const a of assets || []) {
-    const ctx = a.context || {};
-    const latest = a.latest || null;
-    const appName = ctx.application_name || 'Unassigned';
-    const scanId = a.latest_scan_id || null;
+  for (const h of hostMap.values()) {
+    const svcs = Array.from(h.services.values()).sort((x, y) => x.port - y.port);
+    const checked = svcs.filter((s) => CHECKED_STATES.includes(s.crypto_status));
+    const notChecked = svcs.filter((s) => NOT_CHECKED_STATES.includes(s.crypto_status));
 
-    if (Array.isArray(latest?.observations)) {
-      totalObservations += latest.observations.length;
-    }
+    const protocols = Array.from(new Set(checked.flatMap((s) => s.tls_ssh_versions || []))).sort();
+    for (const p of protocols) protoCounts.set(p, (protoCounts.get(p) || 0) + 1);
 
-    const subHosts = latest?.discovered_hosts || [];
-    const list = subHosts.length > 0
-      ? subHosts.map((h) => ({
-        ip: h.host || h.ip || a.id,
-        name: h.actual_name || h.hostname || h.host || a.id,
-        openPorts: (h.open_ports || []).map((p) => Number(typeof p === 'object' ? p.port : p)),
-        tlsPorts: (h.tls_ports || []).map(Number),
-        cs: h.crypto_summary || {},
-        certs: (h.certificates || []).filter((c) => c.type !== 'short'),
-        ciphers: h.ciphers || [],
-        hybridGroups: h.hybrid_groups || [],
-        portsScanned: h.ports_scanned || null,
-        tlsStatusOverride: h.tls_assessment_status || null,
-      }))
-      : [
-        {
-          ip: a.id,
-          name: latest?.actual_asset_name || ctx.asset_name || a.id,
-          openPorts: latest?.discovered_open_ports || (a.port > 0 ? [a.port] : []),
-          tlsPorts: [],
-          cs: latest?.crypto_summary || {},
-          certs: (latest?.certificates || []).filter((c) => c.type !== 'short'),
-          ciphers: latest?.ciphers || [],
-          hybridGroups: latest?.hybrid_groups || [],
-          portsScanned: null,
-          tlsStatusOverride: null,
-        },
-      ];
-
-    for (const item of list) {
-      const protocols = [
-        ...parseTokens(item.cs.ssl_version),
-        ...parseTokens(item.cs.tls_version),
-      ];
-      const hasTls = protocols.length > 0 || item.certs.length > 0 || item.ciphers.length > 0;
-      const unsupportedPorts = item.openPorts.filter((p) => NON_RAW_TLS_PORTS[p]);
-      const portsScanned = Array.from(new Set([...(item.portsScanned || DEFAULT_SCANNED_PORTS), ...item.openPorts])).sort((x, y) => x - y);
-
-      let tlsStatus = item.tlsStatusOverride;
-      let statusTone = 'assessed';
-      if (!tlsStatus) {
-        if (hasTls) {
-          tlsStatus = 'assessed';
-          statusTone = 'assessed';
-        } else if (unsupportedPorts.length > 0) {
-          const names = unsupportedPorts.map((p) => `${NON_RAW_TLS_PORTS[p]}:${p}`).join(', ');
-          tlsStatus = `not_assessed: TLS probe unsupported (${names})`;
-          statusTone = 'not_assessed';
-        } else {
-          tlsStatus = 'no_tls_observed on scanned ports';
-          statusTone = 'no_tls';
+    const diag = new Set();
+    for (const s of checked) {
+      if (isTls(s)) {
+        const c = checkTls(s);
+        if (c.weak.length) diag.add(`${c.weak.join('/')} enabled`);
+        if (c.ciphers.length) diag.add('Weak ciphers');
+        const dh = Number(s.evidence?.min_dh_bits) || 0;
+        if (dh > 0 && dh < 2048) diag.add(`DH ${dh}-bit`);
+        if (!c.enabled.has('TLS 1.3')) diag.add('No TLS 1.3');
+        const cert = certsByEndpoint.get(s.endpoint);
+        if (cert) {
+          if (/RSA/i.test(cert.pk_algorithm) && cert.pk_bits && cert.pk_bits < 2048) diag.add(`RSA-${cert.pk_bits} certificate`);
+          if (cert.validity_status === 'expired') diag.add('Certificate expired');
+          if (cert.validity_status === 'suspicious_metadata') diag.add('Certificate dates invalid');
+          if (cert.self_signed) diag.add('Self-signed');
         }
-      } else if (tlsStatus.startsWith('not_assessed')) {
-        statusTone = 'not_assessed';
-      } else if (tlsStatus.startsWith('no_tls')) {
-        statusTone = 'no_tls';
-      }
-
-      const diagFlags = [];
-      if (item.cs.certificate_key_length && item.cs.certificate_key_length.includes('1024')) {
-        diagFlags.push('RSA-1024');
-      }
-      if (isEpochOrExpired(item.cs.certificate_expiry_date)) {
-        diagFlags.push(
-          String(item.cs.certificate_expiry_date || '').includes('1972')
-            ? 'epoch_default_validity'
-            : 'expired_at_scan_time'
-        );
-      }
-      if (String(item.cs.certificate_signature_algorithm || '').toLowerCase().includes('md5')) {
-        diagFlags.push('MD5-RSA');
-      }
-      const weakTokens = parseTokens(item.cs.weak_algorithms_detected);
-      if (weakTokens.some((w) => /RC4|DES|3DES/i.test(w))) {
-        diagFlags.push('weak_cipher');
-      }
-
-      // Separate key-size classes (Group B10)
-      if (item.cs.certificate_key_length && item.cs.certificate_key_length !== 'N/A') {
-        publicKeys.add(item.cs.certificate_key_length);
-      }
-      for (const hAlg of parseTokens(item.cs.hashing_algorithm)) {
-        hashAlgos.add(hAlg);
-      }
-      for (const cAlg of parseTokens(item.cs.cryptographic_algorithm)) {
-        if (!/^RSA$/i.test(cAlg)) symmetricKeys.add(cAlg);
-      }
-
-      if (item.hybridGroups.length > 0) hybridObservedHosts += 1;
-
-      const existing = hostMap.get(item.ip);
-      if (!existing || (hasTls && existing.statusTone !== 'assessed')) {
-        hostMap.set(item.ip, {
-          ip: item.ip,
-          name: item.name,
-          application: appName,
-          openPorts: item.openPorts,
-          portsScanned,
-          protocols,
-          tlsStatus,
-          statusTone,
-          diagFlags,
-          pqcStatus: !hasTls ? 'not_applicable' : item.hybridGroups.length > 0 ? 'hybrid_observed' : 'no_hybrid_detected',
-          scanId,
-        });
+      } else if (isSsh(s)) {
+        const c = checkSsh(s);
+        if (c.result !== 'pass') diag.add(`SSH: ${c.weak.length ? c.weak.join(', ') : c.reason}`);
       }
     }
-  }
 
-  const hosts = Array.from(hostMap.values()).sort((a, b) => a.ip.localeCompare(b.ip));
+    const pqc = checked.some(hasPqc);
+    if (pqc) hybridObservedHosts += 1;
 
-  for (const h of hosts) {
-    for (const p of h.protocols) {
-      protoCounts.set(p, (protoCounts.get(p) || 0) + 1);
+    let statusTone;
+    let tlsStatus;
+    if (checked.length) {
+      statusTone = 'assessed';
+      const kinds = [checked.some(isTls) && 'TLS', checked.some(isSsh) && 'SSH'].filter(Boolean).join(' + ');
+      tlsStatus = notChecked.length ? `${kinds} checked; ${notChecked.length} port(s) not checked` : `${kinds} checked`;
+    } else if (h.scanError) {
+      statusTone = 'not_assessed';
+      tlsStatus = `Scan failed: ${h.scanError}`;
+    } else if (notChecked.length) {
+      statusTone = 'not_assessed';
+      tlsStatus = notChecked.map((s) => `${s.port}: ${uncheckedReason(s)}`).join('; ');
+    } else {
+      statusTone = 'no_tls';
+      tlsStatus = svcs.length ? 'Plain HTTP only, no encryption' : 'No open ports found';
     }
+
+    hosts.push({
+      ip: h.ip,
+      name: h.name || h.ip,
+      application: Array.from(h.applications).join(', ') || 'Unassigned',
+      openPorts: svcs.map((s) => s.port),
+      protocols,
+      tlsStatus,
+      statusTone,
+      diagFlags: Array.from(diag),
+      pqcStatus: !checked.length ? 'not_applicable' : pqc ? 'hybrid_observed' : 'no_hybrid_detected',
+      scanId: h.scanId,
+    });
   }
-  // Fallback to backend analytics.protocol_counts if hosts had none
-  if (protoCounts.size === 0 && analytics?.protocol_counts) {
-    for (const [k, v] of Object.entries(analytics.protocol_counts)) {
-      protoCounts.set(k, Number(v) || 0);
-    }
-  }
+  hosts.sort((a, b) => a.ip.localeCompare(b.ip, undefined, { numeric: true }));
 
   const protocols = Array.from(protoCounts.entries())
     .map(([name, count]) => ({ name, count, deprecated: isDeprecatedProto(name) }))
     .sort((a, b) => b.count - a.count);
 
-  const assessedCount = hosts.filter((h) => h.statusTone === 'assessed').length;
-  const notAssessedCount = hosts.filter((h) => h.statusTone === 'not_assessed').length;
-  const noTlsCount = hosts.filter((h) => h.statusTone === 'no_tls').length;
+  const namesOf = (group) => Array.from(new Set(algs.filter((a) => a.function_group === group).map((a) => a.name))).sort();
+  const keySizes = new Map();
+  for (const c of certs) {
+    if (c.chain_role && c.chain_role !== 'leaf') continue;
+    const k = `${c.pk_algorithm}${c.pk_bits ? `-${c.pk_bits}` : ''}`;
+    keySizes.set(k, (keySizes.get(k) || 0) + 1);
+  }
 
   return {
     hosts,
     protocols,
-    assessedCount,
-    notAssessedCount,
-    noTlsCount,
-    totalObservations,
-    hybridObservedHosts: hybridObservedHosts || (analytics?.hybrid_ready_assets ?? 0),
-    publicKeys: Array.from(publicKeys).sort(),
-    symmetricAlgos: Array.from(symmetricKeys).sort(),
-    hashAlgos: Array.from(hashAlgos).sort(),
+    assessedCount: hosts.filter((h) => h.statusTone === 'assessed').length,
+    notAssessedCount: hosts.filter((h) => h.statusTone === 'not_assessed').length,
+    noTlsCount: hosts.filter((h) => h.statusTone === 'no_tls').length,
+    totalObservations: (enterpriseData?.crypto_register?.endpoint_observations || []).length,
+    hybridObservedHosts,
+    publicKeys: Array.from(keySizes.entries()).map(([k, n]) => `${k} (${n})`).sort(),
+    symmetricAlgos: namesOf('Symmetric Encryption'),
+    hashAlgos: namesOf('Hashes'),
   };
 }
 
-export default function AnalyticsPage({ analytics, assets = [], scans = [], inspectScan }) {
+export default function AnalyticsPage({ enterpriseData, scans = [], inspectScan }) {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [search, setSearch] = useState('');
 
-  const model = useMemo(() => buildCoverageModel(analytics, assets, scans), [analytics, assets, scans]);
+  const model = useMemo(() => buildCoverageModel(enterpriseData), [enterpriseData]);
   const totalHosts = model.hosts.length;
 
   const filteredHosts = useMemo(() => {
@@ -242,8 +202,8 @@ export default function AnalyticsPage({ analytics, assets = [], scans = [], insp
           <div className="diw-hero-actions">
             <div className="diw-hero-meta">
               <span className="diw-hero-pill">{totalHosts} Live Hosts</span>
-              <span className="diw-hero-pill diw-hero-pill-live">{model.assessedCount} TLS Assessed</span>
-              <span className="diw-hero-pill">{model.notAssessedCount + model.noTlsCount} Non-TLS</span>
+              <span className="diw-hero-pill diw-hero-pill-live">{model.assessedCount} Checked</span>
+              <span className="diw-hero-pill">{model.notAssessedCount + model.noTlsCount} Not Encrypted / Not Checked</span>
               <span className="diw-hero-pill">{model.totalObservations} Observations</span>
             </div>
           </div>
@@ -263,11 +223,11 @@ export default function AnalyticsPage({ analytics, assets = [], scans = [], insp
 
         <div className="ov-kpi-card cbom-kpi-emerald">
           <div className="ov-kpi-top">
-            <span className="ov-kpi-label">TLS Assessed</span>
+            <span className="ov-kpi-label">Encryption Checked</span>
             <span className="ov-kpi-tag">Verified</span>
           </div>
           <strong className="ov-kpi-val">{model.assessedCount}</strong>
-          <small className="ov-kpi-sub">Endpoints with TLS/cert evidence</small>
+          <small className="ov-kpi-sub">Hosts with TLS or SSH evidence</small>
         </div>
 
         <div className="ov-kpi-card ov-kpi-high">
@@ -276,16 +236,16 @@ export default function AnalyticsPage({ analytics, assets = [], scans = [], insp
             <span className="ov-kpi-tag">Protocol</span>
           </div>
           <strong className="ov-kpi-val">{model.notAssessedCount}</strong>
-          <small className="ov-kpi-sub">MySQL/SMB requiring protocol probe</small>
+          <small className="ov-kpi-sub">Open ports the scanner could not check</small>
         </div>
 
         <div className="ov-kpi-card ov-kpi-critical">
           <div className="ov-kpi-top">
-            <span className="ov-kpi-label">No TLS Observed</span>
+            <span className="ov-kpi-label">No Encryption</span>
             <span className="ov-kpi-tag">Plaintext</span>
           </div>
           <strong className="ov-kpi-val">{model.noTlsCount}</strong>
-          <small className="ov-kpi-sub">No TLS on scanned ports</small>
+          <small className="ov-kpi-sub">Only plain HTTP, or no open ports</small>
         </div>
 
         <div className="ov-kpi-card ov-kpi-quantum">
@@ -357,17 +317,17 @@ export default function AnalyticsPage({ analytics, assets = [], scans = [], insp
 
           <div className="cov-summary-stack">
             <div className="cov-info-card">
-              <span className="cov-info-kicker">Post-Quantum / Hybrid Key Exchange</span>
+              <span className="cov-info-kicker">Post-Quantum Key Exchange</span>
               <p className="cov-info-body">
                 {model.hybridObservedHosts > 0
-                  ? `Hybrid post-quantum key exchange observed on ${model.hybridObservedHosts} TLS host(s).`
-                  : `No hybrid or post-quantum key exchange detected in the tested set (${model.assessedCount} TLS hosts evaluated; ${model.notAssessedCount + model.noTlsCount} non-TLS hosts marked not_applicable).`}
+                  ? `Post-quantum key exchange offered on ${model.hybridObservedHosts} of ${model.assessedCount} checked host(s).`
+                  : `No post-quantum key exchange found on the ${model.assessedCount} checked host(s).`}
               </p>
             </div>
 
             <div className="cov-key-grid">
               <div className="cov-key-box">
-                <span>Public-Key Sizes</span>
+                <span>Certificate Keys</span>
                 <strong>{model.publicKeys.length > 0 ? model.publicKeys.join(' · ') : 'None observed'}</strong>
               </div>
               <div className="cov-key-box">
@@ -389,7 +349,7 @@ export default function AnalyticsPage({ analytics, assets = [], scans = [], insp
           <span className="eng-badge-num">03</span>
           <div className="ov-panel-title-wrap">
             <h3>Per-Host Port Coverage &amp; Assessment Status</h3>
-            <p>Exact ports scanned, open ports, TLS probe status, and validity diagnostics per host.</p>
+            <p>Open ports, what could be checked, and the problems found on each host.</p>
           </div>
           <span className="eng-count-pill">{filteredHosts.length} of {totalHosts} hosts</span>
         </div>
@@ -398,9 +358,9 @@ export default function AnalyticsPage({ analytics, assets = [], scans = [], insp
           <div className="cbom-cat-tabs">
             {[
               { id: 'ALL', label: `All (${totalHosts})` },
-              { id: 'assessed', label: `TLS Assessed (${model.assessedCount})` },
+              { id: 'assessed', label: `Checked (${model.assessedCount})` },
               { id: 'not_assessed', label: `Not Assessed (${model.notAssessedCount})` },
-              { id: 'no_tls', label: `No TLS Observed (${model.noTlsCount})` },
+              { id: 'no_tls', label: `No Encryption (${model.noTlsCount})` },
             ].map((t) => (
               <button
                 key={t.id}
@@ -433,8 +393,8 @@ export default function AnalyticsPage({ analytics, assets = [], scans = [], insp
               <thead>
                 <tr>
                   <th>Host / IP &amp; App</th>
-                  <th>Open / Scanned Ports</th>
-                  <th>TLS Assessment Status</th>
+                  <th>Open Ports</th>
+                  <th>Status</th>
                   <th>Protocols</th>
                   <th>Diagnostics</th>
                   <th>Evidence</th>
@@ -462,7 +422,6 @@ export default function AnalyticsPage({ analytics, assets = [], scans = [], insp
                           <span className="muted">None open</span>
                         )}
                       </div>
-                      <small className="cbom-algo-sub">Scanned: {h.portsScanned.join(', ')}</small>
                     </td>
                     <td>
                       <span
@@ -500,7 +459,7 @@ export default function AnalyticsPage({ analytics, assets = [], scans = [], insp
                           ))}
                         </div>
                       ) : (
-                        <span className="cbom-clean-tag">Clean</span>
+                        h.statusTone === 'assessed' ? <span className="cbom-clean-tag">No issues</span> : <span className="muted">—</span>
                       )}
                     </td>
                     <td>

@@ -403,8 +403,32 @@ export function CertificateInventoryView({ enterpriseData, loading }) {
         </span>
       ),
     },
-    { key: 'days_remaining', label: 'Days Remaining', render: (r) => (r.days_remaining !== null ? `${r.days_remaining}d` : '—') },
-    { key: 'validity_status', label: `Validity (${dateBasis} basis)`, render: (r) => <SemanticBadge status={r.validity_status}>{r.validity_status}</SemanticBadge> },
+    {
+      key: 'days_remaining',
+      label: 'Days Remaining',
+      render: (r) => {
+        if (r.days_remaining === null || r.days_remaining === undefined) return '—';
+        if (r.days_remaining < 0) return `Expired ${-r.days_remaining}d ago`;
+        return `${r.days_remaining}d`;
+      },
+    },
+    {
+      key: 'validity_status',
+      label: `Validity (${dateBasis} basis)`,
+      render: (r) =>
+        r.validity_status === 'suspicious_metadata' ? (
+          <span title={(r.suspicious_flags || []).join(', ')}>
+            <SemanticBadge status="suspicious">Invalid dates</SemanticBadge>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              {(r.suspicious_flags || []).includes('EPOCH_DEFAULT_TIMESTAMP_1970')
+                ? 'Issued with a 1970 clock; clients treat it as expired'
+                : 'Validity window is inconsistent'}
+            </div>
+          </span>
+        ) : (
+          <SemanticBadge status={r.validity_status}>{r.validity_status}</SemanticBadge>
+        ),
+    },
     { key: 'trust_status', label: 'Trust / Chain', render: (r) => <SemanticBadge status={r.trust_status}>{r.trust_status}</SemanticBadge> },
     { key: 'quantum_status', label: 'Quantum Status', render: (r) => <SemanticBadge status={r.quantum_status}>{r.quantum_status}</SemanticBadge> },
     {
@@ -417,6 +441,8 @@ export function CertificateInventoryView({ enterpriseData, loading }) {
   const verifiedCerts = certs.filter((c) => c.fingerprint_verified).length;
   const expiredCerts = certs.filter((c) => c.validity_status === 'expired').length;
   const expiringCerts = certs.filter((c) => c.validity_status === 'expiring').length;
+  const invalidDateCerts = certs.filter((c) => c.validity_status === 'suspicious_metadata').length;
+  const reusedKeys = (data.spki_key_reuse || []).filter((k) => k.reused).length;
 
   return (
     <div className="eng-shell">
@@ -436,6 +462,7 @@ export function CertificateInventoryView({ enterpriseData, loading }) {
               <span className="diw-hero-pill">{verifiedCerts} DER Verified</span>
               <span className="diw-hero-pill">{expiredCerts} Expired</span>
               <span className="diw-hero-pill">{expiringCerts} Expiring Soon</span>
+              {invalidDateCerts > 0 && <span className="diw-hero-pill">{invalidDateCerts} Invalid Dates</span>}
             </div>
           </div>
         </div>
@@ -464,7 +491,7 @@ export function CertificateInventoryView({ enterpriseData, loading }) {
         <div className="ov-control-stats">
           <span className="ov-stat-pill"><strong>{certs.length}</strong> total certs</span>
           <span className="ov-stat-pill"><strong>{verifiedCerts}</strong> DER verified</span>
-          <span className="ov-stat-pill"><strong>{(data.spki_key_reuse || []).length}</strong> SPKI clusters</span>
+          <span className="ov-stat-pill" title="Public keys used by more than one certificate or endpoint"><strong>{reusedKeys}</strong> reused keys</span>
         </div>
       </section>
 
@@ -533,9 +560,24 @@ export function CertificateInventoryView({ enterpriseData, loading }) {
 
 export function CryptographicKeysView({ enterpriseData, loading }) {
   const spki = enterpriseData?.certificates?.spki_key_reuse || [];
-  const keyImpls = (enterpriseData?.crypto_register?.implementations || []).filter(
-    (i) => i.purpose === 'Key Establishment' || i.purpose === 'Public-Key Encryption' || i.protection_state.includes('Certificate')
-  );
+  // One row per endpoint + key: the register has a row per cipher suite, which repeats the same key many times.
+  // Certificate signature algorithms (sha256WithRSAEncryption, ecdsa-with-SHA256) describe a signature, not a key.
+  const keyImpls = useMemo(() => {
+    const isKey = (i) =>
+      i.purpose === 'Key Establishment' ||
+      i.purpose === 'Public-Key Encryption' ||
+      (/Certificate|Host Identity/.test(i.protection_state || '') && !/with|^ecdsa-sha|^rsa-sha/i.test(i.algorithm));
+    const rows = new Map();
+    for (const i of enterpriseData?.crypto_register?.implementations || []) {
+      if (!isKey(i)) continue;
+      const k = `${i.endpoint}|${i.algorithm}|${i.parameter_set}|${i.purpose}`;
+      const row = rows.get(k) || { ...i, protocols: new Set(), suite_count: 0 };
+      row.protocols.add(i.protocol_version);
+      row.suite_count += 1;
+      rows.set(k, row);
+    }
+    return Array.from(rows.values()).map((r) => ({ ...r, protocols: Array.from(r.protocols).sort().join(', ') }));
+  }, [enterpriseData]);
 
   const spkiCols = [
     { key: 'spki_sha256', label: 'Verified SPKI SHA-256', render: (r) => <code>{r.spki_sha256}</code> },
@@ -563,7 +605,7 @@ export function CryptographicKeysView({ enterpriseData, loading }) {
           </div>
           <div className="diw-hero-actions">
             <div className="diw-hero-meta">
-              <span className="diw-hero-pill">{spki.length} SPKI Keys</span>
+              <span className="diw-hero-pill">{spki.length} Certificate Keys</span>
               <span className="diw-hero-pill">{reusedCount} Reused Keys</span>
               <span className="diw-hero-pill">{keyImpls.length} Key Observations</span>
             </div>
@@ -606,6 +648,8 @@ export function CryptographicKeysView({ enterpriseData, loading }) {
             { key: 'algorithm', label: 'Algorithm', render: (r) => <strong>{r.algorithm}</strong> },
             { key: 'purpose', label: 'Key Function' },
             { key: 'parameter_set', label: 'Key Size / Curve' },
+            { key: 'protocols', label: 'Protocols' },
+            { key: 'protection_state', label: 'Used For' },
             { key: 'classical_security', label: 'Classical Security', render: (r) => <SemanticBadge status={r.classical_security}>{r.classical_security}</SemanticBadge> },
             { key: 'quantum_classification', label: 'Quantum Status', render: (r) => <SemanticBadge status={r.quantum_classification}>{r.quantum_classification}</SemanticBadge> },
             { key: 'migration_priority', label: 'Migration Priority', render: (r) => <SemanticBadge status={r.migration_priority}>{r.migration_priority}</SemanticBadge> },

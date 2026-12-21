@@ -431,3 +431,67 @@ test('A target whose only scan failed carries the failure reason and is not repo
   assert.equal(a.assets[0].reachability, 'Unreachable');
   assert.match(a.services[0].limitations, /Last scan failed/);
 });
+
+test('Register classifies suite parts correctly: SHA-384, HMAC-SHA1, Camellia, anonymous DH, RSA key transport', () => {
+  const camellia = lookupCipherSuite('DHE-RSA-CAMELLIA256-SHA');
+  assert.equal(camellia.cipher, 'CAMELLIA-256-CBC');
+  assert.equal(camellia.key_exchange, 'DHE');
+  assert.equal(camellia.hash_alg, 'SHA-1');
+  assert.equal(lookupCipherSuite('ADH-AES128-GCM-SHA256').key_exchange, 'DH-anon');
+  assert.equal(lookupCipherSuite('TLS_UNKNOWN_SUITE'), null);
+
+  assert.equal(evaluatePrimitive({ name: 'SHA-384', purpose: 'Hashes / PRF' }).family, 'SHA-2');
+  const hmac = evaluatePrimitive({ name: 'SHA-1', purpose: 'Hashes / PRF' });
+  assert.equal(hmac.classical_security, 'Legacy (HMAC-SHA1)');
+  assert.equal(evaluatePrimitive({ name: 'SHA-1', purpose: 'Signatures' }).classical_security, 'Broken (Collision)');
+  assert.equal(evaluatePrimitive({ name: 'CAMELLIA-256-CBC', purpose: 'Symmetric Encryption', keyBits: 256 }).quantum_vulnerability, 'Grover-Adequate (>=128-bit Q-sec)');
+  assert.equal(evaluatePrimitive({ name: 'DH-anon', purpose: 'Key Establishment' }).classical_security, 'Broken');
+  const rsaKex = evaluatePrimitive({ name: 'RSA', purpose: 'Public-Key Encryption (Key Transport)' });
+  assert.equal(rsaKex.classical_security, 'Legacy (no forward secrecy)');
+  assert.equal(evaluatePrimitive({ name: 'RSA', purpose: 'Signatures', keyBits: 2048 }).classical_security, 'Legacy-Acceptable (112-bit)');
+});
+
+test('Hash or serial-number certificate CNs are not used as asset names', () => {
+  const mk = (host, name) => ({ id: host, host, port: 443, context_json: { asset_name: name }, latest_scan_id: 'S', first_observed: new Date(), last_observed: new Date(), latest_json: { scan_id: 'S', actual_asset_name: name } });
+  const a = analyze([mk('10.0.0.1', 'caa47b1a59f6062dafc636dd8177ba1e'), mk('10.0.0.2', '-1390690766539221580'), mk('10.0.0.3', 'www.routerlogin.net')]);
+  assert.deepEqual(a.assets.map((x) => x.display_name), ['10.0.0.1', '10.0.0.2', 'www.routerlogin.net']);
+});
+
+test('Named groups carry key size, and deprecated curves are flagged', async () => {
+  const { groupKeyBits } = await import('../src/services/evidenceProcessor.js');
+  assert.deepEqual(['secp256r1', 'secp521r1', 'x25519', 'sect571k1', 'ffdhe2048', 'X25519MLKEM768'].map(groupKeyBits), [256, 521, 255, 571, 2048, null]);
+  assert.equal(evaluatePrimitive({ name: 'sect283k1', purpose: 'Key Establishment' }).classical_security, 'Deprecated (RFC 8422)');
+  assert.equal(evaluatePrimitive({ name: 'secp256k1', purpose: 'Key Establishment' }).classical_security, 'Deprecated (RFC 8422)');
+  assert.equal(evaluatePrimitive({ name: 'secp384r1', purpose: 'Key Establishment' }).classical_security, 'Strong');
+  assert.equal(evaluatePrimitive({ name: 'brainpoolP256r1', purpose: 'Key Establishment' }).classical_security, 'Strong');
+});
+
+test('SSH key exchange, host keys, ciphers and MACs reach the register and PQC evidence', () => {
+  const asset = {
+    id: 'ssh.test', host: 'ssh.test', port: 22, context_json: {}, latest_scan_id: 'S', first_observed: new Date(), last_observed: new Date(),
+    latest_json: {
+      scan_id: 'S', discovered_open_ports: [22], ssh_banners: { 22: 'SSH-2.0-OpenSSH_10.0' },
+      ssh_algorithms: { 22: {
+        tool: 'ssh-kexinit',
+        kex: ['mlkem768x25519-sha256', 'curve25519-sha256', 'diffie-hellman-group14-sha1', 'ext-info-s', 'kex-strict-s-v00@openssh.com'],
+        host_key: ['ssh-ed25519', 'ssh-rsa'],
+        encryption: ['aes256-gcm@openssh.com', 'aes128-cbc'],
+        mac: ['hmac-sha2-256-etm@openssh.com', 'umac-64@openssh.com'],
+        pqc_hybrid_kex: ['mlkem768x25519-sha256'],
+      } },
+    },
+  };
+  const a = analyze([asset]);
+  const rows = a.crypto_register.implementations.filter((i) => i.endpoint === 'ssh.test:22');
+  const by = (n) => rows.find((r) => r.algorithm === n);
+  assert.equal(rows.length, 9);
+  assert.equal(by('mlkem768x25519-sha256').quantum_classification, 'Hybrid Classical+PQC');
+  assert.equal(by('curve25519-sha256').quantum_classification, 'Shor-Vulnerable');
+  assert.equal(by('diffie-hellman-group14-sha1').classical_security, 'Weak (SHA-1)');
+  assert.equal(by('ssh-ed25519').purpose, 'Signatures');
+  assert.equal(by('ssh-rsa').classical_security, 'Deprecated (SHA-1 signature)');
+  assert.equal(by('aes128-cbc').classical_security, 'Weak (CBC in SSH)');
+  assert.equal(by('hmac-sha2-256-etm@openssh.com').purpose, 'MAC');
+  assert.equal(by('umac-64@openssh.com').classical_security, 'Weak (64-bit tag)');
+  assert.equal(a.pqc_discovery.items.filter((r) => r.endpoint === 'ssh.test:22').length, 1);
+});

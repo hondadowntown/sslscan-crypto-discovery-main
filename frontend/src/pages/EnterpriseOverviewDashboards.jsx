@@ -18,6 +18,7 @@ import {
   pct,
   shortDate,
   uncheckedReason,
+  uniqueEndpoints,
 } from './dashboardShared.jsx';
 import '../stitch-dashboards.css';
 
@@ -72,7 +73,7 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
   const readiness = enterpriseData?.readiness || {};
   const dims = Array.isArray(readiness.dimensions) ? readiness.dimensions : [];
   const apps = Array.isArray(readiness.application_comparison) ? readiness.application_comparison : [];
-  const services = Array.isArray(enterpriseData?.services) ? enterpriseData.services : [];
+  const services = useMemo(() => uniqueEndpoints(enterpriseData?.services), [enterpriseData]);
   const certs = Array.isArray(enterpriseData?.certificates?.items) ? enterpriseData.certificates.items : [];
 
   const certByEndpoint = useMemo(() => {
@@ -377,9 +378,11 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
     return m;
   }, [services]);
 
-  const checked = services.filter((s) => STATUS_BUCKET(s) === 'checked');
-  const plain = services.filter((s) => STATUS_BUCKET(s) === 'plain');
-  const unchecked = services.filter((s) => STATUS_BUCKET(s) === 'unchecked' && s.port !== 0);
+  // Per-application rows use every record; page totals count each endpoint once.
+  const endpoints = useMemo(() => uniqueEndpoints(services), [services]);
+  const checked = endpoints.filter((s) => STATUS_BUCKET(s) === 'checked');
+  const plain = endpoints.filter((s) => STATUS_BUCKET(s) === 'plain');
+  const unchecked = endpoints.filter((s) => STATUS_BUCKET(s) === 'unchecked' && s.port !== 0);
 
   const hostsTotal = k.discovered_assets?.value ?? assets.length;
   const hostsScanned = k.assessed_assets?.value ?? assets.filter((a) => a.is_assessed).length;
@@ -442,7 +445,7 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
 
       <section className="zd-kpi-grid zd-kpi-grid-5" aria-label="Summary">
         <StatTile label="Hosts scanned" value={hostsScanned} unit={`/ ${hostsTotal}`} foot={`${hostsTotal - hostsScanned} not scanned yet`} />
-        <StatTile label="Open ports" value={services.filter((s) => s.port !== 0).length} foot="Found on scanned hosts" />
+        <StatTile label="Open ports" value={endpoints.filter((s) => s.port !== 0).length} foot="Found on scanned hosts" />
         <StatTile label="Encryption checked" value={checked.length} tone="success" foot="TLS / SSH verified" />
         <StatTile label="Plain HTTP" value={plain.length} tone={plain.length ? 'warning' : undefined} foot="No encryption on port" onClick={() => setGapFilter('plain')} />
         <StatTile label="Could not check" value={unchecked.length} tone={unchecked.length ? 'error' : undefined} foot="Needs follow-up" onClick={() => setGapFilter('unchecked')} />

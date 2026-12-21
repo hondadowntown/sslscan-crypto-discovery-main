@@ -13,7 +13,7 @@ export const TLS_PROTOCOLS = [
 const DEPRECATED = TLS_PROTOCOLS.filter((p) => p.deprecated).map((p) => p.label);
 
 // ADH / AECDH suites have no server authentication, so anyone can impersonate the server.
-const WEAK_CIPHER_RE = /3DES|RC4|(^|[^3])DES-|NULL|EXPORT|MD5|^ADH-|^AECDH-|_anon_/i;
+const WEAK_CIPHER_RE = /3DES|RC4|(^|[^3])DES-|NULL|EXPORT|MD5|^ADH-|^AECDH-|anon/i;
 
 // SSH algorithms that are broken (fail) or outdated (warn), by evidence field.
 const SSH_BROKEN = {
@@ -35,6 +35,25 @@ export const hasPqc = (s) => s.pqc_status === 'hybrid_advertised_or_negotiated' 
 
 export const isTls = (s) => s.crypto_status === 'confirmed_tls';
 export const isSsh = (s) => s.crypto_status === 'confirmed_ssh';
+
+/**
+ * One service per endpoint. A host scanned twice under different records (e.g. by a subnet scan for
+ * one application and a direct scan for another) appears twice in the data; count it once.
+ */
+export function uniqueEndpoints(services) {
+  const byEp = new Map();
+  for (const s of services || []) {
+    const prev = byEp.get(s.endpoint);
+    if (!prev) {
+      byEp.set(s.endpoint, s);
+      continue;
+    }
+    const apps = [...new Set([prev.application_name, s.application_name].filter((a) => a && a !== 'Unassigned'))].join(', ');
+    const keep = !isTls(prev) && !isSsh(prev) && (isTls(s) || isSsh(s)) ? s : prev;
+    byEp.set(s.endpoint, { ...keep, application_name: apps || keep.application_name });
+  }
+  return Array.from(byEp.values());
+}
 
 /** Key-exchange groups offered by a TLS service (e.g. x25519, secp256r1, X25519MLKEM768). */
 export function keyExchangeGroups(svc) {

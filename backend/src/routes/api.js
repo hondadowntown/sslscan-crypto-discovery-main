@@ -410,6 +410,10 @@ router.post('/auth/login', async (req, res) => {
 });
 
 router.post('/auth/auto-session', async (_req, res) => {
+  // Hands out a session with no password, so it must be switched on deliberately (local installs only).
+  if (process.env.AUTO_LOGIN !== 'true') {
+    return res.status(404).json({ error: 'Automatic sign-in is disabled.' });
+  }
   try {
     const [rows] = await pool.execute(
       'SELECT id, username, role FROM users WHERE is_active = TRUE ORDER BY id ASC LIMIT 1'

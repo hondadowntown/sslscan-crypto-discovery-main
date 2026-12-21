@@ -12,6 +12,7 @@ import {
   TLS_PROTOCOLS,
   Tag,
   checkSsh,
+  uniqueEndpoints,
   checkTls,
   hasPqc,
   isOnline,
@@ -102,7 +103,7 @@ export default function ExecutiveDashboardNewView({
 
   const k = enterpriseData?.kpis || {};
   const assets = Array.isArray(enterpriseData?.assets) ? enterpriseData.assets : [];
-  const services = Array.isArray(enterpriseData?.services) ? enterpriseData.services : [];
+  const services = useMemo(() => uniqueEndpoints(enterpriseData?.services), [enterpriseData]);
   const certs = Array.isArray(enterpriseData?.certificates?.items) ? enterpriseData.certificates.items : [];
 
   const onlineWorkers = (workers || []).filter(isOnline).length;

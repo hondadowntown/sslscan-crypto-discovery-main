@@ -256,6 +256,8 @@ export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(Boolean(getAdminToken()));
   const [loginForm, setLoginForm] = useState({ username: 'admin', password: '' });
   const [loginError, setLoginError] = useState('');
+  // 'pending' while asking the backend for an automatic session, 'on' if it gave one, 'off' if not.
+  const [autoLogin, setAutoLogin] = useState(getAdminToken() ? 'off' : 'pending');
 
   const [overview, setOverview] = useState(null);
   const [scans, setScans] = useState([]);
@@ -331,6 +333,7 @@ export default function App() {
       setAdminToken('');
       setAdminTokenInput('');
       setIsAuthenticated(false);
+      setAutoLogin('pending'); // try an automatic session again before showing the login form
     };
     const onHash = () => setTab(getTabFromHash());
     window.addEventListener('zeno:unauthorized', onUnauth);
@@ -364,6 +367,26 @@ export default function App() {
       apiFetch(`/api/scans/${selectedScan.id}`).then(setSelectedScan).catch(() => {});
     }
   }, [scans]);
+
+  useEffect(() => {
+    if (isAuthenticated || autoLogin !== 'pending') return undefined;
+    let cancelled = false;
+    apiFetch('/api/auth/auto-session', { method: 'POST' })
+      .then((res) => {
+        if (cancelled) return;
+        setAdminToken(res.token);
+        setAdminTokenInput(res.token);
+        setLoginForm({ username: res.actor || 'admin', password: '' });
+        setIsAuthenticated(true);
+        setAutoLogin('on');
+      })
+      .catch(() => {
+        if (!cancelled) setAutoLogin('off');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, autoLogin]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -895,6 +918,10 @@ export default function App() {
     ...Object.values(overview?.exposure || {}).flatMap((v) => [v.classical || 0, v.quantum || 0])
   );
 
+  if (!isAuthenticated && autoLogin === 'pending') {
+    return <div className="login-shell" aria-busy="true" />;
+  }
+
   if (!isAuthenticated) {
     return (
       <div className="login-shell">
@@ -1013,6 +1040,7 @@ export default function App() {
               {(loginForm.username || 'AD').slice(0, 2).toUpperCase()}
             </button>
 
+            {autoLogin !== 'on' && (
             <button type="button" className="app-signout-btn" onClick={handleLogout} title="Sign out">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
@@ -1021,6 +1049,7 @@ export default function App() {
               </svg>
               Sign out
             </button>
+            )}
           </div>
         </div>
 
@@ -1136,8 +1165,7 @@ export default function App() {
 
         {tab === 'analytics' && (
           <AnalyticsPage
-            analytics={analytics}
-            assets={assets}
+            enterpriseData={enterpriseDashboard}
             scans={scans}
             inspectScan={inspectScan}
           />

@@ -261,10 +261,47 @@ for (const row of SUITE_TABLE) {
 CIPHER_INDEX.set('DHE-RSA-DES-CBC3-SHA', CIPHER_INDEX.get('TLS_DHE_RSA_WITH_3DES_EDE_CBC_SHA'));
 CIPHER_INDEX.set('DHE-RSA-DES-CBC-SHA', CIPHER_INDEX.get('TLS_DHE_RSA_WITH_DES_CBC_SHA'));
 
+const OPENSSL_CIPHER_PARTS = [
+  [/^AES(128|256)-GCM$/, (b) => [`AES-${b}-GCM`, 'gcm', +b]],
+  [/^AES(128|256)-CCM8?$/, (b) => [`AES-${b}-CCM`, 'ccm', +b]],
+  [/^AES(128|256)$/, (b) => [`AES-${b}-CBC`, 'cbc', +b]],
+  [/^CAMELLIA(128|256)-GCM$/, (b) => [`CAMELLIA-${b}-GCM`, 'gcm', +b]],
+  [/^CAMELLIA(128|256)$/, (b) => [`CAMELLIA-${b}-CBC`, 'cbc', +b]],
+  [/^ARIA(128|256)-GCM$/, (b) => [`ARIA-${b}-GCM`, 'gcm', +b]],
+  [/^CHACHA20-POLY1305$/, () => ['ChaCha20-Poly1305', null, 256]],
+  [/^SEED$/, () => ['SEED-CBC', 'cbc', 128]],
+];
+
+/** Decode an OpenSSL suite name the table does not list, e.g. DHE-RSA-CAMELLIA256-SHA or ADH-AES128-GCM-SHA256. */
+function parseOpenSslSuite(name) {
+  const m = name.match(/^(?:(ECDHE|DHE|EDH|ADH|AECDH|PSK|ECDHE-PSK|DHE-PSK|RSA-PSK)-)?(?:(RSA|ECDSA|DSS)-)?(.+?)(?:-(SHA384|SHA256|SHA))?$/);
+  if (!m) return null;
+  const part = OPENSSL_CIPHER_PARTS.find(([re]) => re.test(m[3]));
+  if (!part) return null;
+  const [cipher, mode, size] = part[1](m[3].match(part[0])[1]);
+  const kex = { ECDHE: 'ECDHE', DHE: 'DHE', EDH: 'DHE', ADH: 'DH-anon', AECDH: 'ECDH-anon' }[m[1]] || m[1] || 'RSA';
+  const anon = /anon/.test(kex);
+  return {
+    iana_name: name,
+    openssl_name: name,
+    identifiers: null,
+    key_exchange: kex,
+    authentication: anon ? 'anon' : m[2] || 'RSA',
+    cipher,
+    primitive: mode === 'gcm' || mode === 'ccm' || !mode ? 'ae' : 'block-cipher',
+    mode,
+    key_size: size,
+    tag_length: null,
+    hash_alg: { SHA384: 'SHA-384', SHA256: 'SHA-256', SHA: 'SHA-1' }[m[4]] || null,
+    weak: anon,
+    decoded_from_name: true,
+  };
+}
+
 export function lookupCipherSuite(rawName) {
   if (!rawName) return null;
   const cleaned = String(rawName).replace(/\s*\((?:TLS|SSL)[^)]*\)\s*$/i, '').trim().toUpperCase();
-  return CIPHER_INDEX.get(cleaned) || null;
+  return CIPHER_INDEX.get(cleaned) || (cleaned.startsWith('TLS_') ? null : parseOpenSslSuite(cleaned));
 }
 
 export function parseCertDateIso(raw) {
@@ -294,6 +331,75 @@ export function normalizeProtocolVersion(raw) {
  * Evaluate any cryptographic primitive by (name, purpose, keyBits, parameters)
  * across the 7 separated axes + Section 10's 9 function groups.
  */
+/**
+ * Map one SSH algorithm name (from KEXINIT / ssh-audit) to the register's terms.
+ * Returns null for pseudo-algorithms such as ext-info-c or kex-strict-*.
+ */
+export function describeSshAlgorithm(rawName, field) {
+  const raw = String(rawName || '').trim();
+  const n = raw.toLowerCase().replace(/@[\w.-]+$/, '').replace(/-cert-v01$/, '').replace(/^sk-/, '');
+  if (!n || /^(ext-info|kex-strict)/.test(n)) return null;
+  let name = null;
+  let purpose = 'Other';
+  let keyBits = null;
+  let override = null;
+  const sha1Kex = { classical_security: 'Weak (SHA-1)', compliance_status: 'Non-Compliant (RFC 9142)', migration_priority: 'P1 Immediate',
+    migration_direction: 'Disable SHA-1 key exchange; offer mlkem768x25519-sha256 and curve25519-sha256.' };
+  if (field === 'kex') {
+    purpose = 'Key Establishment';
+    if (/^mlkem\d+(x25519|nistp\d+)/.test(n)) name = 'X25519MLKEM768';
+    else if (/^sntrup\d+x25519/.test(n)) name = 'SNTRUP761-X25519 HYBRID';
+    else if (/^curve25519/.test(n)) { name = 'X25519'; keyBits = 255; }
+    else if (/^curve448/.test(n)) { name = 'X448'; keyBits = 448; }
+    else if (/^ecdh-sha2-nistp(\d+)/.test(n)) { keyBits = Number(n.match(/nistp(\d+)/)[1]); name = `ECDH P-${keyBits}`; }
+    else if (/^diffie-hellman-group(\d+)/.test(n)) {
+      keyBits = { 1: 1024, 14: 2048, 15: 3072, 16: 4096, 17: 6144, 18: 8192 }[Number(n.match(/group(\d+)/)[1])] || null;
+      name = 'DH';
+    } else if (/^diffie-hellman-group-exchange/.test(n)) name = 'DH';
+    if (/sha1$/.test(n)) override = sha1Kex;
+  } else if (field === 'host_key') {
+    purpose = 'Signatures';
+    if (/ed25519/.test(n)) name = 'Ed25519';
+    else if (/ed448/.test(n)) name = 'Ed448';
+    else if (/^ecdsa-sha2-nistp(\d+)/.test(n)) { keyBits = Number(n.match(/nistp(\d+)/)[1]); name = 'ECDSA'; }
+    else if (/^rsa-sha2-/.test(n)) name = 'RSA';
+    else if (n === 'ssh-rsa') {
+      name = 'RSA';
+      override = { classical_security: 'Deprecated (SHA-1 signature)', compliance_status: 'Non-Compliant (OpenSSH 8.8+)', migration_priority: 'P2 Short-Term',
+        migration_direction: 'Disable ssh-rsa (SHA-1); keep rsa-sha2-256/512 or move host keys to Ed25519.' };
+    } else if (n === 'ssh-dss') name = 'DSA';
+    else if (/mldsa|ml-dsa/.test(n)) name = 'ML-DSA';
+  } else if (field === 'encryption') {
+    purpose = 'Symmetric Encryption';
+    const m = n.match(/^aes(128|192|256)-(gcm|ctr|cbc)/);
+    if (m) { name = `AES-${m[1]}-${m[2].toUpperCase()}`; keyBits = Number(m[1]); }
+    else if (/^chacha20-poly1305/.test(n)) { name = 'ChaCha20-Poly1305'; keyBits = 256; }
+    else if (/^3des/.test(n)) { name = '3DES-CBC'; keyBits = 112; }
+    else if (/^(arcfour|rc4)/.test(n)) name = 'RC4';
+    else if (/^(blowfish|cast128)/.test(n)) name = n.split('-')[0].toUpperCase();
+    else if (n === 'none') name = 'NULL';
+    if (/-cbc$/.test(n) && name && name.startsWith('AES')) {
+      override = { classical_security: 'Weak (CBC in SSH)', compliance_status: 'Non-Compliant (RFC 4344 / Terrapin)', migration_priority: 'P2 Short-Term',
+        migration_direction: 'Disable CBC modes; use chacha20-poly1305 or aes-gcm.' };
+    }
+  } else if (field === 'mac') {
+    purpose = 'MAC (HMAC)';
+    if (/^hmac-sha2-512/.test(n)) name = 'HMAC-SHA-512';
+    else if (/^hmac-sha2-256/.test(n)) name = 'HMAC-SHA-256';
+    else if (/^hmac-sha1/.test(n)) name = 'HMAC-SHA-1';
+    else if (/^hmac-md5/.test(n)) name = 'HMAC-MD5';
+    else if (/^umac-(64|128)/.test(n)) {
+      name = `UMAC-${n.match(/umac-(\d+)/)[1]}`;
+      override = n.startsWith('umac-64')
+        ? { classical_security: 'Weak (64-bit tag)', compliance_status: 'Not Recommended', migration_priority: 'P3 Planned', migration_direction: 'Prefer umac-128-etm or hmac-sha2-256-etm.' }
+        : { classical_security: 'Strong', quantum_vulnerability: 'Grover-Adequate (>=128-bit Q-sec)', compliance_status: 'Compliant' };
+    }
+    if (n === 'none') name = 'NULL';
+  }
+  if (!name) return null;
+  return { name, purpose, keyBits, override, ssh_name: raw };
+}
+
 export function evaluatePrimitive({ name, purpose = '', keyBits = null, parameterSet = '', claimType = 'offered_by_server' }) {
   const n = String(name || '').trim();
   const up = n.toUpperCase();
@@ -310,7 +416,7 @@ export function evaluatePrimitive({ name, purpose = '', keyBits = null, paramete
     functionGroup = 'Signatures';
   } else if (/AES|CHACHA20|3DES|DES|RC4|CAMELLIA|ARIA|SEED|IDEA/i.test(up) && !/KW|WRAP/i.test(up)) {
     functionGroup = 'Symmetric Encryption';
-  } else if (/HMAC|POLY1305|CMAC|GMAC/i.test(up) && !/CHACHA20/i.test(up)) {
+  } else if (/HMAC|POLY1305|CMAC|GMAC|UMAC/i.test(up) && !/CHACHA20/i.test(up)) {
     functionGroup = 'MAC';
   } else if (/HKDF|PBKDF|SCRYPT|ARGON2|KDF|PRF/i.test(up)) {
     functionGroup = 'Derivation';
@@ -322,12 +428,14 @@ export function evaluatePrimitive({ name, purpose = '', keyBits = null, paramete
 
   // Family
   let family = 'Other';
-  if (/X25519.*MLKEM|SECP.*MLKEM|HYBRID/i.test(up)) family = 'Hybrid PQC KEM';
+  if (/X25519.*MLKEM|SECP.*MLKEM|HYBRID|SNTRUP/i.test(up)) family = 'Hybrid PQC KEM';
   else if (/ML-?KEM|KYBER/i.test(up)) family = 'ML-KEM';
   else if (/ML-?DSA|DILITHIUM/i.test(up)) family = 'ML-DSA';
   else if (/SLH-?DSA|SPHINCS/i.test(up)) family = 'SLH-DSA';
   else if (/AES/i.test(up)) family = 'AES';
   else if (/CHACHA20/i.test(up)) family = 'ChaCha20-Poly1305';
+  else if (/CAMELLIA/i.test(up)) family = 'Camellia';
+  else if (/ARIA/i.test(up)) family = 'ARIA';
   else if (/3DES/i.test(up)) family = '3DES';
   else if (/\bDES\b/i.test(up)) family = 'DES';
   else if (/RC4/i.test(up)) family = 'RC4';
@@ -339,7 +447,7 @@ export function evaluatePrimitive({ name, purpose = '', keyBits = null, paramete
   else if (/DHE|\bDH\b|FFDHE/i.test(up)) family = 'DH';
   else if (/RSA/i.test(up)) family = 'RSA';
   else if (/\bDSA\b/i.test(up)) family = 'DSA';
-  else if (/SHA-?3|SHAKE/i.test(up)) family = 'SHA-3';
+  else if (/SHA3|SHA-3(?!\d)|SHAKE/i.test(up)) family = 'SHA-3'; // not SHA-384, which is SHA-2
   else if (/SHA-?256|SHA-?384|SHA-?512/i.test(up)) family = 'SHA-2';
   else if (/SHA-?1\b|^SHA$/i.test(up)) family = 'SHA-1';
   else if (/MD5/i.test(up)) family = 'MD5';
@@ -395,6 +503,14 @@ export function evaluatePrimitive({ name, purpose = '', keyBits = null, paramete
     complianceStatus = 'Non-Compliant (Sweet32 / SP 800-131Ar2)';
     migrationPriority = 'P1 Immediate';
     migrationDirection = 'Disable 3DES/IDEA; migrate to AES-256-GCM or ChaCha20-Poly1305.';
+  } else if (family === 'SHA-1' && /hmac|prf/.test(pLow)) {
+    // SHA-1 inside a TLS 1.0-1.2 suite is HMAC-SHA1, which collisions do not break.
+    classicalSecurity = 'Legacy (HMAC-SHA1)';
+    quantumVulnerability = 'Grover/BHT-Adequate';
+    pqcStatus = 'Hash Primitive';
+    complianceStatus = 'Deprecated (RFC 9325)';
+    migrationPriority = 'P3 Planned';
+    migrationDirection = 'Prefer AEAD suites (AES-GCM / ChaCha20-Poly1305); TLS 1.3 removes HMAC-SHA1.';
   } else if (family === 'MD5' || (family === 'SHA-1' && !pLow.includes('hmac'))) {
     classicalSecurity = 'Broken (Collision)';
     quantumVulnerability = 'Classically Broken (Pre-Quantum)';
@@ -425,10 +541,24 @@ export function evaluatePrimitive({ name, purpose = '', keyBits = null, paramete
     }
     quantumVulnerability = 'Shor-Vulnerable';
     pqcStatus = 'Classical Only';
+    if (functionGroup === 'Public-Key Encryption' && bits === null) {
+      // Static RSA key transport: one leaked server key decrypts every recorded session.
+      classicalSecurity = 'Legacy (no forward secrecy)';
+      complianceStatus = 'Non-Compliant (RFC 9325)';
+      migrationPriority = 'P2 Short-Term';
+    }
     migrationDirection =
       functionGroup === 'Signatures'
         ? 'Transition X.509 signatures to ML-DSA (FIPS 204) or SLH-DSA (FIPS 205); ensure >= 2048/3072-bit interim.'
         : 'Eliminate static RSA key transport; adopt TLS 1.3 with hybrid ML-KEM (FIPS 203).';
+  } else if (family === 'ECDH' && /^(SECT\d|SECP\d+K1|SECP(160|192|224))/i.test(up)) {
+    // Binary and Koblitz curves (and prime curves below 256 bits) are deprecated for TLS by RFC 8422.
+    classicalSecurity = 'Deprecated (RFC 8422)';
+    quantumVulnerability = 'Shor-Vulnerable';
+    pqcStatus = 'Classical Only';
+    complianceStatus = 'Non-Compliant (RFC 8422)';
+    migrationPriority = 'P2 Short-Term';
+    migrationDirection = 'Remove this curve from supported groups; keep X25519 / P-256 / P-384 and add hybrid X25519MLKEM768.';
   } else if (['DH', 'ECDH', 'Montgomery ECDH'].includes(family)) {
     classicalSecurity = bits !== null && family === 'DH' && bits < 2048 ? 'Weak (< 2048-bit)' : 'Strong';
     quantumVulnerability = 'Shor-Vulnerable';
@@ -443,7 +573,7 @@ export function evaluatePrimitive({ name, purpose = '', keyBits = null, paramete
     complianceStatus = 'Classical Baseline (PQC Transition Needed)';
     migrationPriority = 'P3 Hybrid / PQC';
     migrationDirection = 'Plan PKI & host-key migration to ML-DSA (FIPS 204) or SLH-DSA (FIPS 205).';
-  } else if (family === 'AES' || family === 'ChaCha20-Poly1305') {
+  } else if (['AES', 'ChaCha20-Poly1305', 'Camellia', 'ARIA'].includes(family)) {
     const effBits = bits || (up.includes('256') || family === 'ChaCha20-Poly1305' ? 256 : up.includes('128') ? 128 : 256);
     classicalSecurity = effBits >= 256 ? 'Very Strong' : 'Strong';
     quantumVulnerability = effBits >= 256 ? 'Grover-Adequate (>=128-bit Q-sec)' : 'Grover-Reduced (~64-bit Q-sec)';
