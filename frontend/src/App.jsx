@@ -1231,11 +1231,10 @@ export default function App() {
 
         {tab === 'reporting' && (
           <ProgressReportingPage
+            enterpriseData={enterpriseDashboard}
             assets={assets}
-            savedScopes={savedScopes}
             scans={scans}
             risks={risks}
-            workers={workers}
             setMessage={setMessage}
             inspectScan={inspectScan}
           />
