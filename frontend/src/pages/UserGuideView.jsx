@@ -290,17 +290,17 @@ export default function UserGuideView({ enterpriseData, workers = [], onNavigate
               </thead>
               <tbody>
                 <tr>
-                  <td><span className="zd-pill zd-pill-error">Fail</span></td>
-                  <td>SSL 2.0, SSL 3.0, TLS 1.0 or TLS 1.1 is enabled, or a weak cipher (3DES, RC4, DES, NULL, EXPORT, MD5) is accepted.</td>
+                  <td><span className="zd-pill zd-pill-error">Insecure</span></td>
+                  <td>SSL 2.0, SSL 3.0, TLS 1.0 or TLS 1.1 is enabled, a weak cipher (3DES, RC4, DES, NULL, EXPORT, MD5) is accepted, or DH parameters are below 2048 bits.</td>
                   <td>Disable those protocols / ciphers on the server or load balancer.</td>
                 </tr>
                 <tr>
-                  <td><span className="zd-pill zd-pill-warning">Warning</span></td>
+                  <td><span className="zd-pill zd-pill-warning">Needs update</span></td>
                   <td>No old protocols, but TLS 1.3 is not enabled.</td>
                   <td>Enable TLS 1.3. It is needed for quantum-safe key exchange.</td>
                 </tr>
                 <tr>
-                  <td><span className="zd-pill zd-pill-success">Pass</span></td>
+                  <td><span className="zd-pill zd-pill-success">Secure</span></td>
                   <td>Only TLS 1.2 / 1.3 with strong ciphers.</td>
                   <td>Nothing. Keep it that way.</td>
                 </tr>

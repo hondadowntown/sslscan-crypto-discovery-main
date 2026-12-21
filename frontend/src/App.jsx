@@ -1026,15 +1026,17 @@ export default function App() {
             <div className="app-title-row">
               <h1>{currentTab.label}</h1>
               {(() => {
-                const onlineWorkers = workers.filter((w) =>
+                // Show the connected scanner(s) by name; nothing when none is attached.
+                const online = workers.filter((w) =>
                   typeof w.connected === 'boolean'
                     ? w.connected
                     : String(w.status || '').toLowerCase() === 'online'
-                ).length;
+                );
+                if (!online.length) return null;
                 return (
-                  <span className={`app-worker-pill ${onlineWorkers > 0 ? 'online' : ''}`}>
+                  <span className="app-worker-pill online" title={online.map((w) => w.scanner_version || w.id).join('\n')}>
                     <span className="app-worker-dot" />
-                    {onlineWorkers > 0 ? `${onlineWorkers} Scanner Online` : 'No Scanner Online'}
+                    {online.map((w) => w.name || w.id || w.hostname).join(', ')}
                   </span>
                 );
               })()}
@@ -1044,33 +1046,7 @@ export default function App() {
           </div>
 
           <div className="app-topbar-right">
-            <div className="app-org-chip">
-              <span className="app-org-mark" aria-hidden="true">ZQ</span>
-              <div>
-                <strong>Zeno Quantum Clarity</strong>
-                <small>Post-Quantum Discovery</small>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              className="app-avatar-btn"
-              onClick={() => setShowAccountDrawer(true)}
-              title="Account & Settings"
-            >
-              {(loginForm.username || 'AD').slice(0, 2).toUpperCase()}
-            </button>
-
-            {autoLogin !== 'on' && (
-            <button type="button" className="app-signout-btn" onClick={handleLogout} title="Sign out">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                <polyline points="16 17 21 12 16 7" />
-                <line x1="21" y1="12" x2="9" y2="12" />
-              </svg>
-              Sign out
-            </button>
-            )}
+            <img src="/zeno-logo.png" alt="ZENO Quantum Clarity" className="app-topbar-logo" />
           </div>
         </div>
 

@@ -1382,3 +1382,74 @@ tr.qr-res-active td:first-child { box-shadow: inset 3px 0 0 #0b2e59; }
 .am-open { background: #fee2e2; color: #b91c1c; }
 .am-prog { background: #fef3c7; color: #92400e; }
 .am-done { background: #dcfce7; color: #15803d; }
+
+/* Cards whose content should sit at the top even when the row is taller (e.g. Scan details). */
+.zd-card-lg.zd-card-top { justify-content: flex-start; }
+
+/* Scan detail: result donut + short issue tags */
+.zd-donut-band {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--zd-outline-variant);
+  background: #fbfbfe;
+}
+.zd-donut-wrap {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  flex-wrap: wrap;
+}
+.zd-donut {
+  width: 128px;
+  height: 128px;
+  flex: none;
+}
+.zd-donut-seg {
+  cursor: pointer;
+  transition: stroke-width 0.15s ease;
+}
+.zd-donut-seg:hover { stroke-width: 18; }
+.zd-donut-num {
+  font-size: 22px;
+  font-weight: 800;
+  fill: var(--zd-on-surface, #1a1b23);
+}
+.zd-donut-unit {
+  font-size: 9.5px;
+  fill: var(--zd-on-surface-variant);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.zd-donut-side { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 260px; max-width: 560px; }
+.zd-donut-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px 10px;
+}
+.zd-donut-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--zd-on-surface-variant);
+  cursor: pointer;
+  text-align: left;
+}
+.zd-donut-item i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.zd-donut-item span { flex: 1; }
+.zd-donut-item strong { color: var(--zd-on-surface, #1a1b23); font-variant-numeric: tabular-nums; }
+.zd-donut-item:hover:not(:disabled) { background: #f1f3f9; }
+.zd-donut-item.is-active { border-color: var(--zd-primary); background: #eef2ff; color: var(--zd-primary); }
+.zd-donut-item:disabled { opacity: 0.45; cursor: default; }
+.zd-donut-hint { margin: 0; font-size: 12px; color: var(--zd-on-surface-variant); }
+
+.zd-result-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.zd-issue-tags { gap: 4px; }

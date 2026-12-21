@@ -154,9 +154,9 @@ export const pct = (n, d) => (d > 0 ? Math.round((n / d) * 100) : 0);
 /* ------------------------------------------------------------------ */
 
 const RESULT_PILL = {
-  pass: ['zd-pill-success', 'Pass'],
-  warn: ['zd-pill-warning', 'Warning'],
-  fail: ['zd-pill-error', 'Fail'],
+  pass: ['zd-pill-success', 'Secure'],
+  warn: ['zd-pill-warning', 'Needs update'],
+  fail: ['zd-pill-error', 'Insecure'],
 };
 
 export function ResultPill({ result, children }) {

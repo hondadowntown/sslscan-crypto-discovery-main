@@ -138,6 +138,107 @@ function keyExchangeLabels(svc) {
 
 const sub = (text) => (text ? <p className="zd-cell-sub">{text}</p> : null);
 
+/** Short tags for what makes a checked service Insecure / Needs update: [label, tone]. */
+function issueTags(r) {
+  if (isSsh(r.svc)) {
+    if (r.weak.length) return r.weak.map((a) => [a, r.result === 'fail' ? 'bad' : 'warn']);
+    return r.result === 'pass' ? [] : [[r.reason, 'warn']];
+  }
+  const out = r.weak.map((p) => [p, 'bad']);
+  for (const c of r.ciphers) out.push([c, 'bad']);
+  const dh = Number(r.svc.evidence?.min_dh_bits) || 0;
+  if (dh > 0 && dh < 2048) out.push([`DH-${dh}`, 'bad']);
+  if (!r.enabled.has('TLS 1.3')) out.push(['No TLS 1.3', 'warn']);
+  return out;
+}
+
+/** Issue tags, worst first; `ports` (optional) shows which ports each tag came from on hover. */
+function IssueTags({ tags, max = 5 }) {
+  if (!tags.length) return null;
+  const sorted = [...tags].sort((a, b) => (a.tone === b.tone ? 0 : a.tone === 'bad' ? -1 : 1));
+  return (
+    <div className="zd-tag-wrap zd-issue-tags">
+      {sorted.slice(0, max).map((t) => (
+        <Tag key={t.label} tone={t.tone} title={t.ports ? `Port ${t.ports.join(', ')}` : undefined}>{t.label}</Tag>
+      ))}
+      {sorted.length > max && <span className="zd-cell-sub">+{sorted.length - max}</span>}
+    </div>
+  );
+}
+
+const RESULT_SEGMENTS = [
+  ['fail', 'Insecure', 'var(--zd-error)'],
+  ['warn', 'Needs update', 'var(--zd-warning)'],
+  ['pass', 'Secure', 'var(--zd-success)'],
+  ['plain', 'Plain HTTP', '#94a3b8'],
+  ['unchecked', 'Not checked', '#cbd5e1'],
+];
+
+/** Donut of results with a clickable legend; clicking a slice or legend item filters the table below. */
+function ResultDonut({ counts, unit, value, onPick, hint }) {
+  const segs = RESULT_SEGMENTS.filter(([k]) => counts[k] > 0);
+  const total = segs.reduce((sum, [k]) => sum + counts[k], 0);
+  const R = 42;
+  const C = 2 * Math.PI * R;
+  let offset = 0;
+  const pick = (k) => onPick(value === k ? 'all' : k);
+  return (
+    <div className="zd-donut-wrap">
+      <svg viewBox="0 0 110 110" className="zd-donut" role="img" aria-label={`${total} ${unit}`}>
+        <circle cx="55" cy="55" r={R} fill="none" stroke="#eef0f6" strokeWidth="14" />
+        {segs.map(([k, label, color]) => {
+          const len = (C * counts[k]) / total;
+          const el = (
+            <circle
+              key={k}
+              cx="55"
+              cy="55"
+              r={R}
+              fill="none"
+              stroke={color}
+              strokeWidth={value === k ? 18 : 14}
+              strokeDasharray={`${len} ${C - len}`}
+              strokeDashoffset={-offset}
+              transform="rotate(-90 55 55)"
+              className="zd-donut-seg"
+              onClick={() => pick(k)}
+            >
+              <title>{`${label}: ${counts[k]}`}</title>
+            </circle>
+          );
+          offset += len;
+          return el;
+        })}
+        <text x="55" y="54" textAnchor="middle" className="zd-donut-num">{total}</text>
+        <text x="55" y="69" textAnchor="middle" className="zd-donut-unit">{unit}</text>
+      </svg>
+      <div className="zd-donut-side">
+        <ul className="zd-donut-legend">
+          {RESULT_SEGMENTS.filter(([k]) => k in counts).map(([k, label, color]) => (
+            <li key={k}>
+              <button
+                type="button"
+                className={`zd-donut-item ${value === k ? 'is-active' : ''}`}
+                disabled={!counts[k]}
+                onClick={() => pick(k)}
+              >
+                <i style={{ background: color }} />
+                <span>{label}</span>
+                <strong>{counts[k]}</strong>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <p className="zd-donut-hint">
+          {value === 'all' ? hint : (
+            <button type="button" className="zd-link-btn" onClick={() => onPick('all')}>Show all {unit}</button>
+          )}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
@@ -148,12 +249,14 @@ export default function ScanDetailPage({ scanId, scans, onBack, onRescan, onDele
   const [error, setError] = useState('');
   const [tab, setTab] = useState('summary');
   const [checkFilter, setCheckFilter] = useState('all');
+  const [hostFilter, setHostFilter] = useState('all');
 
   const liveStatus = (scans || []).find((s) => s.id === scanId)?.status;
 
   useEffect(() => {
     setTab('summary');
     setCheckFilter('all');
+    setHostFilter('all');
   }, [scanId]);
 
   useEffect(() => {
@@ -231,9 +334,20 @@ export default function ScanDetailPage({ scanId, scans, onBack, onRescan, onDele
         const ssh = sshRows.filter((r) => ipOf(r.svc.endpoint) === h.ip);
         const all = [...tls, ...ssh];
         const result = all.length ? all.reduce((w, r) => (RESULT_ORDER[r.result] < RESULT_ORDER[w] ? r.result : w), 'pass') : null;
+        // Issue tags across the host's ports, each listing the ports it was seen on.
+        const tagMap = new Map();
+        for (const r of all) {
+          for (const [label, tone] of issueTags(r)) {
+            if (!tagMap.has(label)) tagMap.set(label, { label, tone, ports: [] });
+            tagMap.get(label).ports.push(r.svc.port);
+          }
+        }
+        const plainHttp = h.svcs.some((s) => ['confirmed_plaintext', 'identified_service'].includes(s.crypto_status) && /http/i.test(s.detected_protocol || ''));
         return {
           ...h,
           __key: h.ip,
+          issues: [...tagMap.values()],
+          category: result || (plainHttp ? 'plain' : 'unchecked'),
           ports: h.svcs.map((s) => s.port).sort((x, y) => x - y),
           protocols: [...new Set(all.flatMap((r) => r.svc.tls_ssh_versions || []))].sort(),
           pqc: all.some((r) => hasPqc(r.svc)),
@@ -314,11 +428,6 @@ export default function ScanDetailPage({ scanId, scans, onBack, onRescan, onDele
   const activeTab = TABS.some((t) => t[0] === tab) ? tab : 'summary';
   const csvName = (part) => `scan-${scan.id}-${part}.csv`;
 
-  const download = (v) =>
-    apiDownload(`/api/scans/${scan.id}/cbom?version=${v}&download=1`, `cbom-${scan.id}-${v}.json`).catch((err) =>
-      setMessage?.({ type: 'error', text: err.message })
-    );
-
   /* ---------------- tab bodies ---------------- */
 
   const summary = (
@@ -335,11 +444,11 @@ export default function ScanDetailPage({ scanId, scans, onBack, onRescan, onDele
           onClick={model.services.length ? () => setTab('ports') : undefined}
         />
         <StatTile
-          label="Failed checks"
+          label="Insecure services"
           value={failed}
           unit={`/ ${model.checked.length}`}
           tone={failed ? 'error' : model.checked.length ? 'success' : undefined}
-          foot={failed ? 'Old protocols, weak ciphers or keys' : 'No failed checks'}
+          foot={failed ? 'Old protocols, weak ciphers or small DH keys' : 'All services securely configured'}
           onClick={model.checked.length ? () => setTab('checks') : undefined}
         />
         <StatTile
@@ -385,7 +494,7 @@ export default function ScanDetailPage({ scanId, scans, onBack, onRescan, onDele
           )}
         </article>
 
-        <article className="zd-card-lg zd-col-5">
+        <article className="zd-card-lg zd-col-5 zd-card-top">
           <header className="zd-card-head">
             <h2 className="zd-h2">Scan details</h2>
           </header>
@@ -411,19 +520,54 @@ export default function ScanDetailPage({ scanId, scans, onBack, onRescan, onDele
     </>
   );
 
+  const countBy = (rows, key) => {
+    const c = {};
+    for (const r of rows) c[key(r)] = (c[key(r)] || 0) + 1;
+    return c;
+  };
+  const hostCounts = { fail: 0, warn: 0, pass: 0, plain: 0, unchecked: 0, ...countBy(model.hosts, (h) => h.category) };
+  const shownHosts = hostFilter === 'all' ? model.hosts : model.hosts.filter((h) => h.category === hostFilter);
+
   const hostsTab = (
-    <Panel title="Hosts" hint="Every live host found in the range, with its worst check result.">
+    <Panel
+      title="Hosts"
+      hint="Every live host found in the range, with its worst check result."
+    >
+      <div className="zd-donut-band">
+        <ResultDonut
+          counts={hostCounts}
+          unit="hosts"
+          value={hostFilter}
+          onPick={setHostFilter}
+          hint="Click a colour to filter the hosts."
+        />
+      </div>
       <DataTable
         exportName={csvName('hosts')}
-        empty="No live hosts were found."
-        rows={model.hosts}
+        empty="No hosts in this filter."
+        rows={shownHosts}
         columns={[
           { label: 'Host', cell: (h) => <><p className="zd-mono zd-strong">{h.ip}</p>{h.asset?.display_name !== h.ip && sub(h.asset?.display_name)}</>, csv: (h) => h.ip },
           { label: 'Type', cell: (h) => h.asset?.asset_type || '—', csv: (h) => h.asset?.asset_type },
           { label: 'Open ports', cell: (h) => <span className="zd-mono">{h.ports.join(', ') || '—'}</span>, csv: (h) => h.ports.join(' ') },
           { label: 'Protocols', cell: (h) => h.protocols.length ? <div className="zd-tag-wrap">{h.protocols.map((p) => <Tag key={p} tone={/SSL|1\.0|1\.1/.test(p) ? 'bad' : 'good'}>{p}</Tag>)}</div> : <span className="zd-cell-sub">None</span>, csv: (h) => h.protocols.join(' ') },
           { label: 'PQC', center: true, cell: (h) => (h.result ? (h.pqc ? <Tag tone="good">Yes</Tag> : <Tag>No</Tag>) : '—'), csv: (h) => (h.result ? (h.pqc ? 'Yes' : 'No') : '') },
-          { label: 'Result', cell: (h) => <>{h.result ? <ResultPill result={h.result} /> : <Tag>Not checked</Tag>}{sub(h.note)}</>, csv: (h) => `${h.result || 'not checked'}: ${h.note}` },
+          {
+            label: 'Result',
+            cell: (h) =>
+              h.result ? (
+                <div className="zd-result-cell">
+                  <ResultPill result={h.result} />
+                  <IssueTags tags={h.issues} />
+                </div>
+              ) : (
+                <div className="zd-result-cell">
+                  <Tag tone={h.category === 'plain' ? 'warn' : 'neutral'}>{h.category === 'plain' ? 'Plain HTTP' : 'Not checked'}</Tag>
+                  {h.category !== 'plain' && <span className="zd-cell-sub">{h.note}</span>}
+                </div>
+              ),
+            csv: (h) => `${h.result || h.category}: ${h.note}`,
+          },
         ]}
       />
     </Panel>
@@ -436,19 +580,26 @@ export default function ScanDetailPage({ scanId, scans, onBack, onRescan, onDele
         <Panel
           title="TLS security check"
           hint="SSL 2.0 – TLS 1.1 should be Off, TLS 1.3 should be On, no weak ciphers."
-          right={
-            <Segmented
-              value={checkFilter}
-              onChange={setCheckFilter}
-              options={[
-                ['all', `All ${model.tlsRows.length}`],
-                ['fail', `Fail ${model.tlsRows.filter((r) => r.result === 'fail').length}`],
-                ['warn', `Warning ${model.tlsRows.filter((r) => r.result === 'warn').length}`],
-                ['pass', `Pass ${model.tlsRows.filter((r) => r.result === 'pass').length}`],
-              ]}
-            />
-          }
         >
+          <div className="zd-donut-band">
+            <ResultDonut
+              counts={{ fail: 0, warn: 0, pass: 0, ...countBy(model.tlsRows, (r) => r.result) }}
+              unit="services"
+              value={checkFilter}
+              onPick={setCheckFilter}
+              hint={
+                <>
+                  Click a colour to filter the services.
+                  {model.plain.length > 0 && (
+                    <>
+                      {' '}{n(model.plain.length, 'more port')} serve{model.plain.length === 1 ? 's' : ''} plain HTTP with no encryption —{' '}
+                      <button type="button" className="zd-link-btn" onClick={() => setTab('ports')}>Open ports →</button>
+                    </>
+                  )}
+                </>
+              }
+            />
+          </div>
           <DataTable
             exportName={csvName('tls-checks')}
             empty="Nothing in this filter."
@@ -462,11 +613,15 @@ export default function ScanDetailPage({ scanId, scans, onBack, onRescan, onDele
                 csv: (r) => (r.enabled.has(p.label) ? 'On' : 'Off'),
               })),
               {
-                label: 'Weak ciphers',
-                cell: (r) => r.ciphers.length ? <div className="zd-tag-wrap">{r.ciphers.slice(0, 3).map((c) => <Tag key={c} tone="bad">{c}</Tag>)}{r.ciphers.length > 3 && <span className="zd-cell-sub">+{r.ciphers.length - 3}</span>}</div> : <span className="zd-cell-sub">None</span>,
-                csv: (r) => r.ciphers.join(' '),
+                label: 'Result',
+                cell: (r) => (
+                  <div className="zd-result-cell">
+                    <ResultPill result={r.result} />
+                    <IssueTags tags={issueTags(r).map(([label, tone]) => ({ label, tone }))} />
+                  </div>
+                ),
+                csv: (r) => `${r.result}: ${r.reason}`,
               },
-              { label: 'Result', cell: (r) => <><ResultPill result={r.result} />{r.result !== 'pass' && sub(r.reason)}</>, csv: (r) => `${r.result}: ${r.reason}` },
             ]}
           />
         </Panel>
@@ -480,8 +635,16 @@ export default function ScanDetailPage({ scanId, scans, onBack, onRescan, onDele
             columns={[
               { label: 'Endpoint', cell: (r) => <p className="zd-mono zd-strong">{r.svc.endpoint}</p>, csv: (r) => r.svc.endpoint },
               { label: 'Version', cell: (r) => r.version, csv: (r) => r.version },
-              { label: 'Weak algorithms', cell: (r) => r.weak.length ? <div className="zd-tag-wrap">{r.weak.slice(0, 4).map((a) => <Tag key={a} tone="bad">{a}</Tag>)}</div> : <span className="zd-cell-sub">None</span>, csv: (r) => r.weak.join(' ') },
-              { label: 'Result', cell: (r) => <><ResultPill result={r.result} />{r.result !== 'pass' && sub(r.reason)}</>, csv: (r) => `${r.result}: ${r.reason}` },
+              {
+                label: 'Result',
+                cell: (r) => (
+                  <div className="zd-result-cell">
+                    <ResultPill result={r.result} />
+                    <IssueTags tags={issueTags(r).map(([label, tone]) => ({ label, tone }))} />
+                  </div>
+                ),
+                csv: (r) => `${r.result}: ${r.reason}${r.weak.length ? ` (${r.weak.join(' ')})` : ''}`,
+              },
             ]}
           />
         </Panel>
@@ -671,16 +834,6 @@ export default function ScanDetailPage({ scanId, scans, onBack, onRescan, onDele
         }
       >
         <button type="button" className="zd-btn-secondary" onClick={onBack}>← Back</button>
-        <button type="button" className="zd-btn-secondary" onClick={() => download('1.7')}>CBOM 1.7</button>
-        <button type="button" className="zd-btn-secondary" onClick={() => download('1.6')}>CBOM 1.6</button>
-        {onRescan && (
-          <button type="button" className="zd-btn-secondary" disabled={running || rescanningId === scan.id} onClick={() => onRescan(scan.id)}>
-            {rescanningId === scan.id ? 'Starting…' : 'Scan again'}
-          </button>
-        )}
-        <button type="button" className="zd-btn-secondary zd-tone-error" disabled={deletingId === scan.id} onClick={() => onDelete(scan.id)}>
-          {deletingId === scan.id ? 'Deleting…' : 'Delete'}
-        </button>
       </PageHeader>
 
       {model.warnings.length > 0 && activeTab !== 'warnings' && (

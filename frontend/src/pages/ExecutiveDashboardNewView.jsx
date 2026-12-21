@@ -192,11 +192,11 @@ export default function ExecutiveDashboardNewView({
           onClick={() => onNavigate?.('assessment_coverage')}
         />
         <StatTile
-          label="Failed security checks"
+          label="Insecure services"
           value={counts.fail}
           unit={`/ ${tlsRows.length + sshRows.length}`}
           tone={counts.fail > 0 ? 'error' : 'success'}
-          foot={counts.fail > 0 ? 'Old protocols or weak ciphers enabled' : 'No outdated protocols or ciphers'}
+          foot={counts.fail > 0 ? 'Old protocols, weak ciphers or small DH keys' : 'All services securely configured'}
           onClick={goToProtocols}
         />
         <StatTile
@@ -270,9 +270,9 @@ export default function ExecutiveDashboardNewView({
               onChange={(v) => { setFilter(v); setShowAll(false); }}
               options={[
                 ['all', `All ${tlsRows.length}`],
-                ['fail', `Fail ${tlsRows.filter((r) => r.result === 'fail').length}`],
-                ['warn', `Warning ${counts.warn}`],
-                ['pass', `Pass ${tlsRows.filter((r) => r.result === 'pass').length}`],
+                ['fail', `Insecure ${tlsRows.filter((r) => r.result === 'fail').length}`],
+                ['warn', `Needs update ${counts.warn}`],
+                ['pass', `Secure ${tlsRows.filter((r) => r.result === 'pass').length}`],
               ]}
             />
           }
