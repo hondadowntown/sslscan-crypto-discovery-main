@@ -8,9 +8,44 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-export function workerSourceDir() {
+const BACKEND_ROOT = path.resolve(HERE, '..', '..');
+// A ready-made bundle (from `npm run pack-worker`) for servers that only have the backend folder.
+export const PREBUILT_BUNDLE = path.join(BACKEND_ROOT, 'worker-bundle.tar.gz');
+const PREBUILT_INFO = path.join(BACKEND_ROOT, 'worker-bundle.json');
+
+const hasSource = (dir) => fs.existsSync(path.join(dir, 'Dockerfile')) && fs.existsSync(path.join(dir, 'worker.py'));
+
+// Places the scanner source is looked for, in order.
+export function workerSourceCandidates() {
   const fromEnv = (process.env.WORKER_BUNDLE_DIR || '').trim();
-  return fromEnv ? path.resolve(fromEnv) : path.resolve(HERE, '..', '..', '..', 'worker');
+  const list = [
+    fromEnv && path.resolve(fromEnv),
+    path.resolve(BACKEND_ROOT, '..', 'worker'),
+    path.resolve(BACKEND_ROOT, 'worker'),
+    path.resolve(process.cwd(), 'worker'),
+    path.resolve(process.cwd(), '..', 'worker'),
+  ].filter(Boolean);
+  return [...new Set(list)];
+}
+
+export function workerSourceDir() {
+  const list = workerSourceCandidates();
+  return list.find(hasSource) || list[0];
+}
+
+// What Collection Setup can offer: the source folder, or the ready-made bundle file.
+export function bundleStatus() {
+  const root = workerSourceDir();
+  if (hasSource(root)) {
+    const { files } = listBundleFiles();
+    return { ready: true, source: 'folder', location: root, fileCount: files.length };
+  }
+  if (fs.existsSync(PREBUILT_BUNDLE)) {
+    let fileCount = 0;
+    try { fileCount = Number(JSON.parse(fs.readFileSync(PREBUILT_INFO, 'utf8')).fileCount) || 0; } catch { /* no info file */ }
+    return { ready: true, source: 'prebuilt', location: PREBUILT_BUNDLE, fileCount };
+  }
+  return { ready: false, source: null, location: null, fileCount: 0, searched: [...workerSourceCandidates(), PREBUILT_BUNDLE] };
 }
 
 // Everything the Dockerfile copies, and nothing machine-specific:
@@ -89,7 +124,9 @@ function tarHeader(name, size, mtime, type = '0') {
 export function buildWorkerBundle() {
   const { files, missing } = listBundleFiles();
   if (missing.includes('Dockerfile') || missing.includes('worker.py')) {
-    throw new Error(`Scanner source not found at ${workerSourceDir()} (set WORKER_BUNDLE_DIR).`);
+    const st = bundleStatus();
+    if (st.source === 'prebuilt') return { gz: fs.readFileSync(PREBUILT_BUNDLE), fileCount: st.fileCount };
+    throw new Error(`Scanner source not found. Looked in: ${st.searched.join(', ')}.`);
   }
   const parts = [];
   const dirs = new Set();
@@ -114,4 +151,12 @@ export function buildWorkerBundle() {
   }
   parts.push(Buffer.alloc(1024, 0));
   return { gz: zlib.gzipSync(Buffer.concat(parts)), fileCount: files.length };
+}
+
+// Writes worker-bundle.tar.gz into the backend folder (npm run pack-worker).
+export function writePrebuiltBundle() {
+  const { gz, fileCount } = buildWorkerBundle();
+  fs.writeFileSync(PREBUILT_BUNDLE, gz);
+  fs.writeFileSync(PREBUILT_INFO, JSON.stringify({ fileCount, built_at: new Date().toISOString() }, null, 2));
+  return { file: PREBUILT_BUNDLE, fileCount, bytes: gz.length };
 }

@@ -483,11 +483,12 @@ def evaluate_risks(parsed: dict, context: dict | None, context_revision: int) ->
             "risks": risks,
         }
 
-    deprecated_protos = [
+    # A subnet result lists the same version once per host: keep each version once.
+    deprecated_protos = sorted({
         f"{p['type']} {p['version']}"
         for p in parsed.get("protocols", [])
         if p.get("enabled") and p.get("version") in ("2.0", "3.0", "1.0", "1.1")
-    ]
+    })
     if deprecated_protos:
         likelihood = 4
         risks.append({

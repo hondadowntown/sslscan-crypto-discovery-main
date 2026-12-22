@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ASSET_TYPE_PROFILES,
   ASSET_TYPES,
@@ -15,6 +15,7 @@ import {
   NETWORK_DEVICE_TYPES,
 } from '../utils/uiHelpers.js';
 import EngagementSteps from '../components/EngagementSteps.jsx';
+import ScopeImportDialog, { downloadScopeTemplate } from '../components/ScopeImportDialog.jsx';
 
 const DEPLOYMENT_META = {
   'On-premises': {
@@ -106,6 +107,7 @@ function countCidrs(raw) {
 }
 
 export default function NewScanPage({
+  onImportScopes,
   scopeForm,
   setScopeForm,
   scopes,
@@ -228,6 +230,7 @@ export default function NewScanPage({
 
   const METHOD_SHORT = { individual: 'Hosts', subnet: 'Subnets', both: 'Both' };
   const ready = liveStats.hasAppName && liveStats.totalTargets > 0;
+  const [importOpen, setImportOpen] = useState(false);
 
   return (
     <form onSubmit={handleStartScan} className="esx">
@@ -238,6 +241,14 @@ export default function NewScanPage({
           <span className="esx-summary">
             {liveStats.scopeCount} zone{liveStats.scopeCount === 1 ? '' : 's'} · {liveStats.subnets} subnet{liveStats.subnets === 1 ? '' : 's'} · {liveStats.assets} host{liveStats.assets === 1 ? '' : 's'}
           </span>
+          <span className="six-bar">
+            <span className="six-bar-label">Template</span>
+            <button type="button" className="arx-link" onClick={() => downloadScopeTemplate('csv')}>CSV</button>
+            <button type="button" className="arx-link" onClick={() => downloadScopeTemplate('json')}>JSON</button>
+          </span>
+          {onImportScopes && !editingScopeId && (
+            <button type="button" className="esx-btn-ghost" onClick={() => setImportOpen(true)}>⇪ Import file</button>
+          )}
           {editingScopeId && (
             <button type="button" className="esx-btn-ghost" onClick={onCancelEdit}>Cancel edit</button>
           )}
@@ -570,6 +581,7 @@ export default function NewScanPage({
           </footer>
         </section>
       </div>
+      <ScopeImportDialog open={importOpen} onClose={() => setImportOpen(false)} savedScopes={savedScopes} onCreate={onImportScopes} />
     </form>
   );
 }

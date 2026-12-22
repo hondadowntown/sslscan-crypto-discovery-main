@@ -6,7 +6,7 @@ import { buildCycloneDxCbom } from '../cbom.js';
 import { loadEnterpriseAnalytics } from '../services/evidenceProcessor.js';
 import { buildEnterpriseReport } from '../services/reportingEngine.js';
 import enterpriseRouter from './enterprise.js';
-import { listBundleFiles } from '../services/workerBundle.js';
+import { bundleStatus } from '../services/workerBundle.js';
 
 const router = express.Router();
 
@@ -355,6 +355,39 @@ function cleanTypeParams(value) {
   return out;
 }
 
+// Which scanner a job goes to. A chosen scanner must be known; a login encrypted in the browser can only be
+// opened by the scanner whose key was used, and a login saved on a scanner only exists there, so those jobs
+// are tied to that scanner. Returns the scanner id, or null for "any connected scanner".
+async function pickScannerForJob(conn, requested, typeParams = {}) {
+  const [rows] = await conn.query(
+    'SELECT id, metadata, TIMESTAMPDIFF(SECOND, last_seen, UTC_TIMESTAMP()) AS secs FROM workers'
+  );
+  const workers = rows.map((r) => ({
+    id: r.id,
+    meta: (typeof r.metadata === 'string' ? (() => { try { return JSON.parse(r.metadata); } catch { return {}; } })() : r.metadata) || {},
+  }));
+  let id = requested && requested !== 'auto' ? String(requested).trim() : null;
+  if (id && !workers.some((w) => w.id === id)) throw new Error(`Scanner "${id}" is not known to this server.`);
+
+  const keyId = typeParams?.ssh_login_enc?.key_id;
+  const keyOwner = keyId ? workers.find((w) => w.meta.cred_key_id === keyId) : null;
+  if (keyOwner) {
+    if (id && id !== keyOwner.id) {
+      throw new Error(`The login for this host was encrypted for scanner "${keyOwner.id}", so only that scanner can use it. Choose "${keyOwner.id}", or enter the login again.`);
+    }
+    id = keyOwner.id;
+  }
+  const cred = typeParams?.ssh_credential;
+  if (cred) {
+    const owners = workers.filter((w) => Array.isArray(w.meta.ssh_credentials) && w.meta.ssh_credentials.includes(cred));
+    if (id && owners.length && !owners.some((w) => w.id === id)) {
+      throw new Error(`The login "${cred}" is saved on ${owners.map((w) => w.id).join(', ')}, not on "${id}".`);
+    }
+    if (!id && owners.length === 1) id = owners[0].id;
+  }
+  return id;
+}
+
 async function queueAssetScan(body, conn = pool) {
   const metadata = normalizeAssetMetadata(body);
   const rawHost = body.host || metadata.hostname || metadata.ip_address;
@@ -380,7 +413,7 @@ async function queueAssetScan(body, conn = pool) {
       data_classification: metadata.data_classification,
       confidentiality_period: metadata.confidentiality_period,
     },
-    assigned_scanner_id: body.assigned_scanner_id || null,
+    assigned_scanner_id: await pickScannerForJob(conn, body.assigned_scanner_id, cleanTypeParams(body.type_params)),
     // Only the network checks are run. The scanner has no working host-login, cloud-API,
     // software or PKI/KMS collector yet, so those engines are dropped here (old saved scopes
     // and re-sent scans included) instead of producing warnings and made-up key records.
@@ -551,7 +584,7 @@ router.post('/scans/:id/rescan', requireAdminAuth, async (req, res) => {
       groups: reqObj.groups ?? true,
       signatures: reqObj.signatures ?? true,
       // Keep the checks, approvals and limits of the original scan.
-      assigned_scanner_id: reqObj.assigned_scanner_id,
+      assigned_scanner_id: req.body?.scanner_id || reqObj.assigned_scanner_id,
       discovery_engines: reqObj.discovery_engines,
       authorized_engines: reqObj.authorized_engines,
       engine_configs: reqObj.engine_configs,
@@ -634,7 +667,7 @@ router.post('/scans/:id/rescan-with-login', requireAdminAuth, async (req, res) =
       certificate: reqObj.certificate ?? true,
       groups: reqObj.groups ?? true,
       signatures: reqObj.signatures ?? true,
-      assigned_scanner_id: reqObj.assigned_scanner_id,
+      assigned_scanner_id: req.body?.scanner_id || reqObj.assigned_scanner_id,
       probe_ports: reqObj.probe_ports,
       type_params: { ...base, ...keep },
       exclusions: reqObj.exclusions,
@@ -847,6 +880,7 @@ router.post('/scopes/start', requireAdminAuth, async (req, res) => {
   if (scopeIds.length === 0) {
     return res.status(400).json({ error: 'Select at least one saved scope to start.' });
   }
+  const scannerId = String(req.body?.scanner_id || '').trim() || null;
 
   const conn = await pool.getConnection();
   try {
@@ -872,7 +906,7 @@ router.post('/scopes/start', requireAdminAuth, async (req, res) => {
       const scopeItems = typeof s.items_json === 'string' ? JSON.parse(s.items_json) : (s.items_json || []);
       for (let i = 0; i < scopeItems.length; i++) {
         try {
-          const created = await queueAssetScan(scopeItems[i], conn);
+          const created = await queueAssetScan({ ...scopeItems[i], assigned_scanner_id: scannerId || scopeItems[i].assigned_scanner_id }, conn);
           queued.push(created);
         } catch (err) {
           errors.push({ scope_id: s.id, row: i + 1, error: err.message });
@@ -1371,14 +1405,16 @@ function containerApiUrl(url) {
 }
 
 router.get('/workers/setup-info', requireAdminAuth, (req, res) => {
-  const bundle = listBundleFiles();
+  const bundle = bundleStatus();
   const apiUrl = resolvePublicSaasApiUrl(req);
   res.json({
     saas_api_url: apiUrl,
     container_api_url: containerApiUrl(apiUrl),
     token_configured: Boolean((process.env.WORKER_TOKEN || '').trim()),
-    bundle_ready: !bundle.missing.includes('Dockerfile') && !bundle.missing.includes('worker.py'),
-    bundle_files: bundle.files.length,
+    bundle_ready: bundle.ready,
+    bundle_files: bundle.fileCount,
+    bundle_source: bundle.source,
+    bundle_searched: bundle.ready ? undefined : bundle.searched,
     poll_interval: 60,
     default_windows_dir: 'C:\\ZenoWorker',
     default_linux_dir: '/opt/zeno-worker',
@@ -1397,9 +1433,11 @@ router.get('/workers/download-installer', requireAdminAuth, async (req, res) => 
   if (!workerToken) {
     return res.status(409).json({ error: 'WORKER_TOKEN is not set on the server, so a scanner cannot sign in. Set it in backend/.env and restart the backend.' });
   }
-  const bundle = listBundleFiles();
-  if (bundle.missing.includes('Dockerfile') || bundle.missing.includes('worker.py')) {
-    return res.status(409).json({ error: `Scanner source not found on the server (${bundle.root}). Set WORKER_BUNDLE_DIR in backend/.env.` });
+  const bundle = bundleStatus();
+  if (!bundle.ready) {
+    return res.status(409).json({
+      error: `The scanner package is not on the server. Upload the worker folder to ${bundle.searched[0]}, or run "npm run pack-worker" and upload backend/worker-bundle.tar.gz, then restart the backend.`,
+    });
   }
   const defaultDir = osType === 'linux' ? '/opt/zeno-worker' : 'C:\\ZenoWorker';
   const unsafe = osType === 'linux' ? /[;&|`$<>"'\\!*?(){}\s]/g : /[;&|`$<>"'%^!()*?]/g;
@@ -1444,7 +1482,7 @@ echo "Zeno scanner setup  |  ID: \${WORKER_ID}  |  Folder: \${INSTALL_DIR}"
 echo
 
 echo "[1/6] Checking Docker..."
-command -v docker >/dev/null 2>&1 || fail "Docker is not installed. Install Docker Engine with the Compose plugin, then run this file again."
+command -v docker >/dev/null 2>&1 || fail "Docker is not installed. Ubuntu/Debian: curl -fsSL https://get.docker.com -o get-docker.sh && sudo sh get-docker.sh && sudo systemctl enable --now docker   (RHEL/Rocky/Alma: see User Guide > Connect scanner > Install Docker). Then run this file again."
 docker info >/dev/null 2>&1 || fail "Docker is installed but not running, or this user cannot use it. Start Docker, or run: sudo bash $0"
 docker compose version >/dev/null 2>&1 || fail "The Docker Compose plugin is missing (the 'docker compose' command). Install docker-compose-plugin."
 command -v curl >/dev/null 2>&1 || fail "curl is not installed."
@@ -1577,7 +1615,12 @@ echo Fix SSLSCAN_API_URL in "%INSTALL_DIR%\\.env", then run: docker compose up -
 goto :end
 
 :no_docker
-echo [ERROR] Docker is not installed. Install Docker Desktop for Windows, start it, then run this file again.
+echo [ERROR] Docker is not installed.
+echo   1. In PowerShell as Administrator run:  wsl --install   then restart the computer.
+echo   2. Install Docker Desktop:  winget install -e --id Docker.DockerDesktop
+echo      or download it from https://www.docker.com/products/docker-desktop/
+echo   3. Start Docker Desktop, wait for "Engine running", then run this file again.
+echo   Full steps: User Guide - Connect scanner - Install Docker.
 goto :end
 :docker_off
 echo [ERROR] Docker Desktop is installed but not running. Start Docker Desktop, wait until it says running, then run this file again.
@@ -1633,9 +1676,10 @@ router.get('/worker-logs', async (_req, res) => {
   }
 });
 
-router.get('/audit', async (_req, res) => {
+router.get('/audit', async (req, res) => {
   try {
-    const [rows] = await pool.query('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 100');
+    const limit = Math.max(1, Math.min(1000, Number.parseInt(req.query.limit, 10) || 100));
+    const [rows] = await pool.query('SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?', [limit]);
     res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });

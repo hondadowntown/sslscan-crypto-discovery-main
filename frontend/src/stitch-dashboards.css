@@ -1229,3 +1229,6 @@
   .z-dash .zd-checklist,
   .z-dash .zd-menu-grid { grid-template-columns: minmax(0, 1fr); }
 }
+.zd-guide .zd-h4 { margin: 18px 0 6px; font-size: 14px; font-weight: 750; color: #0f172a; }
+.zd-guide details summary { cursor: pointer; margin-bottom: 8px; }
+.zd-guide .zd-kv td .zd-code { margin: 4px 0 6px; }

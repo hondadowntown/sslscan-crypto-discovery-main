@@ -164,8 +164,7 @@ export default function BusinessPrioritiesPage({
         <section className="esx-card">
           <header className="esx-head">
             <span className="esx-num">2</span>
-            <h3>Quantum risk context</h3>
-            <span className="esx-muted esx-head-note">Optional</span>
+            <h3>Risk context &amp; authorization</h3>
           </header>
           <div className="esx-body">
             <p className="esx-note" style={{ marginTop: 0 }}>
@@ -201,14 +200,28 @@ export default function BusinessPrioritiesPage({
               <strong>{hndl.level}</strong>
               <div>{hndl.note}</div>
             </div>
+            <div className="bp-auth-section">
+              <label className={`bp-auth-box esx-auth-box ${authorized ? 'checked' : ''}`}>
+                <input type="checkbox" checked={authorized} onChange={(e) => setAuthorized(e.target.checked)} />
+                <div>
+                  <strong>I confirm these targets are authorized for scanning.</strong>
+                  <small>Recorded in the audit log before any scan is queued.</small>
+                </div>
+              </label>
+              <ul className="esx-ready">
+                <li className="ok">✓ Scope selected</li>
+                <li className={contextSet ? 'ok' : ''}>{contextSet ? '✓' : '○'} Risk context set (optional)</li>
+                <li className={authorized ? 'ok' : ''}>{authorized ? '✓' : '○'} Scan authorization confirmed</li>
+              </ul>
+            </div>
           </div>
         </section>
 
-        {/* Column 3: targets + authorization */}
+        {/* Column 3: targets */}
         <section className="esx-card">
           <header className="esx-head">
             <span className="esx-num">3</span>
-            <h3>Targets &amp; authorization</h3>
+            <h3>Targets</h3>
             <span className="esx-pill">{items.length}</span>
           </header>
           <div className="esx-bp-stats">
@@ -229,20 +242,6 @@ export default function BusinessPrioritiesPage({
                 ))}
               </ul>
             )}
-          </div>
-          <div className="esx-foot">
-            <label className={`bp-auth-box esx-auth-box ${authorized ? 'checked' : ''}`}>
-              <input type="checkbox" checked={authorized} onChange={(e) => setAuthorized(e.target.checked)} />
-              <div>
-                <strong>I confirm these targets are authorized for scanning.</strong>
-                <small>Recorded in the audit log before any scan is queued.</small>
-              </div>
-            </label>
-            <ul className="esx-ready">
-              <li className="ok">✓ Scope selected</li>
-              <li className={contextSet ? 'ok' : ''}>{contextSet ? '✓' : '○'} Risk context set (optional)</li>
-              <li className={authorized ? 'ok' : ''}>{authorized ? '✓' : '○'} Scan authorization confirmed</li>
-            </ul>
           </div>
         </section>
       </div>

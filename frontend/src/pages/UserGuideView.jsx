@@ -64,9 +64,19 @@ const MENU = [
   {
     group: '06 Administration',
     items: [
-      ['Users', 'Add and manage user accounts.', 'users', 'admin-users'],
-      ['Role / Permission', 'What each role can see and change.', 'roles', 'admin-roles'],
-      ['Settings', 'Light or dark theme.', 'settings', 'admin-settings'],
+      ['Organization', 'Organization details, data location and retention.', 'admin_org', 'admin-org'],
+      ['Users & Permissions', 'User accounts and what each role can do.', 'users', 'admin-users'],
+      ['Groups & Owners', 'Team and owners for each application.', 'admin_groups', 'admin-groups'],
+      ['Cryptographic Policies', 'The rules scan results are checked against.', 'admin_policies', 'admin-policies'],
+      ['Assessment Methodology', 'Readiness areas and when a score is shown.', 'admin_methodology', 'admin-method'],
+      ['Risk Management Settings', 'Certificate expiry window and quantum horizon.', 'admin_risk', 'admin-risk'],
+      ['Remediation Catalogue', 'The fix for each finding and how many are open.', 'admin_remediation', 'admin-remed'],
+      ['Compliance Frameworks', 'Turn NIST, NCA and SAMA frameworks on or off.', 'admin_compliance', 'admin-comp'],
+      ['Integrations', 'Scanner, CBOM import/export, reports and REST API.', 'admin_integrations', 'admin-integ'],
+      ['Sensor Packages', 'Scanner setup files and the tools inside.', 'admin_sensors', 'admin-sensors'],
+      ['Notifications', 'Which pop-up messages to show.', 'admin_notifications', 'admin-notify'],
+      ['Audit Logs', 'Every change and scan event.', 'audit_logs', 'admin-audit'],
+      ['System Settings', 'Theme and server status.', 'settings', 'admin-settings'],
     ],
   },
   {
@@ -145,7 +155,7 @@ export default function UserGuideView({ enterpriseData, workers = [], onNavigate
 
   // Links like "#/user_guide/read-only-user" open the right tab and scroll to that section.
   useEffect(() => {
-    const SECTION_TAB = { 'ssh-logins': 'scanner', 'read-only-user': 'scanner', 'device-read-only': 'scanner', 'windows-read-only': 'scanner' };
+    const SECTION_TAB = { 'install-docker': 'scanner', 'install-docker-windows': 'scanner', 'install-docker-linux': 'scanner', 'docker-problems': 'scanner', 'ssh-logins': 'scanner', 'read-only-user': 'scanner', 'device-read-only': 'scanner', 'windows-read-only': 'scanner' };
     const openSection = () => {
       const section = window.location.hash.replace(/^#\/?/, '').split('/')[1] || '';
       if (!SECTION_TAB[section]) return;
@@ -242,32 +252,138 @@ export default function UserGuideView({ enterpriseData, workers = [], onNavigate
       {tab === 'scanner' && (
         <article className="zd-card-lg">
           <h2 className="zd-h2">Connect the Docker scanner</h2>
+          <p className="zd-step-text">
+            The scanner is a Docker container. It runs on a machine <b>inside the network you want to scan</b> and connects
+            out to this app over HTTPS; nothing needs to connect in. Steps: install Docker (once), download the setup file
+            from Collection Setup, run it.
+          </p>
+
+          <h3 className="zd-h3" id="install-docker" style={{ marginTop: 16 }}>Step 1 · Install Docker (if it is not installed)</h3>
+          <p className="zd-step-text">
+            Check first. Open PowerShell (Windows) or a terminal (Linux) and run:
+          </p>
+          <Code>{'docker version\ndocker compose version'}</Code>
+          <p className="zd-step-text">
+            If both print a version (and <code>docker version</code> shows a <b>Server</b> part), Docker is ready: go to Step 2.
+            If you see <i>“docker is not recognized”</i> / <i>“command not found”</i>, install it as below. If you see
+            <i> “Cannot connect to the Docker daemon”</i> / <i>“error during connect”</i>, Docker is installed but not started.
+          </p>
+
+          <h4 className="zd-h4" id="install-docker-windows">Windows 10 / 11 — Docker Desktop</h4>
+          <table className="zd-table zd-table-flat zd-kv">
+            <tbody>
+              <tr><td className="zd-strong">Needs</td><td>Windows 10 22H2 or Windows 11, 64-bit; virtualization on in the BIOS (Intel VT-x / AMD-V); 4 GB RAM or more; an admin account for the install. Windows Server is not supported by Docker Desktop: use a Linux machine or VM instead.</td></tr>
+              <tr><td className="zd-strong">Licence</td><td>Docker Desktop is free for personal use, education and small companies (under 250 employees <b>and</b> under USD 10 million revenue). Larger organizations need a paid Docker subscription. Docker Engine on Linux is free for everyone.</td></tr>
+            </tbody>
+          </table>
           <ol className="zd-steps">
-            <Step n="1" title="Create the settings file">
-              In the <code>worker</code> folder, copy <code>.env.example</code> to <code>.env</code>.
+            <Step n="1" title="Turn on WSL 2">
+              Open <b>PowerShell as Administrator</b> (Start → type PowerShell → right-click → Run as administrator) and run:
+              <Code>{'wsl --install\nwsl --update'}</Code>
+              Restart the computer when it asks.
             </Step>
-            <Step n="2" title="Fill in the settings">
-              <table className="zd-table zd-table-flat zd-kv">
-                <tbody>
-                  <tr><td className="zd-mono">SSLSCAN_API_URL</td><td>Address of this app’s API. Same PC: <code>http://host.docker.internal:8010</code>. Server: your HTTPS API URL.</td></tr>
-                  <tr><td className="zd-mono">WORKER_TOKEN</td><td>Must match <code>WORKER_TOKEN</code> in <code>backend/.env</code>.</td></tr>
-                  <tr><td className="zd-mono">POLL_INTERVAL</td><td>Seconds between checks for new jobs. Default 120.</td></tr>
-                  <tr><td className="zd-mono">WORKER_ID</td><td>Optional name shown in the app, e.g. <code>office-scanner-1</code>.</td></tr>
-                </tbody>
-              </table>
+            <Step n="2" title="Install Docker Desktop">
+              Download it from <code>https://www.docker.com/products/docker-desktop/</code> and run
+              <code> Docker Desktop Installer.exe</code>. Keep <b>Use WSL 2 instead of Hyper-V</b> ticked. Or install from PowerShell:
+              <Code>{'winget install -e --id Docker.DockerDesktop'}</Code>
+              Sign out and back in (or restart) when the installer finishes.
             </Step>
-            <Step n="3" title="Start the container">
-              <Code>{'cd worker\ndocker compose up -d --build'}</Code>
+            <Step n="3" title="Start it">
+              Open <b>Docker Desktop</b> from the Start menu and accept the terms. Signing in to a Docker account is not needed.
+              Wait until the bottom-left shows <b>Engine running</b>.
             </Step>
-            <Step
-              n="4"
-              title="Check it is online"
-              action={<button type="button" className="zd-link-btn" onClick={go('setup', 'disc-setup')}>Open Collection Setup →</button>}
-            >
-              <Code>{'docker ps\ndocker logs -f sslscan-worker'}</Code>
-              The scanner should appear as online in Collection Setup within one poll interval.
+            <Step n="4" title="Start it with Windows">
+              Docker Desktop → Settings → General → tick <b>Start Docker Desktop when you sign in to your computer</b>, so the
+              scanner comes back after a restart. The machine must stay signed in for the scanner to run.
+            </Step>
+            <Step n="5" title="Check">
+              <Code>{'docker version\ndocker run --rm hello-world'}</Code>
+              “Hello from Docker!” means it works.
             </Step>
           </ol>
+
+          <h4 className="zd-h4" id="install-docker-linux">Linux — Docker Engine</h4>
+          <p className="zd-step-text">Run as a user with sudo. Pick your system:</p>
+          <table className="zd-table zd-table-flat zd-kv">
+            <tbody>
+              <tr>
+                <td className="zd-strong">Ubuntu / Debian</td>
+                <td><Code>{'curl -fsSL https://get.docker.com -o get-docker.sh\nsudo sh get-docker.sh\nsudo systemctl enable --now docker'}</Code>
+                  This is Docker's official install script; it adds the Docker repository and installs Docker Engine with the Compose plugin.</td>
+              </tr>
+              <tr>
+                <td className="zd-strong">RHEL / Rocky / Alma / CentOS Stream</td>
+                <td><Code>{'sudo dnf -y install dnf-plugins-core\nsudo dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo\nsudo dnf -y install docker-ce docker-ce-cli containerd.io docker-compose-plugin\nsudo systemctl enable --now docker'}</Code></td>
+              </tr>
+              <tr>
+                <td className="zd-strong">Also needed</td>
+                <td><code>curl</code> and <code>tar</code> (usually already there): <code>sudo apt install -y curl tar</code> or <code>sudo dnf -y install curl tar</code>.</td>
+              </tr>
+              <tr>
+                <td className="zd-strong">Check</td>
+                <td><Code>{'sudo docker version\nsudo docker compose version\nsudo docker run --rm hello-world'}</Code></td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="zd-step-text">
+            <code>enable --now</code> also starts Docker at every boot, so the scanner comes back by itself after a restart.
+          </p>
+
+          <h4 className="zd-h4" id="docker-problems">If the install does not work</h4>
+          <table className="zd-table zd-table-flat zd-kv">
+            <tbody>
+              <tr><td className="zd-strong">“WSL 2 installation is incomplete”</td><td>Run <code>wsl --update</code> in an admin PowerShell, restart, open Docker Desktop again.</td></tr>
+              <tr><td className="zd-strong">“Virtualization support not detected”</td><td>Turn on Intel VT-x / AMD-V (SVM) in the BIOS / UEFI settings. On a virtual machine, enable nested virtualization, or use Linux instead.</td></tr>
+              <tr><td className="zd-strong">Docker Desktop stays on “Starting”</td><td>Quit it from the tray icon, run <code>wsl --shutdown</code>, start it again.</td></tr>
+              <tr><td className="zd-strong">“permission denied … docker.sock” (Linux)</td><td>Run the commands with <code>sudo</code>. The setup file is run with sudo too.</td></tr>
+              <tr><td className="zd-strong">Download fails behind a proxy</td><td>Windows: Docker Desktop → Settings → Resources → Proxies. Linux: ask your admin to allow <code>download.docker.com</code>, <code>registry-1.docker.io</code> and <code>pypi.org</code>, or set the proxy for Docker.</td></tr>
+              <tr><td className="zd-strong">No internet on the scanner machine</td><td>The first build downloads the base image and scan tools, so it needs internet once (Docker Hub, Debian and PyPI). After that only HTTPS to this app is used.</td></tr>
+            </tbody>
+          </table>
+
+          <h3 className="zd-h3" style={{ marginTop: 20 }}>Step 2 · Download and run the setup file</h3>
+          <ol className="zd-steps">
+            <Step n="1" title="Download" action={<button type="button" className="zd-link-btn" onClick={go('setup', 'disc-setup')}>Open Collection Setup →</button>}>
+              In Collection Setup choose Windows or Linux, give the scanner a name, check the server URL and click <b>Download</b>.
+              Copy the file to the scanner machine.
+            </Step>
+            <Step n="2" title="Run it">
+              Windows: start Docker Desktop, then double-click the <code>.bat</code> file. Linux:
+              <Code>{'sudo bash ./zeno-worker-setup-<name>.sh'}</Code>
+              It checks Docker, reaches the server, downloads the scanner, writes its settings, builds it (5–10 minutes the first
+              time) and starts it.
+            </Step>
+            <Step n="3" title="Check it is connected">
+              The file ends with <b>Scanner is connected</b>, and the scanner shows online in Collection Setup and in the header.
+              If not, it prints the scanner log. To see the log later:
+              <Code>{'docker logs -f zeno-<name>'}</Code>
+            </Step>
+            <Step n="4" title="Delete the setup file">
+              It contains the scanner's sign-in token. The scanner keeps its own copy in the install folder.
+            </Step>
+          </ol>
+
+          <details className="zd-step-text" style={{ marginTop: 12 }}>
+            <summary><b>Manual setup without the setup file (advanced)</b></summary>
+            <ol className="zd-steps">
+              <Step n="1" title="Create the settings file">
+                In the <code>worker</code> folder, copy <code>.env.example</code> to <code>.env</code>.
+              </Step>
+              <Step n="2" title="Fill in the settings">
+                <table className="zd-table zd-table-flat zd-kv">
+                  <tbody>
+                    <tr><td className="zd-mono">SSLSCAN_API_URL</td><td>Address of this app’s API. Same PC: <code>http://host.docker.internal:8010/api</code>. Server: your HTTPS API URL.</td></tr>
+                    <tr><td className="zd-mono">WORKER_TOKEN</td><td>Must match <code>WORKER_TOKEN</code> in <code>backend/.env</code>.</td></tr>
+                    <tr><td className="zd-mono">POLL_INTERVAL</td><td>Seconds between checks for new jobs, e.g. 60.</td></tr>
+                    <tr><td className="zd-mono">WORKER_ID</td><td>Optional name shown in the app, e.g. <code>office-scanner-1</code>.</td></tr>
+                  </tbody>
+                </table>
+              </Step>
+              <Step n="3" title="Start the container">
+                <Code>{'cd worker\ndocker compose up -d --build\ndocker logs -f sslscan-worker'}</Code>
+              </Step>
+            </ol>
+          </details>
           <h2 className="zd-h2" id="ssh-logins" style={{ marginTop: 24 }}>Optional: SSH logins for Linux hosts</h2>
           <p className="zd-step-text">
             A login is optional. With one, the scanner also looks inside a Linux host, not only at its network ports.

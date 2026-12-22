@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { sevBadge } from '../utils/uiHelpers.js';
 
 const ACTIVE = ['Request Created', 'Request Sent', 'Queued', 'Running', 'Assessing'];
@@ -17,6 +17,30 @@ function fmtDuration(sec) {
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
   return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+// Small 3D cube that turns while a scan is working.
+function ScanCube() {
+  return (
+    <span className="hsx-cube-wrap" aria-hidden="true">
+      <span className="hsx-cube">
+        <i className="f1" /><i className="f2" /><i className="f3" /><i className="f4" /><i className="f5" /><i className="f6" />
+      </span>
+    </span>
+  );
+}
+
+const STEP_TEXT = {
+  'Request Created': 'Waiting for a scanner',
+  'Request Sent': 'Sent to the scanner',
+  Queued: 'Waiting in the queue',
+  Running: 'Scanning now',
+  Assessing: 'Assessing results',
+};
+
+function elapsedSince(s, now) {
+  const from = Date.parse(s.started_at || s.created_at || '');
+  return Number.isNaN(from) ? null : Math.max(0, (now - from) / 1000);
 }
 
 function fmtWhen(v) {
@@ -50,6 +74,13 @@ export default function ScanHistoryPage({
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [scans]);
   const [appFilter, setAppFilter] = useState('');
+  const anyActive = scans.some((s) => statusGroup(s) === 'ACTIVE');
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!anyActive) return undefined;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [anyActive]);
   const q = historySearch.trim().toLowerCase();
 
   const rows = scans
@@ -138,7 +169,7 @@ export default function ScanHistoryPage({
                   const active = statusGroup(s) === 'ACTIVE';
                   const warnCount = s.warnings_count || (Array.isArray(s.warnings) ? s.warnings.length : 0);
                   return (
-                    <tr key={s.id} className="hsx-row" onClick={() => inspectScan(s.id)}>
+                    <tr key={s.id} className={`hsx-row${active ? ' is-active' : ''}`} onClick={() => { if (!active) inspectScan(s.id); }}>
                       <td>
                         <code className="hsx-id">{s.id}</code>
                         <small>{fmtWhen(s.created_at)}{s.worker_id ? ` · ${s.worker_id}` : ''}</small>
@@ -147,14 +178,41 @@ export default function ScanHistoryPage({
                         <strong>{m.application_name || m.asset_name || target}</strong>
                         <small><code>{target}</code>{m.asset_type ? ` · ${m.asset_type}` : ''}</small>
                       </td>
-                      <td><span className={sevBadge(s.status)}>{s.status}</span></td>
-                      <td>{fmtDuration(s.duration_seconds)}</td>
+                      <td>
+                        {active ? (
+                          <div className="hsx-live">
+                            <ScanCube />
+                            <span>
+                              <strong>{s.status}</strong>
+                              <small>{STEP_TEXT[s.status] || 'Working'}</small>
+                            </span>
+                          </div>
+                        ) : (
+                          <span className={sevBadge(s.status)}>{s.status}</span>
+                        )}
+                      </td>
+                      <td>
+                        {active ? (
+                          <span className="hsx-elapsed" title="Time since the scan started">
+                            {fmtDuration(elapsedSince(s, now))}
+                            <span className="hsx-bar"><i /></span>
+                          </span>
+                        ) : fmtDuration(s.duration_seconds)}
+                      </td>
                       <td className="hsx-msg">
                         {String(s.message || '—').replace(/\(s\)/g, 's').replace(/^Scan completed \((.*)\)\.?$/i, '$1')}
                         {warnCount > 0 && !/warning/i.test(String(s.message || '')) && <small className="hsx-warn">{warnCount} warning{warnCount === 1 ? '' : 's'}</small>}
                       </td>
                       <td className="hsx-actions" onClick={(e) => e.stopPropagation()}>
-                        <button type="button" className="rsx-add" onClick={() => inspectScan(s.id)}>Inspect</button>
+                        <button
+                          type="button"
+                          className="rsx-add"
+                          disabled={active}
+                          onClick={() => inspectScan(s.id)}
+                          title={active ? 'Available when the scan finishes' : 'Open the scan results'}
+                        >
+                          Inspect
+                        </button>
                         {!active && (
                           <button
                             type="button"

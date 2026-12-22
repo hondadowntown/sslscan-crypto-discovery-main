@@ -2430,7 +2430,7 @@ export async function syncEnterpriseCatalogAfterScan(conn, { scanId, host, port,
              observed = TRUE,
              last_seen = VALUES(last_seen),
              payload_json = VALUES(payload_json)`,
-          [riskId, aid, sr.rule_id, sr.component, sr.severity, sr.severity, nowSql, nowSql, assessmentId, JSON.stringify(sr)]
+          [riskId, aid, sr.rule_id, String(sr.component || 'endpoint').slice(0, 255), sr.severity, sr.severity, nowSql, nowSql, assessmentId, JSON.stringify(sr)]
         );
       }
     }

@@ -18,6 +18,14 @@ import {
 import { canDispatchJobToScanner, sanitizeUntrustedPayload } from '../services/securityGuard.js';
 
 const router = express.Router();
+
+// risks.component is VARCHAR(255). A subnet scan can join the same value once per host
+// ("tls 1.1, tls 1.1, ..."), which made the whole result fail to save and the scan run again.
+function cleanRiskComponent(value) {
+  let text = String(value || '').trim() || 'endpoint';
+  if (text.includes(',')) text = [...new Set(text.split(/\s*,\s*/).filter(Boolean))].join(', ');
+  return text.length > 255 ? `${text.slice(0, 252)}...` : text;
+}
 router.use(requireWorkerAuth);
 
 // Scanner source for the Collection Setup scripts (needs the scanner token).
@@ -624,7 +632,7 @@ router.post('/results', async (req, res) => {
       const risks = Array.isArray(assessment.risks) ? assessment.risks : [];
       for (const r of risks) {
         const ruleId = r.rule || r.rule_id || 'unknown';
-        const component = r.component || 'endpoint';
+        const component = cleanRiskComponent(r.component);
         const riskId = crypto
           .createHash('sha256')
           .update(`${assetId}|${ruleId}|${component}`)

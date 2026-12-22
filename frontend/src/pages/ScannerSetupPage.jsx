@@ -146,7 +146,7 @@ export default function ScannerSetupPage({ workers = [], onRefresh, setMessage }
               </li>
               <li>
                 <strong>Docker</strong>
-                <span>Windows 10/11: Docker Desktop, started. Linux: Docker Engine with the Compose plugin.</span>
+                <span>Windows 10/11: Docker Desktop, started. Linux: Docker Engine with the Compose plugin. <a className="arx-link" href="#/user_guide/install-docker">Not installed? How to install →</a></span>
               </li>
               <li>
                 <strong>Outbound access to the server</strong>
@@ -207,6 +207,18 @@ export default function ScannerSetupPage({ workers = [], onRefresh, setMessage }
                 {downloading ? 'Preparing…' : 'Download ↓'}
               </button>
             </div>
+            {bundleOk === false && (
+              <p className="esx-login-note">
+                <strong>Download is off: the scanner files are not on this server.</strong> Upload the <code>worker</code> folder to{' '}
+                <code>{(info?.bundle_searched || [])[0] || 'the folder next to backend'}</code>, or run <code>npm run pack-worker</code> in{' '}
+                <code>backend</code> and upload <code>worker-bundle.tar.gz</code> into the backend folder. Then restart the backend.
+              </p>
+            )}
+            {tokenOk === false && (
+              <p className="esx-login-note">
+                <strong>Download is off: WORKER_TOKEN is not set.</strong> Add it to <code>backend/.env</code> and restart the backend.
+              </p>
+            )}
             <p className="csx-warn">
               The file holds the scanner sign-in token. Send it only to the scanner machine and delete it after setup.
             </p>

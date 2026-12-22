@@ -33,9 +33,9 @@ import ValidationPlanPage from './pages/ValidationPlanPage.jsx';
 import ActionsMilestonesPage from './pages/ActionsMilestonesPage.jsx';
 import InventoryRefreshPage from './pages/InventoryRefreshPage.jsx';
 import ProgressReportingPage from './pages/ProgressReportingPage.jsx';
-import UsersAdminPage from './pages/UsersAdminPage.jsx';
-import RolesPermissionsPage from './pages/RolesPermissionsPage.jsx';
-import SettingsPage from './pages/SettingsPage.jsx';
+import AdminConsolePage, { ADMIN_SECTIONS } from './pages/AdminConsolePage.jsx';
+import { getNotifyPrefs } from './utils/notifyPrefs.js';
+import ScannerPicker from './components/ScannerPicker.jsx';
 import {
   AlgorithmInventoryView,
   CertificateInventoryView,
@@ -89,9 +89,8 @@ const NAV_CRYPTO_INV = [
 ];
 
 const NAV_ADMIN = [
-  { id: 'users', label: 'Users' },
-  { id: 'roles', label: 'Role / Permission' },
-  { id: 'settings', label: 'Settings' },
+  ...ADMIN_SECTIONS.map((s) => ({ id: s.id, label: s.label })),
+  { id: 'roles', label: 'Users & Permissions' },
 ];
 
 const NAV_HELP = [
@@ -363,6 +362,7 @@ export default function App() {
   useEffect(() => {
     const current = terminalScanMap(scans);
     const prev = prevTerminalScansRef.current;
+    if (prev === null && !(scans || []).length) return; // scan list not loaded yet
     prevTerminalScansRef.current = current;
     if (prev === null) return; // first load: nothing "just finished"
 
@@ -371,15 +371,32 @@ export default function App() {
 
     loadEnterpriseDashboard();
     const failedCount = finished.filter((s) => s.status === 'Failed' || s.status === 'Cancelled').length;
+    const prefs = getNotifyPrefs();
+    const wanted = failedCount ? prefs.scan_failed || (prefs.scan_completed && failedCount < finished.length) : prefs.scan_completed;
     const label = finished.length === 1
       ? `Scan ${finished[0].id} (${finished[0].host}${Number(finished[0].port) > 0 ? `:${finished[0].port}` : ''}) finished: ${finished[0].status}.`
       : `${finished.length} scans finished${failedCount ? ` (${failedCount} failed/cancelled)` : ''}.`;
-    setMessage({ type: failedCount ? 'warn' : 'ok', text: label });
+    if (wanted) setMessage({ type: failedCount ? 'warn' : 'ok', text: label });
 
     if (selectedScan && finished.some((s) => s.id === selectedScan.id)) {
       apiFetch(`/api/scans/${selectedScan.id}`).then(setSelectedScan).catch(() => {});
     }
   }, [scans]);
+
+  // Pop-up when a scanner disconnects or connects again (see Administration → Notifications).
+  const prevOnlineWorkersRef = useRef(null);
+  useEffect(() => {
+    const online = new Set((workers || []).filter((w) => (typeof w.connected === 'boolean' ? w.connected : String(w.status || '').toLowerCase() === 'online')).map((w) => w.id));
+    const prev = prevOnlineWorkersRef.current;
+    if (prev === null && !(workers || []).length) return; // list not loaded yet
+    prevOnlineWorkersRef.current = online;
+    if (prev === null) return;
+    const prefs = getNotifyPrefs();
+    const lost = [...prev].filter((id) => !online.has(id));
+    const back = [...online].filter((id) => !prev.has(id));
+    if (lost.length && prefs.scanner_offline) setMessage({ type: 'warn', text: `Scanner ${lost.join(', ')} disconnected.` });
+    if (back.length && prefs.scanner_online) setMessage({ type: 'ok', text: `Scanner ${back.join(', ')} connected.` });
+  }, [workers]);
 
   useEffect(() => {
     if (isAuthenticated || autoLogin !== 'pending') return undefined;
@@ -570,10 +587,19 @@ export default function App() {
   }
 
   // The online scanner that can open logins typed in the scope form (it publishes a public key).
-  function getLoginKey() {
+  function getLoginKey(scannerId = null) {
     const w = workers.find((x) => (typeof x.connected === 'boolean' ? x.connected : String(x.status || '').toLowerCase() === 'online')
-      && x.metadata?.cred_public_key && x.metadata?.cred_key_id);
+      && x.metadata?.cred_public_key && x.metadata?.cred_key_id && (!scannerId || x.id === scannerId));
     return w ? { scanner: w.id, pem: w.metadata.cred_public_key, keyId: w.metadata.cred_key_id } : null;
+  }
+
+  // With more than one connected scanner, ask which one gets the scan.
+  // Resolves to a scanner id, null (any scanner / only one connected) or false (cancelled).
+  const [scannerPick, setScannerPick] = useState(null);
+  function chooseScanner({ title, detail, requireKey = false } = {}) {
+    const online = workers.filter((x) => (typeof x.connected === 'boolean' ? x.connected : String(x.status || '').toLowerCase() === 'online'));
+    if (online.length <= 1) return Promise.resolve(online.length === 1 && requireKey ? online[0].id : null);
+    return new Promise((resolve) => setScannerPick({ title, detail, requireKey, scanners: online, resolve }));
   }
 
   async function handleStartScan(e) {
@@ -817,6 +843,27 @@ export default function App() {
     }
   }
 
+  // Scopes from an uploaded CSV / JSON file (Engagement & Scope → Import file).
+  async function handleImportScopes(payloads) {
+    const made = [];
+    const failed = [];
+    for (const p of payloads) {
+      try {
+        const res = await apiFetch('/api/scopes', { method: 'POST', body: JSON.stringify(p) });
+        made.push({ name: p.application_name, id: res.id, count: res.target_count });
+      } catch (err) {
+        failed.push(`${p.application_name}: ${err.message}`);
+      }
+    }
+    await loadAll();
+    if (made.length) {
+      setActiveScopeId(made[0].id);
+      setMessage({ type: 'ok', text: `Created ${made.length} scope${made.length === 1 ? '' : 's'}: ${made.map((m) => `${m.name} (${m.count})`).join(', ')}. Set Business Priorities next.` });
+    }
+    if (failed.length) setMessage({ type: 'error', text: `Not created: ${failed.join('; ')}` });
+    return failed.length === 0;
+  }
+
   async function handleSavePriorities(scopeId, data) {
     setMessage(null);
     try {
@@ -837,15 +884,17 @@ export default function App() {
 
   async function handleStartSavedScopes(scopeIds) {
     setMessage(null);
+    const scannerId = await chooseScanner({ title: `Which scanner should run ${scopeIds.length === 1 ? 'this scope' : `these ${scopeIds.length} scopes`}?` });
+    if (scannerId === false) return;
     setStartingScopes(true);
     try {
       const res = await apiFetch('/api/scopes/start', {
         method: 'POST',
-        body: JSON.stringify({ scope_ids: scopeIds }),
+        body: JSON.stringify({ scope_ids: scopeIds, ...(scannerId ? { scanner_id: scannerId } : {}) }),
       });
       setMessage({
         type: res.error_count ? 'warn' : 'ok',
-        text: `Started ${res.queued_count} scan(s)${res.error_count ? ` (${res.error_count} skipped)` : ''}.`,
+        text: `Started ${res.queued_count} scan(s)${scannerId ? ` on ${scannerId}` : ''}${res.error_count ? ` (${res.error_count} skipped: ${res.errors[0]?.error || ''})` : ''}.`,
       });
       await loadAll();
       navigate('history');
@@ -869,6 +918,11 @@ export default function App() {
   }
 
   async function inspectScan(id) {
+    const running = (scans || []).find((s) => s.id === id);
+    if (running && ['Request Created', 'Request Sent', 'Queued', 'Running', 'Assessing'].includes(running.status)) {
+      setMessage({ type: 'info', text: `Scan ${id} is still ${String(running.status).toLowerCase()}. Results open when it finishes.` });
+      return;
+    }
     try {
       const detail = await apiFetch(`/api/scans/${id}`);
       setDrawerTab('quantum');
@@ -880,11 +934,13 @@ export default function App() {
 
   async function handleRescan(id) {
     setMessage(null);
+    const scannerId = await chooseScanner({ title: `Which scanner should scan ${id} again?` });
+    if (scannerId === false) return;
     setRescanningId(id);
     try {
       const created = await apiFetch(`/api/scans/${id}/rescan`, {
         method: 'POST',
-        body: '{}',
+        body: JSON.stringify(scannerId ? { scanner_id: scannerId } : {}),
       });
       setMessage({
         type: 'ok',
@@ -904,21 +960,28 @@ export default function App() {
     setMessage(null);
     try {
       if (!scanId) throw new Error('No earlier scan found for this host.');
+      const typed = f.method !== 'scanner';
+      const scannerId = await chooseScanner({
+        title: `Which scanner should log in to ${f.host}?`,
+        detail: typed ? 'The login is encrypted for the scanner you pick; only that scanner can open it.' : `The login "${f.savedName}" must be saved on the scanner you pick.`,
+        requireKey: typed,
+      });
+      if (scannerId === false) return false;
       const login = {};
       if (f.system === 'windows') login.host_os = 'windows';
       if (f.system === 'device') login.device_os = f.deviceOs;
       if (f.method === 'scanner') {
         login.ssh_credential = f.savedName;
       } else {
-        const key = getLoginKey();
-        if (!key) throw new Error('No scanner is online to encrypt the login for. Start the scanner and try again.');
+        const key = getLoginKey(scannerId);
+        if (!key) throw new Error(scannerId ? `Scanner ${scannerId} cannot take a typed login (it is offline or too old).` : 'No scanner is online to encrypt the login for. Start the scanner and try again.');
         const secret = { username: f.username, port: f.port || 22, ...(f.method === 'key' ? { private_key: f.secret } : { password: f.secret }) };
         login.ssh_login_enc = await encryptForScanner(key.pem, key.keyId, secret);
         login.ssh_login_user = f.username;
       }
       const created = await apiFetch(`/api/scans/${scanId}/rescan-with-login`, {
         method: 'POST',
-        body: JSON.stringify({ host: f.host, asset_type: f.asset_type, login }),
+        body: JSON.stringify({ host: f.host, asset_type: f.asset_type, login, ...(scannerId ? { scanner_id: scannerId } : {}) }),
       });
       setMessage({ type: 'ok', text: `Scan ${created.id} queued for ${created.host} with the login. Results appear here when it finishes.` });
       await loadAll();
@@ -1032,6 +1095,7 @@ export default function App() {
     <>
     {/* Toaster must stay outside .shell: that is a 2-column grid and any extra child breaks the layout. */}
     <Toaster position="top-right" theme={theme} richColors closeButton duration={4000} />
+    <ScannerPicker request={scannerPick} onDone={(v) => { scannerPick?.resolve(v); setScannerPick(null); }} />
     <div className={`shell ${mobileNavOpen ? 'mobile-nav-open' : ''}`}>
       <Sidebar
         tab={tab}
@@ -1146,6 +1210,7 @@ export default function App() {
             onCancelEdit={handleCancelEditScope}
             onDeleteScope={handleDeleteScope}
             handleStartScan={handleStartScan}
+            onImportScopes={handleImportScopes}
             loginKey={getLoginKey()}
             sshLogins={[...new Set(workers
               .filter((w) => (typeof w.connected === 'boolean' ? w.connected : String(w.status || '').toLowerCase() === 'online'))
@@ -1294,16 +1359,20 @@ export default function App() {
           />
         )}
 
-        {tab === 'users' && (
-          <UsersAdminPage setMessage={setMessage} navigate={navigate} />
-        )}
-
-        {tab === 'roles' && (
-          <RolesPermissionsPage navigate={navigate} />
-        )}
-
-        {tab === 'settings' && (
-          <SettingsPage theme={theme} setTheme={setTheme} username={loginForm.username} />
+        {(ADMIN_SECTIONS.some((s) => s.id === tab) || tab === 'roles') && (
+          <AdminConsolePage
+            section={tab === 'roles' ? 'users' : tab}
+            savedScopes={savedScopes}
+            scans={scans}
+            assets={assets}
+            workers={workers}
+            theme={theme}
+            setTheme={setTheme}
+            username={loginForm.username}
+            setMessage={setMessage}
+            navigate={navigate}
+            onRefresh={loadEnterpriseDashboard}
+          />
         )}
 
         {tab === 'crypto_register' && (
