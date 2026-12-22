@@ -954,6 +954,26 @@ export default function App() {
     }
   }
 
+  // Scan every target of a run again, as one new run that points back to this one.
+  async function handleRescanRun(runKey, scanIds, label) {
+    setMessage(null);
+    const scannerId = await chooseScanner({ title: `Which scanner should scan ${label} again?`, detail: `${scanIds.length} target(s) will be scanned again as one new run. Pick the scanner inside the network of the targets.` });
+    if (scannerId === false) return;
+    setRescanningId(runKey);
+    try {
+      const res = await apiFetch('/api/scans/rescan-run', {
+        method: 'POST',
+        body: JSON.stringify({ scan_ids: scanIds, ...(scannerId ? { scanner_id: scannerId } : {}) }),
+      });
+      setMessage({ type: 'ok', text: `${label}: ${res.queued?.length || scanIds.length} target(s) queued again as a new run. The earlier run is kept in the history.` });
+      await loadAll();
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    } finally {
+      setRescanningId('');
+    }
+  }
+
   // Scan one host again with a read-only login. A typed password / key is encrypted here,
   // in the browser, for the online scanner; only the ciphertext and the username are sent.
   async function handleRescanWithLogin(scanId, f) {
@@ -1270,6 +1290,7 @@ export default function App() {
             rescanningId={rescanningId}
             inspectScan={inspectScan}
             handleRescan={handleRescan}
+            handleRescanRun={handleRescanRun}
             loadScanIntoForm={loadScanIntoForm}
           />
         )}

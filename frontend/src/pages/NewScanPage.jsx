@@ -306,14 +306,19 @@ export default function NewScanPage({
                 <ul className="esx-saved">
                   {savedScopes.map((sc) => {
                     const editing = editingScopeId === sc.id;
+                    const scanned = String(sc.status || '').toLowerCase() === 'started' || Boolean(sc.last_started_at);
                     return (
                       <li key={sc.id} className={editing ? 'is-editing' : ''}>
                         <div className="esx-saved-main">
                           <strong>{sc.application_name || 'Untitled scope'}</strong>
                           <small>{sc.environment || 'Production'} · {sc.deployment_model || 'Hybrid'} · {sc.target_count ?? (sc.items?.length || 0)} target(s)</small>
                         </div>
-                        <button type="button" className="esx-link" onClick={() => onEditScope && onEditScope(sc)}>{editing ? 'Editing…' : 'Edit'}</button>
-                        {onDeleteScope && !(String(sc.status || '').toLowerCase() === 'started' || sc.last_started_at) && (
+                        {scanned ? (
+                          <span className="esx-pill esx-pill-muted" title="This scope has been scanned. Its targets are kept as evidence; use Scan again in Scan History.">Scanned</span>
+                        ) : (
+                          <button type="button" className="esx-link" onClick={() => onEditScope && onEditScope(sc)}>{editing ? 'Editing…' : 'Edit'}</button>
+                        )}
+                        {onDeleteScope && !scanned && (
                           <button
                             type="button"
                             className="esx-link esx-danger"

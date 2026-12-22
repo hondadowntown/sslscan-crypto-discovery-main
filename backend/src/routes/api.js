@@ -245,6 +245,8 @@ router.get('/scans', async (_req, res) => {
           warnings_count: warnings.length,
           warnings,
           asset_metadata: reqObj.asset_metadata || null,
+          run_group: runGroupOf(reqObj),
+          rescan_of: reqObj.rescan_of || null,
           request_options: {
             timeout: reqObj.timeout ?? 10,
             certificate: reqObj.certificate ?? true,
@@ -388,6 +390,27 @@ async function pickScannerForJob(conn, requested, typeParams = {}) {
   return id;
 }
 
+function newRunGroup(extra = {}) {
+  return { id: `RG-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`, created_at: new Date().toISOString(), ...extra };
+}
+
+function cleanRunGroup(g) {
+  if (!g || typeof g !== 'object' || !g.id) return null;
+  const pick = (v, n = 128) => (v == null ? null : String(v).slice(0, n));
+  return {
+    id: pick(g.id, 64),
+    kind: pick(g.kind, 16) || 'scope',
+    label: pick(g.label, 160),
+    scope_id: pick(g.scope_id, 64),
+    of_run: pick(g.of_run, 64),
+    created_at: pick(g.created_at, 40),
+  };
+}
+
+function runGroupOf(reqObj) {
+  return reqObj && reqObj.run_group && reqObj.run_group.id ? reqObj.run_group : null;
+}
+
 async function queueAssetScan(body, conn = pool) {
   const metadata = normalizeAssetMetadata(body);
   const rawHost = body.host || metadata.hostname || metadata.ip_address;
@@ -425,6 +448,9 @@ async function queueAssetScan(body, conn = pool) {
     type_params: cleanTypeParams(body.type_params),
     exclusions: Array.isArray(body.exclusions) ? body.exclusions : [],
     asset_metadata: metadata,
+    // Targets started together form one run in Scan History; "Scan again" points back to the run it repeats.
+    run_group: cleanRunGroup(body.run_group),
+    rescan_of: body.rescan_of ? String(body.rescan_of).slice(0, 128) : null,
   };
 
   await conn.execute(
@@ -592,6 +618,13 @@ router.post('/scans/:id/rescan', requireAdminAuth, async (req, res) => {
       type_params: reqObj.type_params,
       exclusions: reqObj.exclusions,
       authorized: true,
+      rescan_of: orig.id,
+      run_group: newRunGroup({
+        kind: 'rescan',
+        label: (reqObj.asset_metadata || {}).application_name || orig.host,
+        scope_id: runGroupOf(reqObj)?.scope_id || null,
+        of_run: runGroupOf(reqObj)?.id || orig.id,
+      }),
     };
     const created = await queueAssetScan(payload);
     await recordAudit(req.actor || 'dashboard-user', 'request_requeued', created.id, `Re-sent from scan ${orig.id} (${created.host}:${created.port})`);
@@ -672,6 +705,13 @@ router.post('/scans/:id/rescan-with-login', requireAdminAuth, async (req, res) =
       type_params: { ...base, ...keep },
       exclusions: reqObj.exclusions,
       authorized: true,
+      rescan_of: orig.id,
+      run_group: newRunGroup({
+        kind: 'rescan',
+        label: meta.application_name || host,
+        scope_id: runGroupOf(reqObj)?.scope_id || null,
+        of_run: runGroupOf(reqObj)?.id || orig.id,
+      }),
     };
     const created = await queueAssetScan(payload);
     const who = loginParams.ssh_credential ? `saved login '${loginParams.ssh_credential}'` : `login '${loginParams.ssh_login_user || 'user'}'`;
@@ -679,6 +719,58 @@ router.post('/scans/:id/rescan-with-login', requireAdminAuth, async (req, res) =
     res.status(202).json(created);
   } catch (err) {
     res.status(400).json({ error: err.message });
+  }
+});
+
+// "Scan again" for a whole run: every target of the run is queued again as one new run,
+// and the new run points back to the one it repeats, so Scan History keeps both.
+router.post('/scans/rescan-run', requireAdminAuth, async (req, res) => {
+  const ids = Array.isArray(req.body?.scan_ids) ? [...new Set(req.body.scan_ids.map(String).filter(Boolean))].slice(0, 500) : [];
+  if (!ids.length) return res.status(400).json({ error: 'scan_ids is required.' });
+  const conn = await pool.getConnection();
+  try {
+    const [rows] = await conn.query(`SELECT id, host, port, status, request_json FROM scans WHERE id IN (${ids.map(() => '?').join(',')})`, ids);
+    if (!rows.length) return res.status(404).json({ error: 'Scans not found.' });
+    const busy = rows.filter((r) => ['Request Created', 'Request Sent', 'Queued', 'Running', 'Assessing'].includes(r.status));
+    if (busy.length) return res.status(409).json({ error: `${busy.length} scan(s) of this run are still running. Wait until they finish.` });
+    const first = typeof rows[0].request_json === 'string' ? JSON.parse(rows[0].request_json) : (rows[0].request_json || {});
+    const oldRun = runGroupOf(first);
+    const runGroup = newRunGroup({
+      kind: 'rescan',
+      label: oldRun?.label || (first.asset_metadata || {}).application_name || rows[0].host,
+      scope_id: oldRun?.scope_id || null,
+      of_run: oldRun?.id || rows[0].id,
+    });
+    await conn.beginTransaction();
+    const queued = [];
+    for (const orig of rows) {
+      const reqObj = typeof orig.request_json === 'string' ? JSON.parse(orig.request_json) : (orig.request_json || {});
+      const scannerId = req.body?.scanner_id && req.body.scanner_id !== 'auto' ? req.body.scanner_id : null;
+      queued.push(await queueAssetScan({
+        ...(reqObj.asset_metadata || {}),
+        host: reqObj.host || orig.host,
+        port: reqObj.port || orig.port,
+        timeout: reqObj.timeout ?? 10,
+        certificate: reqObj.certificate ?? true,
+        groups: reqObj.groups ?? true,
+        signatures: reqObj.signatures ?? true,
+        assigned_scanner_id: scannerId || reqObj.assigned_scanner_id,
+        probe_ports: reqObj.probe_ports,
+        type_params: reqObj.type_params,
+        exclusions: reqObj.exclusions,
+        authorized: true,
+        rescan_of: orig.id,
+        run_group: runGroup,
+      }, conn));
+    }
+    await conn.commit();
+    await recordAudit(req.actor || 'dashboard-user', 'run_requeued', runGroup.id, `Re-sent run ${runGroup.of_run} (${queued.length} target(s))`);
+    res.status(202).json({ run_group: runGroup, queued });
+  } catch (err) {
+    try { await conn.rollback(); } catch { /* not started */ }
+    res.status(400).json({ error: err.message });
+  } finally {
+    conn.release();
   }
 });
 
@@ -822,6 +914,14 @@ router.post('/scopes', requireAdminAuth, async (req, res) => {
 });
 
 router.put('/scopes/:id', requireAdminAuth, async (req, res) => {
+  try {
+    const [[existing]] = await pool.query('SELECT status, last_started_at FROM scan_scopes WHERE id = ?', [req.params.id]);
+    if (existing && (String(existing.status || '').toLowerCase() === 'started' || existing.last_started_at)) {
+      return res.status(403).json({ error: 'This scope has been scanned, so it cannot be edited. Use Scan again in Scan History, or create a new scope.' });
+    }
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
   const {
     application_name: applicationName = '',
     environment = 'Production',
@@ -904,9 +1004,10 @@ router.post('/scopes/start', requireAdminAuth, async (req, res) => {
         continue;
       }
       const scopeItems = typeof s.items_json === 'string' ? JSON.parse(s.items_json) : (s.items_json || []);
+      const runGroup = newRunGroup({ kind: 'scope', label: s.application_name, scope_id: s.id });
       for (let i = 0; i < scopeItems.length; i++) {
         try {
-          const created = await queueAssetScan({ ...scopeItems[i], assigned_scanner_id: scannerId || scopeItems[i].assigned_scanner_id }, conn);
+          const created = await queueAssetScan({ ...scopeItems[i], assigned_scanner_id: scannerId || scopeItems[i].assigned_scanner_id, run_group: runGroup }, conn);
           queued.push(created);
         } catch (err) {
           errors.push({ scope_id: s.id, row: i + 1, error: err.message });

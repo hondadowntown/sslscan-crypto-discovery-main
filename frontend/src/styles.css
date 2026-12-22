@@ -6980,3 +6980,11 @@ body {
 .hsx-bar i { position: absolute; top: 0; bottom: 0; width: 40%; border-radius: 4px; background: linear-gradient(90deg, #5b7cfa, #3b5bdb); animation: hsx-slide 1.4s ease-in-out infinite; }
 @keyframes hsx-slide { from { left: -40%; } to { left: 100%; } }
 @media (prefers-reduced-motion: reduce) { .hsx-cube, .hsx-bar i { animation: none; } }
+
+/* Scan History: runs (targets started together) with their targets underneath */
+.hsx-run { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #1f2a44; }
+.hsx-caret { display: inline-block; width: 12px; color: #3b5bdb; font-size: 11px; }
+.hsx-repeat { color: #3b5bdb; font-weight: 600; }
+.hsx-run-row.is-open td { background: #f5f7ff; }
+.hsx-child td { background: #fbfcfe; border-top: 1px dashed #e5e9f2; }
+.hsx-child td:first-child { padding-left: 34px; }
