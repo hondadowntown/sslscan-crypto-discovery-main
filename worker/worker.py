@@ -18,6 +18,7 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -4215,44 +4216,86 @@ def main() -> int:
     log_worker(args.worker_id, "STARTUP", f"Starting worker -> {args.api_url} (idle poll every {int(args.poll_interval)}s)", {
         "tools": {k: v["status"] for k, v in tools.items()},
     })
-    last_heartbeat = 0.0
+    def send_heartbeat() -> None:
+        docker_ok, version = check_docker()
+        try:
+            api_request(
+                args.api_url,
+                "/api/worker/heartbeat",
+                args.token,
+                method="POST",
+                payload={
+                    "worker_id": args.worker_id,
+                    "hostname": socket.gethostname(),
+                    "docker_available": docker_ok,
+                    "scanner_version": version,
+                    "metadata": {
+                        "schema_version": SCHEMA_VERSION,
+                        "tools": tools,
+                        "spool_pending": len(list_spooled_requests(SPOOL_DIR)),
+                        "ssh_credentials": ssh_credential_names(),
+                        **({"cred_public_key": cred_public_key()[0], "cred_key_id": cred_public_key()[1]} if cred_public_key() else {}),
+                    },
+                },
+            )
+            log_worker(args.worker_id, "OUTGOING_HEARTBEAT", f"Heartbeat sent ({version})", {"docker_available": docker_ok})
+        except Exception as exc:
+            log_worker(args.worker_id, "HEARTBEAT_ERROR", f"Heartbeat error: {exc}", level="ERROR")
+
+    # Heartbeats run on their own thread, so the scanner stays "Connected" on the
+    # server while a long scan (for example a /24 subnet) is running.
+    # The server leases a job for a few minutes (lease_ttl_seconds, 300 by default). A long
+    # scan must renew it, or the server re-queues the job and it is scanned again.
+    current_job: dict = {}
+
+    def renew_lease() -> None:
+        job_id, lease_id = current_job.get("id"), current_job.get("lease_id")
+        if not job_id or not lease_id:
+            return
+        try:
+            api_request(
+                args.api_url,
+                f"/api/worker/jobs/{job_id}/lease",
+                args.token,
+                method="POST",
+                payload={"worker_id": args.worker_id, "lease_id": lease_id},
+            )
+            log_worker(args.worker_id, "LEASE_RENEWED", f"Lease renewed for {job_id}")
+        except Exception as exc:
+            log_worker(args.worker_id, "LEASE_RENEW_ERROR", f"Lease renew failed for {job_id}: {exc}", level="ERROR")
+
+    def heartbeat_loop() -> None:
+        hb_every = max(5.0, float(args.poll_interval))
+        lease_every = 60.0
+        last_hb = last_lease = time.monotonic()
+        while True:
+            time.sleep(5.0)
+            now = time.monotonic()
+            try:
+                if now - last_lease >= lease_every:
+                    last_lease = now
+                    renew_lease()
+                if now - last_hb >= hb_every:
+                    last_hb = now
+                    send_heartbeat()
+            except Exception as exc:  # never let the heartbeat thread die
+                log_worker(args.worker_id, "HEARTBEAT_ERROR", f"Heartbeat error: {exc}", level="ERROR")
+
+    send_heartbeat()  # sign in before the first job poll
+    threading.Thread(target=heartbeat_loop, name="heartbeat", daemon=True).start()
 
     while True:
-        now = time.monotonic()
-        if now - last_heartbeat >= args.poll_interval:
-            docker_ok, version = check_docker()
-            try:
-                api_request(
-                    args.api_url,
-                    "/api/worker/heartbeat",
-                    args.token,
-                    method="POST",
-                    payload={
-                        "worker_id": args.worker_id,
-                        "hostname": socket.gethostname(),
-                        "docker_available": docker_ok,
-                        "scanner_version": version,
-                        "metadata": {
-                            "schema_version": SCHEMA_VERSION,
-                            "tools": tools,
-                            "spool_pending": len(list_spooled_requests(SPOOL_DIR)),
-                            "ssh_credentials": ssh_credential_names(),
-                            **({"cred_public_key": cred_public_key()[0], "cred_key_id": cred_public_key()[1]} if cred_public_key() else {}),
-                        },
-                    },
-                )
-                log_worker(args.worker_id, "OUTGOING_HEARTBEAT", f"Heartbeat sent ({version})", {"docker_available": docker_ok})
-            except Exception as exc:
-                log_worker(args.worker_id, "HEARTBEAT_ERROR", f"Heartbeat error: {exc}", level="ERROR")
-            last_heartbeat = now
-
         replay_spool(args.api_url, args.token, args.worker_id)
 
         try:
             resp = api_request(args.api_url, f"/api/worker/jobs?worker_id={args.worker_id}", args.token)
             job = resp.get("job")
             if job:
-                process_job(args.api_url, args.token, args.worker_id, job, tools=tools)
+                current_job.update({"id": job.get("id"), "lease_id": job.get("lease_id")})
+                try:
+                    process_job(args.api_url, args.token, args.worker_id, job, tools=tools)
+                finally:
+                    current_job.clear()
                 if args.once:
                     return 0
                 continue
