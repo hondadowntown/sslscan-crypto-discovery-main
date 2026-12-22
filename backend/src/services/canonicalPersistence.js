@@ -104,7 +104,7 @@ export async function persistCanonicalEntitiesInTx(conn, {
         context_json: { ...meta, subnet: result.subnet || host, asset_name: dh.actual_name || dh.host, asset_type: dh.asset_type || 'Server' },
         latest_json: {
           scan_id: scanId,
-          scanner_version: result.scanner_version || '2.2.3',
+          scanner_version: result.scanner_version || null,
           actual_asset_name: dh.actual_name || dh.host,
           detected_asset_type: dh.asset_type || 'Server',
           discovered_open_ports: dh.open_ports || [],

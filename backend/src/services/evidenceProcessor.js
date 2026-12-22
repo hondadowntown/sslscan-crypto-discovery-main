@@ -747,8 +747,9 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
     let assetPurePqcCount = 0;
     let assetHasHolisticChannelVuln = false;
 
-    const scannerTool = latest.scanner_version ? `sslscan` : latest.cbom_document ? 'cbom-lens' : 'zeno-worker';
-    const scannerVer = latest.scanner_version || '2.2.3';
+    // Network evidence comes from sslscan in the scanner; cbom-lens only for scans run in that mode.
+    const scannerTool = Array.isArray(latest.ciphers) && latest.ciphers.length ? 'sslscan' : latest.cbom_document && !latest.protocols ? 'cbom-lens' : 'zeno-scanner';
+    const scannerVer = latest.scanner_version ? String(latest.scanner_version).split('|')[0].trim() : '';
     const observedTs = assetRow.last_observed ? new Date(assetRow.last_observed).toISOString().replace(/\.\d{3}Z$/, 'Z') : reportIso;
 
     // PQC Check Accounting per TLS-capable or probed service (Section 12)
@@ -786,7 +787,7 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
             family_bucket: 'Unknown',
             hybrid_combination: 'None',
             claim_type: 'unknown_not_enumerated',
-            scanner_capability: `${scannerTool} ${scannerVer} (--all-groups)`,
+            scanner_capability: `${[scannerTool, scannerVer].filter(Boolean).join(' ')} (--all-groups)`,
             verification_status: 'unknown',
             fallback_behavior: 'Unknown',
             evidence: 'TLS service confirmed, but named group / KEM extension telemetry was absent. Missing evidence is NOT proof of unsupported PQC.',
@@ -808,7 +809,7 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
           family_bucket: 'UnsupportedCheck',
           hybrid_combination: 'N/A',
           claim_type: 'unsupported_check',
-          scanner_capability: `${scannerTool} ${scannerVer}`,
+          scanner_capability: [scannerTool, scannerVer].filter(Boolean).join(' '),
           verification_status: 'unsupported_check',
           fallback_behavior: 'N/A',
           evidence: svc.limitations || 'Protocol-specific STARTTLS/wire PQC probe not supported.',
@@ -871,7 +872,7 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
         protection_state: protectionState,
         claim_type: claimType,
         discovery_method: discoveryMethod,
-        tool_version: `${scannerTool} ${scannerVer}`,
+        tool_version: [scannerTool, scannerVer].filter(Boolean).join(' '),
         observed_at: observedTs,
         confidence: ev.confidence,
         classical_security: ev.classical_security,
@@ -1145,7 +1146,7 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
             family_bucket: bucket,
             hybrid_combination: isHybrid ? gName : 'None (Pure PQC)',
             claim_type: 'advertised_group',
-            scanner_capability: `${scannerTool} ${scannerVer}`,
+            scanner_capability: [scannerTool, scannerVer].filter(Boolean).join(' '),
             verification_status: 'verified_handshake_extension',
             fallback_behavior: endpointHasClassicalKex ? 'Classical ECDHE/X25519 fallback also enabled' : 'PQC/Hybrid only',
             evidence: `Observed in TLS ${pv.label} supported_groups enumeration.`,
@@ -1232,7 +1233,7 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
             family_bucket: pqcSigFamily,
             hybrid_combination: 'None (Pure PQC)',
             claim_type: 'present_in_certificate',
-            scanner_capability: `${scannerTool} ${scannerVer}`,
+            scanner_capability: [scannerTool, scannerVer].filter(Boolean).join(' '),
             verification_status: 'verified_certificate',
             fallback_behavior: 'Not applicable (certificate key)',
             evidence: `Certificate ${cid.subject || ''} uses a ${cid.pkAlg} public key.`,
@@ -1633,6 +1634,13 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
     for (const v of s.tls_ssh_versions || []) {
       tlsVersionCounts.set(v, (tlsVersionCounts.get(v) || 0) + 1);
     }
+  }
+
+  // The same PQC evidence can be recorded twice for one endpoint; keep one row per id.
+  {
+    const seen = new Set();
+    const unique = pqcEvidenceRows.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
+    pqcEvidenceRows.splice(0, pqcEvidenceRows.length, ...unique);
   }
 
   const pqcFamilyBuckets = {
@@ -2096,7 +2104,7 @@ export async function buildAsset360(pool, assetId, options = {}) {
         latest_scan_id: asset.latest_scan_id,
         identification_confidence: asset.identification_confidence,
         discovery_source: asset.discovery_source,
-        scanner_version: rawLatest.scanner_version || '2.2.3',
+        scanner_version: rawLatest.scanner_version || null,
         crypto_summary: rawLatest.crypto_summary || null,
         raw_findings: rawLatest.findings || [],
       },

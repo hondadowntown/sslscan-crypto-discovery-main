@@ -211,7 +211,7 @@ export function buildScanResultsWorkspace(scanRow, extraContext = {}) {
           context_json: { ...meta, subnet: res.subnet || scanRow.host, asset_name: dh.actual_name || dh.host, asset_type: dh.asset_type || 'Server' },
           latest_json: {
             scan_id: scanRow.id,
-            scanner_version: res.scanner_version || '2.2.3',
+            scanner_version: res.scanner_version || null,
             actual_asset_name: dh.actual_name || dh.host,
             detected_asset_type: dh.asset_type || 'Server',
             discovered_open_ports: dh.open_ports || [],
