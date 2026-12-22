@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import pool, { recordAudit, recordWorkerLog, toMysqlDate } from '../db.js';
 import { requireWorkerAuth } from '../auth.js';
+import { buildWorkerBundle } from '../services/workerBundle.js';
 import { loadEnterpriseAnalytics, syncEnterpriseCatalogAfterScan } from '../services/evidenceProcessor.js';
 import {
   checkIdempotencyLedger,
@@ -18,6 +19,20 @@ import { canDispatchJobToScanner, sanitizeUntrustedPayload } from '../services/s
 
 const router = express.Router();
 router.use(requireWorkerAuth);
+
+// Scanner source for the Collection Setup scripts (needs the scanner token).
+router.get('/bundle', async (req, res) => {
+  try {
+    const { gz, fileCount } = buildWorkerBundle();
+    await recordAudit(req.scanner?.id || 'scanner', 'worker_bundle_downloaded', req.scanner?.id || 'shared-token', `Scanner bundle downloaded (${fileCount} files)`);
+    res.setHeader('Content-Type', 'application/gzip');
+    res.setHeader('Content-Disposition', 'attachment; filename="zeno-worker.tar.gz"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(gz);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 router.post('/register', async (req, res) => {
   try {

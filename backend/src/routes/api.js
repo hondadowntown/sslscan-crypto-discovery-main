@@ -6,6 +6,7 @@ import { buildCycloneDxCbom } from '../cbom.js';
 import { loadEnterpriseAnalytics } from '../services/evidenceProcessor.js';
 import { buildEnterpriseReport } from '../services/reportingEngine.js';
 import enterpriseRouter from './enterprise.js';
+import { listBundleFiles } from '../services/workerBundle.js';
 
 const router = express.Router();
 
@@ -319,6 +320,41 @@ function generateAppScanId(appName, fallback = 'scan') {
   return `${clean}-${digits}`;
 }
 
+// Ports chosen for the host's type in the scope form (max 40, 1-65535).
+function cleanProbePorts(value) {
+  const list = Array.isArray(value) ? value : String(value || '').split(/[\s,;]+/);
+  const ports = list.map((p) => Number(p)).filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535);
+  return [...new Set(ports)].slice(0, 40);
+}
+
+// Optional per-type inputs: JWKS URL (API gateway), DNS zone (DNS server), database engine, SSH login name.
+function cleanTypeParams(value) {
+  const v = value && typeof value === 'object' ? value : {};
+  const out = {};
+  const url = String(v.jwks_url || '').trim();
+  if (/^https?:\/\/[^\s]{3,}$/i.test(url) && url.length <= 300) out.jwks_url = url;
+  const zone = String(v.dns_zone || '').trim().replace(/\.$/, '');
+  if (/^[a-z0-9.-]{1,253}$/i.test(zone) && zone.includes('.')) out.dns_zone = zone.toLowerCase();
+  const DEVICE_OS = ['Cisco IOS / IOS-XE', 'Cisco ASA', 'FortiGate (FortiOS)', 'Palo Alto (PAN-OS)', 'Juniper (Junos)', 'MikroTik (RouterOS)', 'Linux'];
+  if (DEVICE_OS.includes(String(v.device_os || ''))) out.device_os = String(v.device_os);
+  if (v.host_os === 'windows') out.host_os = 'windows';
+  const engine = String(v.db_engine || '').trim();
+  if (engine && engine.length <= 40) out.db_engine = engine;
+  // Name of a read-only SSH login set up on the scanner. Only the name travels; the secret stays on the scanner.
+  const sshLogin = String(v.ssh_credential || '').trim();
+  if (/^[A-Za-z0-9._-]{1,64}$/.test(sshLogin)) out.ssh_credential = sshLogin;
+  // A login typed in the scope form, encrypted in the browser for one scanner. The app keeps only ciphertext.
+  const enc = v.ssh_login_enc && typeof v.ssh_login_enc === 'object' ? v.ssh_login_enc : null;
+  const b64 = (x, max) => typeof x === 'string' && x.length <= max && /^[A-Za-z0-9+/]+={0,2}$/.test(x);
+  if (enc && /^[a-f0-9]{16}$/.test(String(enc.key_id || '')) && b64(enc.ek, 1024) && b64(enc.iv, 32)
+      && b64(enc.ct, 16384) && b64(enc.mac, 64)) {
+    out.ssh_login_enc = { v: 1, key_id: enc.key_id, ek: enc.ek, iv: enc.iv, ct: enc.ct, mac: enc.mac };
+    const user = String(v.ssh_login_user || '').trim();
+    if (/^[A-Za-z0-9._@\\-]{1,64}$/.test(user)) out.ssh_login_user = user;
+  }
+  return out;
+}
+
 async function queueAssetScan(body, conn = pool) {
   const metadata = normalizeAssetMetadata(body);
   const rawHost = body.host || metadata.hostname || metadata.ip_address;
@@ -345,11 +381,15 @@ async function queueAssetScan(body, conn = pool) {
       confidentiality_period: metadata.confidentiality_period,
     },
     assigned_scanner_id: body.assigned_scanner_id || null,
-    discovery_engines: Array.isArray(body.discovery_engines) ? body.discovery_engines : ['tls_handshake', 'x509_certificates', 'pqc_groups'],
-    authorized_engines: Array.isArray(body.authorized_engines)
-      ? body.authorized_engines
-      : ['infrastructure', 'network_cryptography', 'post_quantum'],
-    engine_configs: body.engine_configs && typeof body.engine_configs === 'object' ? body.engine_configs : {},
+    // Only the network checks are run. The scanner has no working host-login, cloud-API,
+    // software or PKI/KMS collector yet, so those engines are dropped here (old saved scopes
+    // and re-sent scans included) instead of producing warnings and made-up key records.
+    discovery_engines: ['tls_handshake', 'x509_certificates', 'pqc_groups', 'service_banners'],
+    authorized_engines: ['infrastructure', 'network_cryptography', 'post_quantum'],
+    engine_configs: {},
+    asset_type: metadata.asset_type,
+    probe_ports: cleanProbePorts(body.probe_ports),
+    type_params: cleanTypeParams(body.type_params),
     exclusions: Array.isArray(body.exclusions) ? body.exclusions : [],
     asset_metadata: metadata,
   };
@@ -515,6 +555,8 @@ router.post('/scans/:id/rescan', requireAdminAuth, async (req, res) => {
       discovery_engines: reqObj.discovery_engines,
       authorized_engines: reqObj.authorized_engines,
       engine_configs: reqObj.engine_configs,
+      probe_ports: reqObj.probe_ports,
+      type_params: reqObj.type_params,
       exclusions: reqObj.exclusions,
       authorized: true,
     };
@@ -526,17 +568,90 @@ router.post('/scans/:id/rescan', requireAdminAuth, async (req, res) => {
   }
 });
 
-router.delete('/scans/:id', requireAdminAuth, async (req, res) => {
+function ipv4ToInt(ip) {
+  const m = String(ip || '').trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return null;
+  const o = m.slice(1).map(Number);
+  if (o.some((x) => x > 255)) return null;
+  return ((o[0] << 24) >>> 0) + (o[1] << 16) + (o[2] << 8) + o[3];
+}
+
+function ipInCidr(ip, cidr) {
+  const [base, bits] = String(cidr).split('/');
+  const a = ipv4ToInt(ip);
+  const b = ipv4ToInt(base);
+  const n = Number(bits);
+  if (a === null || b === null || !(n >= 0 && n <= 32)) return false;
+  const mask = n === 0 ? 0 : (0xffffffff << (32 - n)) >>> 0;
+  return ((a & mask) >>> 0) === ((b & mask) >>> 0);
+}
+
+const LOGIN_PARAM_KEYS = ['ssh_credential', 'ssh_login_enc', 'ssh_login_user', 'host_os', 'device_os'];
+const NETWORK_DEVICE_TYPES = ['VPN Gateway', 'Firewall', 'Router / Switch'];
+
+// Scan one host of an earlier scan again, this time with a read-only login, so the
+// host-side checks (config files, keys, certificates on disk, device crypto) run too.
+// The host must be the scanned host itself or a host inside the scanned subnet.
+router.post('/scans/:id/rescan-with-login', requireAdminAuth, async (req, res) => {
   try {
-    const [result] = await pool.execute('DELETE FROM scans WHERE id = ?', [req.params.id]);
-    if (!result.affectedRows) {
-      return res.status(404).json({ error: 'Scan not found.' });
+    const [rows] = await pool.execute('SELECT id, host, port, request_json FROM scans WHERE id = ?', [req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: 'Original scan not found.' });
+    const orig = rows[0];
+    const reqObj = typeof orig.request_json === 'string' ? JSON.parse(orig.request_json) : (orig.request_json || {});
+    const origHost = String(reqObj.host || orig.host || '');
+    const host = String(req.body?.host || origHost).trim();
+    const origIsSubnet = origHost.includes('/');
+    if (host.includes('/')) return res.status(400).json({ error: 'Choose one host; a login is used on one machine at a time.' });
+    if (origIsSubnet ? !ipInCidr(host, origHost) : host !== origHost) {
+      return res.status(400).json({ error: `${host} is not part of the original scan (${origHost}).` });
     }
-    await recordAudit(req.actor || 'dashboard-user', 'scan_deleted', req.params.id, `Deleted scan ${req.params.id}`);
-    res.json({ ok: true, id: req.params.id });
+
+    const login = req.body?.login && typeof req.body.login === 'object' ? req.body.login : {};
+    const loginParams = cleanTypeParams(login);
+    if (!loginParams.ssh_credential && !loginParams.ssh_login_enc) {
+      return res.status(400).json({ error: 'Add a login: a username with a password or private key, or the name of a login saved on the scanner.' });
+    }
+    const assetType = String(req.body?.asset_type || '').trim();
+    if (assetType && !/^[A-Za-z0-9 /&().-]{2,40}$/.test(assetType)) return res.status(400).json({ error: 'Invalid host type.' });
+    if (NETWORK_DEVICE_TYPES.includes(assetType) && !loginParams.device_os) {
+      return res.status(400).json({ error: 'Choose the Device OS so the scanner knows which read-only commands to run.' });
+    }
+
+    const base = Object.fromEntries(Object.entries(cleanTypeParams(reqObj.type_params)).filter(([k]) => !LOGIN_PARAM_KEYS.includes(k)));
+    const keep = Object.fromEntries(Object.entries(loginParams).filter(([k]) => LOGIN_PARAM_KEYS.includes(k)));
+    const meta = reqObj.asset_metadata || {};
+    const origType = String(meta.asset_type || '');
+    const payload = {
+      ...meta,
+      host,
+      hostname: host,
+      ip_address: host,
+      asset_name: origIsSubnet ? host : (meta.asset_name || host),
+      asset_type: assetType || (origType && !['Subnet', 'Auto-detect'].includes(origType) ? origType : 'Server'),
+      discovery_method: 'individual',
+      port: origIsSubnet ? 0 : (reqObj.port || orig.port || 0),
+      timeout: reqObj.timeout ?? 10,
+      certificate: reqObj.certificate ?? true,
+      groups: reqObj.groups ?? true,
+      signatures: reqObj.signatures ?? true,
+      assigned_scanner_id: reqObj.assigned_scanner_id,
+      probe_ports: reqObj.probe_ports,
+      type_params: { ...base, ...keep },
+      exclusions: reqObj.exclusions,
+      authorized: true,
+    };
+    const created = await queueAssetScan(payload);
+    const who = loginParams.ssh_credential ? `saved login '${loginParams.ssh_credential}'` : `login '${loginParams.ssh_login_user || 'user'}'`;
+    await recordAudit(req.actor || 'dashboard-user', 'request_requeued_with_login', created.id, `Re-scan of ${host} from scan ${orig.id} with ${who}`);
+    res.status(202).json(created);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(400).json({ error: err.message });
   }
+});
+
+// Scans are evidence of the assessment: once run they are kept and cannot be deleted through the API.
+router.delete('/scans/:id', requireAdminAuth, (_req, res) => {
+  res.status(403).json({ error: 'Scans are kept as assessment evidence and cannot be deleted.' });
 });
 
 function expandScopeItems(items) {
@@ -834,6 +949,13 @@ router.put('/scopes/:id/priorities', requireAdminAuth, async (req, res) => {
 
 router.delete('/scopes/:id', requireAdminAuth, async (req, res) => {
   try {
+    const [[scope]] = await pool.query('SELECT status, last_started_at FROM scan_scopes WHERE id = ?', [req.params.id]);
+    if (!scope) {
+      return res.status(404).json({ error: 'Scope not found.' });
+    }
+    if (String(scope.status || '').toLowerCase() === 'started' || scope.last_started_at) {
+      return res.status(403).json({ error: 'This scope has been scanned; it is kept with its scans and cannot be deleted.' });
+    }
     const [result] = await pool.execute('DELETE FROM scan_scopes WHERE id = ?', [req.params.id]);
     if (!result.affectedRows) {
       return res.status(404).json({ error: 'Scope not found.' });
@@ -1243,14 +1365,21 @@ function resolvePublicSaasApiUrl(req) {
   return `${proto}://${host}${base}`;
 }
 
+function containerApiUrl(url) {
+  // Inside the container, localhost is the container itself: reach the host instead.
+  return url.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i, '$1host.docker.internal');
+}
+
 router.get('/workers/setup-info', requireAdminAuth, (req, res) => {
+  const bundle = listBundleFiles();
+  const apiUrl = resolvePublicSaasApiUrl(req);
   res.json({
-    saas_api_url: resolvePublicSaasApiUrl(req),
+    saas_api_url: apiUrl,
+    container_api_url: containerApiUrl(apiUrl),
     token_configured: Boolean((process.env.WORKER_TOKEN || '').trim()),
-    poll_interval: 120,
-    agent_version: '2.1.0',
-    cbom_schema_version: '1.7',
-    rules_version: '1.0.0',
+    bundle_ready: !bundle.missing.includes('Dockerfile') && !bundle.missing.includes('worker.py'),
+    bundle_files: bundle.files.length,
+    poll_interval: 60,
     default_windows_dir: 'C:\\ZenoWorker',
     default_linux_dir: '/opt/zeno-worker',
   });
@@ -1261,201 +1390,228 @@ router.get('/workers/download-installer', requireAdminAuth, async (req, res) => 
   const rawWorkerId = String(req.query.worker_id || 'zeno-worker-01').trim();
   const workerId = rawWorkerId.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 64) || 'zeno-worker-01';
   const saasApiUrl = String(req.query.api_url || resolvePublicSaasApiUrl(req)).trim().replace(/\/+$/, '');
+  if (!/^https?:\/\/[A-Za-z0-9.\-_:[\]]+(\/[A-Za-z0-9._~\-/]*)?$/.test(saasApiUrl)) {
+    return res.status(400).json({ error: 'Server URL must look like https://server.example.com/api (letters, digits, dots, dashes, slashes only).' });
+  }
   const workerToken = (process.env.WORKER_TOKEN || '').trim();
+  if (!workerToken) {
+    return res.status(409).json({ error: 'WORKER_TOKEN is not set on the server, so a scanner cannot sign in. Set it in backend/.env and restart the backend.' });
+  }
+  const bundle = listBundleFiles();
+  if (bundle.missing.includes('Dockerfile') || bundle.missing.includes('worker.py')) {
+    return res.status(409).json({ error: `Scanner source not found on the server (${bundle.root}). Set WORKER_BUNDLE_DIR in backend/.env.` });
+  }
   const defaultDir = osType === 'linux' ? '/opt/zeno-worker' : 'C:\\ZenoWorker';
-  const installDir = String(req.query.install_dir || defaultDir).trim().replace(/[;&|`$<>]/g, '') || defaultDir;
-  const heartbeatUrl = `${saasApiUrl}/worker/heartbeat`;
+  const unsafe = osType === 'linux' ? /[;&|`$<>"'\\!*?(){}\s]/g : /[;&|`$<>"'%^!()*?]/g;
+  const installDir = String(req.query.install_dir || defaultDir).trim().replace(unsafe, '') || defaultDir;
+  const containerUrl = containerApiUrl(saasApiUrl);
+  const container = (/^zeno[-_]/i.test(workerId) ? workerId : `zeno-${workerId}`).slice(0, 63);
 
-  await recordAudit(
-    req.actor || 'admin',
-    'worker_installer_downloaded',
-    workerId,
-    `Downloaded ${osType} worker v2.1.0 setup script for ${workerId} -> ${saasApiUrl}`
-  );
+  await recordAudit(req.actor || 'admin', 'worker_installer_downloaded', workerId,
+    `Downloaded ${osType} scanner setup for ${workerId} -> ${saasApiUrl}`);
+
+  const compose = [
+    'services:',
+    '  zeno-worker:',
+    '    build: .',
+    `    container_name: ${container}`,
+    '    restart: unless-stopped',
+    '    env_file: .env',
+    '    extra_hosts:',
+    '      - "host.docker.internal:host-gateway"',
+    '    volumes:',
+    '      - ./scans:/app/scans',
+    '      - ./config:/app/config:ro',
+  ];
 
   if (osType === 'linux') {
     const sh = `#!/usr/bin/env bash
+# Zeno scanner setup for Linux (Docker). Generated by Collection Setup.
+# Scanner ID: ${workerId}   Folder: ${installDir}   Server: ${saasApiUrl}
+# This file contains the scanner sign-in token. Keep it private and delete it after setup.
 set -euo pipefail
 
-# ==============================================================================
-# Zeno Quantum Clarity — Linux / Ubuntu Scanner Worker Setup (v2.1.0)
-# CycloneDX 1.7 CBOM + Findings Rules v1.0.0 + SSLScan/OpenSSL/testssl/pqcscan
-# SaaS API Server: ${saasApiUrl}
-# Worker ID:       ${workerId}
-# Install Folder:  ${installDir}
-# ==============================================================================
-
 INSTALL_DIR="${installDir}"
-SAAS_API_URL="${saasApiUrl}"
+SERVER_URL="${saasApiUrl}"
+CONTAINER_API_URL="${containerUrl}"
 WORKER_TOKEN="${workerToken}"
 WORKER_ID="${workerId}"
-POLL_INTERVAL="120"
-NETWORK_ID="lan-default"
+CONTAINER="${container}"
 
-echo "================================================================"
-echo "  Zeno Quantum Clarity — Distributed Scanner Worker v2.1.0"
-echo "================================================================"
-echo "  SaaS API:       \${SAAS_API_URL}"
-echo "  Worker ID:      \${WORKER_ID}"
-echo "  Install Folder: \${INSTALL_DIR}"
-echo "  CBOM Standard:  CycloneDX 1.7 (Offline Validated)"
-echo "================================================================"
+fail() { echo; echo "[ERROR] $1"; exit 1; }
 
-mkdir -p "\${INSTALL_DIR}/scans"
-cd "\${INSTALL_DIR}"
+echo "Zeno scanner setup  |  ID: \${WORKER_ID}  |  Folder: \${INSTALL_DIR}"
+echo
 
-cat > "\${INSTALL_DIR}/.env" <<EOF
-SSLSCAN_API_URL=\${SAAS_API_URL}
+echo "[1/6] Checking Docker..."
+command -v docker >/dev/null 2>&1 || fail "Docker is not installed. Install Docker Engine with the Compose plugin, then run this file again."
+docker info >/dev/null 2>&1 || fail "Docker is installed but not running, or this user cannot use it. Start Docker, or run: sudo bash $0"
+docker compose version >/dev/null 2>&1 || fail "The Docker Compose plugin is missing (the 'docker compose' command). Install docker-compose-plugin."
+command -v curl >/dev/null 2>&1 || fail "curl is not installed."
+command -v tar >/dev/null 2>&1 || fail "tar is not installed."
+
+echo "[2/6] Checking the server at \${SERVER_URL} ..."
+curl -fsS --max-time 15 "\${SERVER_URL}/health" >/dev/null || fail "Cannot reach \${SERVER_URL}. Check the URL, DNS and that outbound HTTPS from this machine is allowed."
+
+echo "[3/6] Downloading the scanner..."
+mkdir -p "\${INSTALL_DIR}/scans" "\${INSTALL_DIR}/config" || fail "Cannot create \${INSTALL_DIR}. Run with sudo, or choose a folder you own."
+curl -fsS --max-time 300 -H "Authorization: Bearer \${WORKER_TOKEN}" -o "\${INSTALL_DIR}/zeno-worker.tar.gz" "\${SERVER_URL}/worker/bundle" \\
+  || fail "Download failed. The server refused the token or the download stopped. Download a new setup file and try again."
+tar -xzf "\${INSTALL_DIR}/zeno-worker.tar.gz" -C "\${INSTALL_DIR}" || fail "The downloaded scanner file is damaged. Try again."
+rm -f "\${INSTALL_DIR}/zeno-worker.tar.gz"
+
+echo "[4/6] Writing the configuration..."
+umask 077
+cat > "\${INSTALL_DIR}/.env" <<ENV
+SSLSCAN_API_URL=\${CONTAINER_API_URL}
 WORKER_TOKEN=\${WORKER_TOKEN}
 WORKER_ID=\${WORKER_ID}
-POLL_INTERVAL=\${POLL_INTERVAL}
-SCANNER_NETWORK_ID=\${NETWORK_ID}
-EOF
-chmod 600 "\${INSTALL_DIR}/.env"
+POLL_INTERVAL=60
+ENV
+umask 022
+cat > "\${INSTALL_DIR}/docker-compose.yml" <<'YML'
+${compose.join('\n')}
+YML
 
-if [ ! -f "\${INSTALL_DIR}/docker-compose.yml" ]; then
-cat > "\${INSTALL_DIR}/docker-compose.yml" <<EOF
-services:
-  sslscan-worker:
-    build: .
-    container_name: sslscan-worker
-    restart: unless-stopped
-    env_file:
-      - .env
-    environment:
-      SSLSCAN_API_URL: \${SSLSCAN_API_URL:-${saasApiUrl}}
-      WORKER_TOKEN: \${WORKER_TOKEN}
-      POLL_INTERVAL: "\${POLL_INTERVAL:-120}"
-      WORKER_ID: \${WORKER_ID:-${workerId}}
-    volumes:
-      - ./scans:/app/scans
-EOF
-fi
+echo "[5/6] Building and starting the scanner (the first build takes a few minutes)..."
+cd "\${INSTALL_DIR}"
+docker compose up -d --build || fail "Docker could not build or start the scanner. See the messages above."
 
-echo "[1/4] Testing connection & registering worker with Zeno SaaS..."
-HOSTNAME_VAL="$(hostname)"
-DOCKER_OK="false"
-if command -v docker >/dev/null 2>&1; then
-  DOCKER_OK="true"
-fi
-
-curl -fsSL -X POST "${heartbeatUrl}" \\
-  -H "Authorization: Bearer \${WORKER_TOKEN}" \\
-  -H "Content-Type: application/json" \\
-  -d "{\\"worker_id\\":\\"\${WORKER_ID}\\",\\"hostname\\":\\"\${HOSTNAME_VAL}\\",\\"docker_available\\":\${DOCKER_OK},\\"scanner_version\\":\\"cryptoinv-agent-2.1.0\\",\\"metadata\\":{\\"install_dir\\":\\"\${INSTALL_DIR}\\",\\"os\\":\\"linux\\",\\"cbom_schema\\":\\"1.7\\",\\"rules_version\\":\\"1.0.0\\",\\"setup_connected\\":true}}" \\
-  && echo "" && echo "[OK] Worker '\${WORKER_ID}' is now CONNECTED to Zeno SaaS!" \\
-  || echo "[WARN] Could not reach \${SAAS_API_URL}. Check firewall/outbound HTTPS 443."
-
-echo "[2/4] Checking Docker / Python runtime..."
-if command -v docker >/dev/null 2>&1 && [ -f "\${INSTALL_DIR}/Dockerfile" ]; then
-  echo "[3/4] Building & starting Docker worker container (v2.1.0)..."
-  docker compose up -d --build
-  echo "[4/4] Running tool capability doctor check..."
-  docker exec sslscan-worker python3 worker.py --doctor || true
-  echo "[OK] Worker container running. View logs: docker logs -f sslscan-worker"
-elif [ -f "\${INSTALL_DIR}/worker.py" ] && command -v python3 >/dev/null 2>&1; then
-  echo "[3/4] Starting Python worker..."
-  python3 "\${INSTALL_DIR}/worker.py" --doctor || true
-  python3 "\${INSTALL_DIR}/worker.py"
-else
-  echo "[INFO] Configuration saved to \${INSTALL_DIR}/.env"
-  echo "       Copy the worker/ files (Dockerfile, worker.py, scanner_spec.py, cryptoinv_agent/) into \${INSTALL_DIR}"
-  echo "       and run: docker compose up -d --build"
-fi
+echo "[6/6] Waiting for the scanner to sign in..."
+for i in $(seq 1 24); do
+  if docker logs "\${CONTAINER}" 2>&1 | grep -q "Heartbeat sent"; then
+    echo
+    echo "[OK] Scanner '\${WORKER_ID}' is running and connected. It shows as Connected in Collection Setup."
+    echo "     Logs:  docker logs -f \${CONTAINER}"
+    echo "     Tools: docker exec \${CONTAINER} python worker.py --doctor"
+    exit 0
+  fi
+  if docker logs "\${CONTAINER}" 2>&1 | grep -q "HEARTBEAT_ERROR"; then break; fi
+  sleep 5
+done
+echo
+echo "[WARN] The scanner started but has not signed in yet. Last log lines:"
+docker logs --tail 15 "\${CONTAINER}" 2>&1 || true
+echo
+echo "If it says it cannot connect: the container uses \${CONTAINER_API_URL}."
+echo "Fix SSLSCAN_API_URL in \${INSTALL_DIR}/.env, then run: cd \${INSTALL_DIR} && docker compose up -d"
+exit 1
 `;
     res.setHeader('Content-Type', 'text/x-shellscript; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="zeno-worker-setup-${workerId}.sh"`);
     return res.send(sh);
   }
 
+  const composeEcho = compose.map((l) => `  echo ${l}`).join('\n');
   const bat = `@echo off
-setlocal enabledelayedexpansion
-title Zeno Quantum Clarity - Worker Setup v2.1.0 (${workerId})
-
-REM ==============================================================================
-REM  Zeno Quantum Clarity — Windows Scanner Worker Setup Batch File (v2.1.0)
-REM  CycloneDX 1.7 CBOM + Findings Rules v1.0.0 + SSLScan/OpenSSL/testssl/pqcscan
-REM  SaaS API Server: ${saasApiUrl}
-REM  Worker ID:       ${workerId}
-REM  Install Folder:  ${installDir}
-REM ==============================================================================
+setlocal
+title Zeno scanner setup - ${workerId}
+REM Zeno scanner setup for Windows (Docker Desktop). Generated by Collection Setup.
+REM Scanner ID: ${workerId}   Folder: ${installDir}   Server: ${saasApiUrl}
+REM This file contains the scanner sign-in token. Keep it private and delete it after setup.
 
 set "INSTALL_DIR=${installDir}"
-set "SAAS_API_URL=${saasApiUrl}"
+set "SERVER_URL=${saasApiUrl}"
+set "CONTAINER_API_URL=${containerUrl}"
 set "WORKER_TOKEN=${workerToken}"
 set "WORKER_ID=${workerId}"
-set "POLL_INTERVAL=120"
-set "NETWORK_ID=lan-default"
+set "CONTAINER=${container}"
 
-echo ====================================================================
-echo   Zeno Quantum Clarity - Distributed Scanner Worker Setup v2.1.0
-echo ====================================================================
-echo   SaaS API URL:   %SAAS_API_URL%
-echo   Worker ID:      %WORKER_ID%
-echo   Install Folder: %INSTALL_DIR%
-echo   CBOM Standard:  CycloneDX 1.7 (Offline Validated)
-echo   Disk Needed:    ~5 GB free space recommended
-echo ====================================================================
+echo Zeno scanner setup  ^|  ID: %WORKER_ID%  ^|  Folder: %INSTALL_DIR%
 echo.
 
-echo [1/5] Creating install folder "%INSTALL_DIR%"...
-if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"
-if not exist "%INSTALL_DIR%\\scans" mkdir "%INSTALL_DIR%\\scans"
+echo [1/6] Checking Docker...
+where docker >nul 2>&1 || goto :no_docker
+docker info >nul 2>&1 || goto :docker_off
+docker compose version >nul 2>&1 || goto :no_compose
+where curl.exe >nul 2>&1 || goto :no_tools
+where tar.exe >nul 2>&1 || goto :no_tools
 
-echo [2/5] Writing worker configuration (.env)...
-(
-  echo SSLSCAN_API_URL=%SAAS_API_URL%
+echo [2/6] Checking the server at %SERVER_URL% ...
+curl.exe -fsS --max-time 15 "%SERVER_URL%/health" >nul || goto :no_server
+
+echo [3/6] Downloading the scanner...
+if not exist "%INSTALL_DIR%\\scans" mkdir "%INSTALL_DIR%\\scans" || goto :no_folder
+if not exist "%INSTALL_DIR%\\config" mkdir "%INSTALL_DIR%\\config"
+curl.exe -fsS --max-time 300 -H "Authorization: Bearer %WORKER_TOKEN%" -o "%INSTALL_DIR%\\zeno-worker.tar.gz" "%SERVER_URL%/worker/bundle" || goto :no_bundle
+tar.exe -xzf "%INSTALL_DIR%\\zeno-worker.tar.gz" -C "%INSTALL_DIR%" || goto :bad_bundle
+del /q "%INSTALL_DIR%\\zeno-worker.tar.gz"
+
+echo [4/6] Writing the configuration...
+> "%INSTALL_DIR%\\.env" (
+  echo SSLSCAN_API_URL=%CONTAINER_API_URL%
   echo WORKER_TOKEN=%WORKER_TOKEN%
   echo WORKER_ID=%WORKER_ID%
-  echo POLL_INTERVAL=%POLL_INTERVAL%
-  echo SCANNER_NETWORK_ID=%NETWORK_ID%
-) > "%INSTALL_DIR%\\.env"
-
-echo [3/5] Connecting worker "%WORKER_ID%" to Zeno SaaS server...
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$dockerOk = [bool](Get-Command docker -ErrorAction SilentlyContinue); " ^
-  "$body = @{ worker_id = '%WORKER_ID%'; hostname = $env:COMPUTERNAME; docker_available = $dockerOk; scanner_version = 'cryptoinv-agent-2.1.0'; metadata = @{ install_dir = '%INSTALL_DIR%'; os = 'windows'; cbom_schema = '1.7'; rules_version = '1.0.0'; setup_connected = $true } } | ConvertTo-Json -Depth 3; " ^
-  "try { " ^
-  "  $resp = Invoke-RestMethod -Method Post -Uri '${heartbeatUrl}' -Headers @{ Authorization = 'Bearer %WORKER_TOKEN%' } -ContentType 'application/json' -Body $body -TimeoutSec 20; " ^
-  "  Write-Host '[SUCCESS] Connected to Zeno SaaS! Refresh Collection Setup page to see Online status.' -ForegroundColor Green " ^
-  "} catch { " ^
-  "  Write-Host ('[ERROR] Could not connect to Zeno SaaS: ' + $_.Exception.Message) -ForegroundColor Red " ^
-  "}"
-
-echo.
-echo [4/5] Checking Docker & starting worker container (v2.1.0)...
-where docker >nul 2>&1
-if %ERRORLEVEL% EQU 0 (
-  if exist "%INSTALL_DIR%\\docker-compose.yml" (
-    cd /d "%INSTALL_DIR%"
-    docker compose up -d --build
-    echo [5/5] Verifying installed cryptographic tools...
-    docker exec sslscan-worker python3 worker.py --doctor
-    echo [OK] Worker container started! View live logs: docker logs -f sslscan-worker
-  ) else if exist "%~dp0docker-compose.yml" (
-    copy /Y "%INSTALL_DIR%\\.env" "%~dp0.env" >nul
-    cd /d "%~dp0"
-    docker compose up -d --build
-    echo [5/5] Verifying installed cryptographic tools...
-    docker exec sslscan-worker python3 worker.py --doctor
-    echo [OK] Worker container started from current worker folder!
-  ) else (
-    echo [INFO] .env saved in "%INSTALL_DIR%\\.env" and worker registered with SaaS.
-    echo        Copy worker files (Dockerfile, docker-compose.yml, worker.py, scanner_spec.py, cryptoinv_agent/)
-    echo        into "%INSTALL_DIR%" and run:  docker compose up -d --build
-  )
-) else (
-  echo [WARN] Docker Desktop not found in PATH.
-  echo        Install Docker Desktop for Windows, then run "docker compose up -d --build" in "%INSTALL_DIR%".
+  echo POLL_INTERVAL=60
+)
+> "%INSTALL_DIR%\\docker-compose.yml" (
+${composeEcho}
 )
 
+echo [5/6] Building and starting the scanner - the first build takes a few minutes...
+cd /d "%INSTALL_DIR%"
+docker compose up -d --build || goto :build_failed
+
+echo [6/6] Waiting for the scanner to sign in...
+for /l %%i in (1,1,24) do (
+  docker logs %CONTAINER% 2>&1 | findstr /c:"Heartbeat sent" >nul && goto :connected
+  docker logs %CONTAINER% 2>&1 | findstr /c:"HEARTBEAT_ERROR" >nul && goto :not_connected
+  timeout /t 5 /nobreak >nul
+)
+goto :not_connected
+
+:connected
+echo.
+echo [OK] Scanner "%WORKER_ID%" is running and connected. It shows as Connected in Collection Setup.
+echo      Logs:  docker logs -f %CONTAINER%
+echo      Tools: docker exec %CONTAINER% python worker.py --doctor
+goto :end
+
+:not_connected
+echo.
+echo [WARN] The scanner started but has not signed in yet. Last log lines:
+docker logs --tail 15 %CONTAINER%
+echo.
+echo If it says it cannot connect: the container uses %CONTAINER_API_URL%
+echo Fix SSLSCAN_API_URL in "%INSTALL_DIR%\\.env", then run: docker compose up -d   in that folder.
+goto :end
+
+:no_docker
+echo [ERROR] Docker is not installed. Install Docker Desktop for Windows, start it, then run this file again.
+goto :end
+:docker_off
+echo [ERROR] Docker Desktop is installed but not running. Start Docker Desktop, wait until it says running, then run this file again.
+goto :end
+:no_compose
+echo [ERROR] "docker compose" is not available. Update Docker Desktop.
+goto :end
+:no_tools
+echo [ERROR] curl.exe or tar.exe is missing. They come with Windows 10 version 1803 or later.
+goto :end
+:no_server
+echo [ERROR] Cannot reach %SERVER_URL%. Check the URL, DNS and that outbound HTTPS from this machine is allowed.
+goto :end
+:no_folder
+echo [ERROR] Cannot create "%INSTALL_DIR%". Choose a folder you can write to.
+goto :end
+:no_bundle
+echo [ERROR] Download failed. The server refused the token or the download stopped. Download a new setup file and try again.
+goto :end
+:bad_bundle
+echo [ERROR] The downloaded scanner file is damaged. Try again.
+goto :end
+:build_failed
+echo [ERROR] Docker could not build or start the scanner. See the messages above.
+goto :end
+
+:end
 echo.
 pause
 endlocal
 `;
   res.setHeader('Content-Type', 'application/x-bat; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="zeno-worker-setup-${workerId}.bat"`);
-  return res.send(bat);
+  return res.send(bat.replace(/\r?\n/g, '\r\n'));
 });
 
 router.get('/worker-logs', async (_req, res) => {

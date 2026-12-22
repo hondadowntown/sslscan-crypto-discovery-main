@@ -13,13 +13,16 @@ function classifyCategory(assetType, openPorts = []) {
   }
   if (
     t.includes('network') || t.includes('router') || t.includes('switch') ||
-    t.includes('firewall') || t.includes('gateway') || t.includes('vpn') || t.includes('load balancer')
+    t.includes('firewall') || t.includes('gateway') || t.includes('vpn') || t.includes('load balancer') || t.includes('proxy')
   ) {
     return 'Network';
   }
   if (
     t.includes('server') || t.includes('web') || t.includes('api') ||
     t.includes('app') || t.includes('host') || t.includes('ssh') || t.includes('mail') ||
+    t.includes('directory') || t.includes('identity') || t.includes('pki') || t.includes('hsm') || t.includes('kms') ||
+    t.includes('kubernetes') || t.includes('storage') || t.includes('broker') || t.includes('transfer') ||
+    t.includes('dns') || t.includes('voip') || t.includes('virtualization') ||
     ports.some((p) => [22, 80, 443, 8080, 8443].includes(p))
   ) {
     return 'Server';

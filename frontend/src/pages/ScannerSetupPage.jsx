@@ -2,476 +2,285 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { apiDownload, apiFetch, apiUrl } from '../api.js';
 
 function stripAnsi(text) {
-  return String(text || '').replace(/\x1b\[[0-9;]*m/g, '').trim();
-}
-
-function parseUtcTimestamp(w) {
-  if (w?.metadata?.updated_at) {
-    const raw = String(w.metadata.updated_at).trim();
-    const iso = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`;
-    const ts = new Date(iso.endsWith('Z') ? iso : `${iso}Z`).getTime();
-    if (!Number.isNaN(ts)) return ts;
-  }
-  if (w?.last_seen) {
-    const ts = new Date(w.last_seen).getTime();
-    if (!Number.isNaN(ts)) return ts;
-  }
-  return NaN;
+  return String(text || '').replace(/\x1b\[[0-9;]*m/g, '').replace(/\s+/g, ' ').trim();
 }
 
 function isWorkerConnected(w) {
   if (typeof w?.connected === 'boolean') return w.connected;
   if (typeof w?.seconds_ago === 'number') return w.seconds_ago >= -60 && w.seconds_ago <= 300;
-  const ts = parseUtcTimestamp(w);
-  if (Number.isNaN(ts)) return false;
-  return Date.now() - ts <= 5 * 60 * 1000;
+  const ts = new Date(w?.last_seen || '').getTime();
+  return !Number.isNaN(ts) && Date.now() - ts <= 5 * 60 * 1000;
 }
 
 function formatAgo(w) {
-  if (typeof w?.seconds_ago === 'number') {
-    const diffSec = Math.max(0, Math.floor(w.seconds_ago));
-    if (diffSec < 15) return 'Just now';
-    if (diffSec < 60) return `${diffSec}s ago`;
-    const diffMin = Math.floor(diffSec / 60);
-    if (diffMin < 60) return `${diffMin}m ago`;
-    const diffHr = Math.floor(diffMin / 60);
-    if (diffHr < 24) return `${diffHr}h ago`;
-    return `${Math.floor(diffHr / 24)}d ago`;
+  let sec = typeof w?.seconds_ago === 'number' ? w.seconds_ago : NaN;
+  if (Number.isNaN(sec)) {
+    const ts = new Date(w?.last_seen || '').getTime();
+    if (Number.isNaN(ts)) return 'never';
+    sec = (Date.now() - ts) / 1000;
   }
-  const ts = parseUtcTimestamp(w);
-  if (Number.isNaN(ts)) return 'Never';
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diffSec < 15) return 'Just now';
-  if (diffSec < 60) return `${diffSec}s ago`;
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  return `${Math.floor(diffHr / 24)}d ago`;
+  sec = Math.max(0, Math.floor(sec));
+  if (sec < 15) return 'just now';
+  if (sec < 60) return `${sec}s ago`;
+  if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
+  return `${Math.floor(sec / 86400)}d ago`;
 }
+
+// Short, readable version per tool (the scanner sends raw --version output).
+function toolVersion(name, raw) {
+  const t = stripAnsi(raw);
+  const m = t.match(/v?(\d+\.\d+(?:\.\d+)?)/);
+  if (name === 'openssl') return m ? `OpenSSL ${m[1]}` : 'OpenSSL';
+  return m ? `${name} ${m[1]}` : name;
+}
+
+const WHAT_IT_DOES = [
+  'Checks Docker and Docker Compose',
+  'Checks it can reach the server',
+  'Downloads the scanner (signed in with the token in the file)',
+  'Writes .env and docker-compose.yml in the folder',
+  'Builds the image and starts the container',
+  'Waits until the scanner signs in, or shows its log',
+];
 
 export default function ScannerSetupPage({ workers = [], onRefresh, setMessage }) {
   const [targetOs, setTargetOs] = useState('windows');
   const [workerId, setWorkerId] = useState('zeno-worker-01');
   const [installDir, setInstallDir] = useState('C:\\ZenoWorker');
-  const [saasApiUrl, setSaasApiUrl] = useState(() => apiUrl('').replace(/\/+$/, ''));
+  const [serverUrl, setServerUrl] = useState(() => apiUrl('').replace(/\/+$/, ''));
+  const [info, setInfo] = useState(null);
   const [downloading, setDownloading] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
 
   useEffect(() => {
     apiFetch('/api/workers/setup-info')
-      .then((info) => {
-        if (info?.saas_api_url) setSaasApiUrl(info.saas_api_url);
+      .then((i) => {
+        setInfo(i || null);
+        if (i?.saas_api_url) setServerUrl(i.saas_api_url);
       })
-      .catch(() => {
-        // Fallback to frontend API_BASE
-      });
+      .catch(() => setInfo(null));
   }, []);
 
-  const handleOsChange = (nextOs) => {
-    setTargetOs(nextOs);
-    setInstallDir(nextOs === 'linux' ? '/opt/zeno-worker' : 'C:\\ZenoWorker');
+  const list = useMemo(() => (workers || []).map((w) => ({
+    ...w,
+    connected: isWorkerConnected(w),
+    ago: formatAgo(w),
+    tools: Object.entries(w.metadata?.tools || {})
+      .filter(([, v]) => v && (v.available === true || v.status === 'available'))
+      .map(([k, v]) => toolVersion(k, v.version)),
+    sshLogins: (w.metadata?.ssh_credentials || []).length,
+    browserLogins: Boolean(w.metadata?.cred_public_key),
+  })), [workers]);
+
+  const connected = list.filter((w) => w.connected);
+  const cleanId = workerId.replace(/[^A-Za-z0-9._-]/g, '') || 'zeno-worker-01';
+  const container = /^zeno[-_]/i.test(cleanId) ? cleanId : `zeno-${cleanId}`;
+  const isLinux = targetOs === 'linux';
+  const scriptFile = `zeno-worker-setup-${cleanId}.${isLinux ? 'sh' : 'bat'}`;
+  const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(serverUrl);
+  const containerUrl = serverUrl.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i, '$1host.docker.internal');
+  const tokenOk = info ? info.token_configured : null;
+  const bundleOk = info ? info.bundle_ready : null;
+  const canDownload = tokenOk !== false && bundleOk !== false && !downloading;
+
+  const setOs = (os) => {
+    setTargetOs(os);
+    setInstallDir(os === 'linux' ? '/opt/zeno-worker' : 'C:\\ZenoWorker');
   };
 
-  const enrichedWorkers = useMemo(() => {
-    return (workers || []).map((w) => ({
-      ...w,
-      connected: isWorkerConnected(w),
-      ago: formatAgo(w),
-      cleanVersion: stripAnsi(String(w.scanner_version || '—').split('\n')[0]),
-      availableTools: Object.entries(w.metadata?.tools || {})
-        .filter(([, v]) => v && (v.available === true || v.status === 'available'))
-        .map(([k]) => k),
-    }));
-  }, [workers]);
-
-  const connectedWorkers = enrichedWorkers.filter((w) => w.connected);
-  const isAnyConnected = connectedWorkers.length > 0;
-  const cleanWorkerId = workerId.replace(/[^A-Za-z0-9._-]/g, '') || 'zeno-worker-01';
-  const scriptFile = targetOs === 'linux'
-    ? `zeno-worker-setup-${cleanWorkerId}.sh`
-    : `zeno-worker-setup-${cleanWorkerId}.bat`;
-
-  const handleDownloadInstaller = async () => {
+  const download = async () => {
     setDownloading(true);
     try {
-      const qs = new URLSearchParams({
-        os: targetOs,
-        worker_id: cleanWorkerId,
-        install_dir: installDir,
-        api_url: saasApiUrl,
-      }).toString();
+      const qs = new URLSearchParams({ os: targetOs, worker_id: cleanId, install_dir: installDir, api_url: serverUrl }).toString();
       await apiDownload(`/api/workers/download-installer?${qs}`, scriptFile);
-      if (setMessage) {
-        setMessage({
-          type: 'ok',
-          text: `Downloaded ${scriptFile}. Run it on your scanner machine — it will automatically connect to ${saasApiUrl}.`,
-        });
-      }
+      setMessage?.({ type: 'ok', text: `Downloaded ${scriptFile}. Copy it to the scanner machine and run it.` });
     } catch (err) {
-      if (setMessage) setMessage({ type: 'error', text: err.message });
+      setMessage?.({ type: 'error', text: err.message });
     } finally {
       setDownloading(false);
     }
   };
 
-  const copyCommand = async (key, text) => {
+  const copy = async (key, text) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
-      setTimeout(() => setCopiedKey(''), 1800);
+      setTimeout(() => setCopiedKey(''), 1600);
     } catch {
-      // Clipboard not available
+      // clipboard not available
     }
   };
 
-  const commands = targetOs === 'windows'
-    ? [
-      {
-        key: 'run-bat',
-        title: '1. Run Downloaded Setup Batch File (CMD / PowerShell)',
-        desc: 'Creates install folder, writes .env with SaaS API & token, registers worker, and starts Docker container.',
-        cmd: `.\\${scriptFile}`,
-      },
-      {
-        key: 'docker-up',
-        title: '2. Start / Rebuild Worker Container (if running manually)',
-        desc: `Run inside ${installDir} (or your worker/ folder).`,
-        cmd: `cd ${installDir}\ndocker compose up -d --build`,
-      },
-      {
-        key: 'docker-logs',
-        title: '3. Verify Live Worker Logs & Heartbeat',
-        desc: 'Confirms outbound connection to SaaS and live scan activity.',
-        cmd: 'docker logs -f sslscan-worker',
-      },
-      {
-        key: 'doctor',
-        title: '4. Verify Installed Cryptographic Tools & CBOM 1.7 Readiness',
-        desc: 'Checks SSLScan 2.1.5, OpenSSL 3.5.9, testssl.sh, ssh-audit, pqcscan, API URL, and token.',
-        cmd: 'docker exec sslscan-worker python3 worker.py --doctor',
-      },
-    ]
-    : [
-      {
-        key: 'run-sh',
-        title: '1. Run Downloaded Linux Setup Script (Ubuntu 22.04 / 24.04)',
-        desc: 'Creates /opt/zeno-worker, writes 0600 .env with SaaS API & token, and registers worker immediately.',
-        cmd: `chmod +x ./${scriptFile}\nsudo ./${scriptFile}`,
-      },
-      {
-        key: 'docker-up',
-        title: '2. Start / Rebuild Docker Worker',
-        desc: `Run inside ${installDir}.`,
-        cmd: `cd ${installDir} && docker compose up -d --build`,
-      },
-      {
-        key: 'docker-logs',
-        title: '3. Watch Live Worker Logs',
-        desc: 'Confirms outbound HTTPS heartbeats and job polling.',
-        cmd: 'docker logs -f sslscan-worker',
-      },
-      {
-        key: 'doctor',
-        title: '4. Verify Installed Scanning Tools & CBOM 1.7 Readiness',
-        desc: 'Prints tool capability matrix, API URL, token status, and spool state.',
-        cmd: 'docker exec sslscan-worker python3 worker.py --doctor',
-      },
-    ];
+  const commands = [
+    { key: 'run', label: 'Run the setup file', cmd: isLinux ? `sudo bash ./${scriptFile}` : `.\\${scriptFile}`, note: isLinux ? 'In the folder where you saved it.' : 'Or double-click it. Start Docker Desktop first.' },
+    { key: 'logs', label: 'Watch the scanner log', cmd: `docker logs -f ${container}` },
+    { key: 'doctor', label: 'Check the scanner tools', cmd: `docker exec ${container} python worker.py --doctor` },
+    { key: 'restart', label: 'Restart after changing .env', cmd: `cd ${installDir}${isLinux ? ' && ' : '\n'}docker compose up -d` },
+    { key: 'stop', label: 'Stop the scanner', cmd: `docker stop ${container}` },
+  ];
 
   return (
-    <div className="eng-shell">
-      {/* Executive Hero Banner */}
-      <section className="eng-hero">
-        <div className="eng-hero-grid" aria-hidden="true" />
-        <div className="eng-hero-top">
-          <div className="eng-hero-copy">
-            <span className="eng-kicker">
-              <span className="eng-kicker-dot" />
-              02 DISCOVER · COLLECTION SETUP &amp; SCANNER AGENT
-            </span>
-            <h2>Distributed Scanner Onboarding</h2>
-
-          </div>
-          <div className="diw-hero-actions">
-            <div className={`setup-live-banner ${isAnyConnected ? 'connected' : 'waiting'}`}>
-              <span className="setup-live-dot" />
-              <div>
-                <strong>{isAnyConnected ? 'Worker Connected to SaaS' : 'No Active Worker Connected'}</strong>
-                <small>
-                  {isAnyConnected
-                    ? `${connectedWorkers.length} active scanner${connectedWorkers.length === 1 ? '' : 's'} online`
-                    : 'Download & run the setup script below to connect'}
-                </small>
-              </div>
-            </div>
-            {onRefresh && (
-              <button type="button" className="insp-hdr-btn" onClick={onRefresh}>
-                ↻ Check Connection Status
-              </button>
-            )}
-          </div>
+    <div className="esx">
+      <div className="esx-bar">
+        <div className="csx-title">
+          <span>Install a scanner inside the network you want to scan. It connects out to this server; no inbound ports.</span>
         </div>
-      </section>
+        <div className="esx-bar-right">
+          <span className={`csx-live ${connected.length ? 'is-on' : ''}`}>
+            <i />{connected.length ? `${connected.length} scanner${connected.length === 1 ? '' : 's'} connected` : 'No scanner connected'}
+          </span>
+          {onRefresh && <button type="button" className="esx-btn-ghost" onClick={onRefresh}>↻ Refresh</button>}
+        </div>
+      </div>
 
-      <div className="eng-layout">
-        {/* Left Main Setup Column */}
-        <div className="eng-main">
-          {/* Card 01: Machine Specs, Folder & Disk Space */}
-          <section className="eng-panel">
-            <div className="eng-panel-head">
-              <div className="eng-panel-title">
-                <span className="eng-badge-num">01</span>
-                <div>
-                  <h3>Machine Specifications, Install Folder &amp; Storage</h3>
-                  <p>Minimum and recommended host requirements before deploying the scanner worker.</p>
-                </div>
-              </div>
-              <span className="eng-tag">Outbound HTTPS Only</span>
+      <div className="csx-grid">
+        {/* 1. Before you start */}
+        <section className="esx-card">
+          <div className="esx-head"><span className="csx-step">1</span><h3>Before you start</h3></div>
+          <div className="csx-body">
+            <ul className="csx-req">
+              <li>
+                <strong>A machine inside the network</strong>
+                <span>It must reach the hosts and subnets you will scan.</span>
+              </li>
+              <li>
+                <strong>Docker</strong>
+                <span>Windows 10/11: Docker Desktop, started. Linux: Docker Engine with the Compose plugin.</span>
+              </li>
+              <li>
+                <strong>Outbound access to the server</strong>
+                <span>HTTPS (or the port in the server URL) to <code>{serverUrl || '—'}</code>. Nothing needs to connect in.</span>
+              </li>
+              <li>
+                <strong>About 1 GB free disk</strong>
+                <span>The scanner image is about 320 MB. Scan results are kept in the <code>scans</code> folder.</span>
+              </li>
+              <li>
+                <strong>Internet during the first build</strong>
+                <span>The build downloads the base image and the scan tools once.</span>
+              </li>
+            </ul>
+            <div className="csx-sub">What the setup file does</div>
+            <ol className="csx-steps">
+              {WHAT_IT_DOES.map((s) => <li key={s}>{s}</li>)}
+            </ol>
+          </div>
+        </section>
+
+        {/* 2. Download and run */}
+        <section className="esx-card">
+          <div className="esx-head"><span className="csx-step">2</span><h3>Download and run the setup file</h3></div>
+          <div className="csx-body">
+            <div className="esx-seg csx-seg" role="group" aria-label="Scanner machine">
+              <button type="button" className={!isLinux ? 'is-on' : ''} onClick={() => setOs('windows')}>Windows (.bat)</button>
+              <button type="button" className={isLinux ? 'is-on' : ''} onClick={() => setOs('linux')}>Linux (.sh)</button>
             </div>
 
-            <div className="setup-spec-grid">
-              <div className="setup-spec-card">
-                <span className="setup-spec-kicker">Operating System</span>
-                <strong>Ubuntu 22.04 / 24.04 LTS</strong>
-                <small>or Windows 10/11 + Docker Desktop (amd64 / arm64)</small>
-              </div>
-              <div className="setup-spec-card">
-                <span className="setup-spec-kicker">CPU &amp; Memory</span>
-                <strong>2 vCPU · 2 GB RAM</strong>
-                <small>Recommended: 4 vCPU · 4 GB RAM for subnet scans</small>
-              </div>
-              <div className="setup-spec-card">
-                <span className="setup-spec-kicker">Required Disk Space</span>
-                <strong>5 GB Free Space</strong>
-                <small>~450 MB image · ~500 MB–2 GB bundles · ~100 MB logs</small>
-              </div>
-              <div className="setup-spec-card">
-                <span className="setup-spec-kicker">Network Access</span>
-                <strong>Outbound HTTPS (443)</strong>
-                <small>Zero inbound ports opened; LAN access to target subnets</small>
-              </div>
-            </div>
-
-            <div className="setup-folder-box">
-              <div className="setup-folder-head">
-                <strong>Install Folder &amp; Space Breakdown</strong>
-                <span className="eng-mini-pill">Auto-created by setup script</span>
-              </div>
-              <div className="setup-folder-grid">
-                <div>
-                  <span>Windows Default Folder</span>
-                  <code>C:\ZenoWorker\</code>
-                  <small>Stores <code>.env</code>, <code>docker-compose.yml</code>, <code>scans\</code> (~5 GB recommended)</small>
-                </div>
-                <div>
-                  <span>Linux / Ubuntu Default Folder</span>
-                  <code>/opt/zeno-worker/</code>
-                  <small>Stores <code>.env</code> (mode 0600), <code>scans/</code>, CBOM bundles &amp; SQLite WAL</small>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Card 02: Pre-Configured Setup Batch File Download */}
-          <section className="eng-panel">
-            <div className="eng-panel-head">
-              <div className="eng-panel-title">
-                <span className="eng-badge-num">02</span>
-                <div>
-                  <h3>Download Worker Setup Script</h3>
-                  <p>Generates a ready-to-run batch/shell file pre-configured with your SaaS Server API URL and authentication token.</p>
-                </div>
-              </div>
-              <span className="eng-count-pill">Pre-configured</span>
-            </div>
-
-            <div className="setup-os-row">
-              <button
-                type="button"
-                className={`eng-method-tile ${targetOs === 'windows' ? 'active' : ''}`}
-                onClick={() => handleOsChange('windows')}
-              >
-                <div className="eng-method-top">
-                  <span className="eng-radio-ring">
-                    {targetOs === 'windows' && <span className="eng-radio-dot" />}
-                  </span>
-                  <strong>Windows Batch File (.bat)</strong>
-                </div>
-                <small>Double-click or run in CMD/PowerShell on Windows + Docker Desktop.</small>
-              </button>
-
-              <button
-                type="button"
-                className={`eng-method-tile ${targetOs === 'linux' ? 'active' : ''}`}
-                onClick={() => handleOsChange('linux')}
-              >
-                <div className="eng-method-top">
-                  <span className="eng-radio-ring">
-                    {targetOs === 'linux' && <span className="eng-radio-dot" />}
-                  </span>
-                  <strong>Linux / Ubuntu Shell Script (.sh)</strong>
-                </div>
-                <small>Run on Ubuntu 22.04/24.04 LTS VM inside your internal network.</small>
-              </button>
-            </div>
-
-            <div className="eng-grid-2" style={{ marginTop: 14 }}>
-              <label className="eng-field">
-                <span className="eng-label">Worker ID <em>*</em></span>
-                <input
-                  type="text"
-                  value={workerId}
-                  onChange={(e) => setWorkerId(e.target.value)}
-                  placeholder="e.g. dc1-scanner-01"
-                />
+            <div className="csx-fields">
+              <label>
+                <span>Scanner ID</span>
+                <input value={workerId} onChange={(e) => setWorkerId(e.target.value)} placeholder="dc1-scanner-01" />
               </label>
-              <label className="eng-field">
-                <span className="eng-label">Install Folder Path</span>
-                <input
-                  type="text"
-                  value={installDir}
-                  onChange={(e) => setInstallDir(e.target.value)}
-                />
+              <label>
+                <span>Install folder</span>
+                <input value={installDir} onChange={(e) => setInstallDir(e.target.value)} />
+              </label>
+              <label className="csx-wide">
+                <span>Server URL (as the scanner machine sees it)</span>
+                <input value={serverUrl} onChange={(e) => setServerUrl(e.target.value.trim())} />
               </label>
             </div>
+            {isLocal && (
+              <p className="csx-note">
+                <code>localhost</code> works only when the scanner runs on this same machine. The container will use{' '}
+                <code>{containerUrl}</code>. For another machine, enter this server&apos;s address.
+              </p>
+            )}
 
-            <label className="eng-field" style={{ marginTop: 14 }}>
-              <span className="eng-label">Embedded SaaS Server API URL (Auto-detected)</span>
-              <input
-                type="text"
-                value={saasApiUrl}
-                onChange={(e) => setSaasApiUrl(e.target.value)}
-              />
-            </label>
-
-            <div className="setup-download-bar">
+            <div className="csx-download">
               <div>
                 <strong>{scriptFile}</strong>
-                <small className="muted" style={{ display: 'block' }}>
-                  Includes <code>SSLSCAN_API_URL={saasApiUrl}</code> + pre-authorized <code>WORKER_TOKEN</code> + instant SaaS heartbeat test.
-                </small>
+                <span>Container <code>{container}</code></span>
               </div>
-              <button
-                type="button"
-                className="eng-submit-btn"
-                style={{ width: 'auto', padding: '0 22px', whiteSpace: 'nowrap' }}
-                disabled={downloading}
-                onClick={handleDownloadInstaller}
-              >
-                <span>{downloading ? 'Generating…' : `Download ${targetOs === 'linux' ? '.sh' : '.bat'} Setup`}</span>
-                <span aria-hidden="true">&#8595;</span>
+              <button type="button" className="esx-btn-primary" disabled={!canDownload} onClick={download}>
+                {downloading ? 'Preparing…' : 'Download ↓'}
               </button>
             </div>
-          </section>
+            <p className="csx-warn">
+              The file holds the scanner sign-in token. Send it only to the scanner machine and delete it after setup.
+            </p>
 
-          {/* Card 03: Step-by-Step Commands */}
-          <section className="eng-panel">
-            <div className="eng-panel-head">
-              <div className="eng-panel-title">
-                <span className="eng-badge-num">03</span>
-                <div>
-                  <h3>Setup &amp; Verification Commands</h3>
-                  <p>Run these commands on your scanner host after downloading the setup file.</p>
-                </div>
-              </div>
-              <span className="eng-count-pill">{targetOs === 'linux' ? 'Bash' : 'PowerShell / CMD'}</span>
-            </div>
-
-            <div className="setup-cmd-list">
-              {commands.map((item) => (
-                <div className="setup-cmd-card" key={item.key}>
-                  <div className="setup-cmd-head">
-                    <div>
-                      <strong>{item.title}</strong>
-                      <small>{item.desc}</small>
-                    </div>
-                    <button
-                      type="button"
-                      className="setup-copy-btn"
-                      onClick={() => copyCommand(item.key, item.cmd)}
-                    >
-                      {copiedKey === item.key ? '✓ Copied' : 'Copy'}
+            <div className="csx-sub">Commands on the scanner machine</div>
+            <div className="csx-cmds">
+              {commands.map((c) => (
+                <div className="csx-cmd" key={c.key}>
+                  <div className="csx-cmd-top">
+                    <span>{c.label}</span>
+                    <button type="button" className="arx-link" onClick={() => copy(c.key, c.cmd)}>
+                      {copiedKey === c.key ? '✓ Copied' : 'Copy'}
                     </button>
                   </div>
-                  <pre className="setup-cmd-pre"><code>{item.cmd}</code></pre>
+                  <pre>{c.cmd}</pre>
+                  {c.note && <small>{c.note}</small>}
                 </div>
               ))}
             </div>
-          </section>
-        </div>
+          </div>
+        </section>
 
-        {/* Right Sticky Live Worker Connection Status Rail */}
-        <aside className="eng-rail">
-          <div className="eng-rail-card">
-            <div className="eng-rail-head">
-              <span className="eng-rail-kicker">LIVE SAAS CONNECTION MONITOR</span>
-              <h4>{isAnyConnected ? 'Scanner Connected' : 'Awaiting Connection'}</h4>
-              <div className="eng-rail-chips">
-                <span className={`setup-status-chip ${isAnyConnected ? 'connected' : 'offline'}`}>
-                  <span className="setup-status-dot" />
-                  {isAnyConnected ? `${connectedWorkers.length} Connected` : '0 Connected'}
-                </span>
-                <span className="eng-chip eng-chip-model">{enrichedWorkers.length} Registered</span>
-              </div>
-            </div>
+        {/* 3. Scanners */}
+        <section className="esx-card">
+          <div className="esx-head">
+            <span className="csx-step">3</span><h3>Scanners</h3>
+            <span className="esx-num">{list.length}</span>
+          </div>
+          <div className="csx-body">
+            <ul className="csx-check">
+              <li className={tokenOk ? 'ok' : tokenOk === false ? 'bad' : ''}>
+                {tokenOk ? '✓' : tokenOk === false ? '✕' : '○'} Scanner token set on the server
+              </li>
+              <li className={bundleOk ? 'ok' : bundleOk === false ? 'bad' : ''}>
+                {bundleOk ? '✓' : bundleOk === false ? '✕' : '○'} Scanner files available to download{info?.bundle_files ? ` (${info.bundle_files} files)` : ''}
+              </li>
+              <li className={connected.length ? 'ok' : ''}>
+                {connected.length ? '✓' : '○'} A scanner signed in within the last 5 minutes
+              </li>
+            </ul>
 
-            {enrichedWorkers.length === 0 ? (
-              <div className="start-empty" style={{ padding: '22px 14px' }}>
-                <h4 style={{ margin: '0 0 4px', fontSize: 14 }}>No Workers Registered Yet</h4>
-                <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
-                  Download &amp; run the setup batch file. As soon as it sends its first heartbeat,
-                  it will appear here as <strong>Connected</strong> (auto-refreshes every 5s).
-                </p>
+            {list.length === 0 ? (
+              <div className="csx-empty">
+                No scanner has signed in yet. After the setup file finishes, the scanner appears here within a minute.
               </div>
             ) : (
-              <div className="setup-worker-list">
-                {enrichedWorkers.map((w) => (
-                  <div className={`setup-worker-item ${w.connected ? 'connected' : 'offline'}`} key={w.id}>
-                    <div className="setup-worker-top">
+              <div className="csx-workers">
+                {list.map((w) => (
+                  <div className={`csx-worker ${w.connected ? 'is-on' : ''}`} key={w.id}>
+                    <div className="csx-worker-top">
                       <strong>{w.id}</strong>
-                      <span className={`setup-status-chip ${w.connected ? 'connected' : 'offline'}`}>
-                        <span className="setup-status-dot" />
-                        {w.connected ? 'Connected' : 'Offline'}
-                      </span>
+                      <span className={`csx-pill ${w.connected ? 'is-on' : ''}`}>{w.connected ? 'Connected' : 'Offline'}</span>
                     </div>
-                    <div className="setup-worker-meta">
-                      <div><span>Host:</span> <code>{w.hostname || '—'}</code></div>
-                      <div><span>Docker:</span> <strong>{w.docker_available ? 'Available' : 'Not Detected'}</strong></div>
-                      <div><span>Last Seen:</span> <strong>{w.ago}</strong></div>
-                      <div><span>Scanner:</span> <small>{w.cleanVersion}</small></div>
-                    </div>
-                    {w.availableTools.length > 0 && (
-                      <div className="setup-tool-chips">
-                        {w.availableTools.map((t) => (
-                          <span key={t} className="start-target-type">{t}</span>
-                        ))}
+                    <dl>
+                      <dt>Last seen</dt><dd>{w.ago}</dd>
+                      <dt>Machine</dt><dd><code>{w.hostname || '—'}</code></dd>
+                      {w.metadata?.last_scan_id && (<><dt>Last scan</dt><dd>{w.metadata.last_scan_id}</dd></>)}
+                      <dt>SSH logins</dt>
+                      <dd>
+                        {w.sshLogins ? `${w.sshLogins} saved on scanner` : 'none saved'}
+                        {w.browserLogins ? ' · form logins on' : ''}
+                      </dd>
+                    </dl>
+                    {w.tools.length > 0 && (
+                      <div className="csx-tools">
+                        {w.tools.map((t) => <span key={t}>{t}</span>)}
                       </div>
                     )}
                   </div>
                 ))}
               </div>
             )}
-
-            <div className="eng-rail-section">
-              <span className="eng-rail-subtitle">Connection Checklist</span>
-              <ul className="eng-checklist">
-                <li className="ok">
-                  <span className="eng-check-dot">✓</span>
-                  SaaS API endpoint embedded in script
-                </li>
-                <li className={isAnyConnected ? 'ok' : ''}>
-                  <span className="eng-check-dot">{isAnyConnected ? '✓' : '○'}</span>
-                  Worker heartbeat received (within 5 min)
-                </li>
-                <li className={connectedWorkers.some((w) => w.docker_available) ? 'ok' : ''}>
-                  <span className="eng-check-dot">{connectedWorkers.some((w) => w.docker_available) ? '✓' : '○'}</span>
-                  Docker runtime verified on scanner host
-                </li>
-              </ul>
-            </div>
           </div>
-        </aside>
+        </section>
       </div>
     </div>
   );

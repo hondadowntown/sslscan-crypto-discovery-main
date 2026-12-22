@@ -6,6 +6,8 @@ import {
   defaultScopesForModel,
   INITIAL_SCOPE_FORM,
   sevBadge,
+  SSH_LOGIN_TYPES,
+  NETWORK_DEVICE_TYPES,
 } from './utils/uiHelpers.js';
 import OverviewPage from './pages/OverviewPage.jsx';
 import ExecutiveDashboardNewView from './pages/ExecutiveDashboardNewView.jsx';
@@ -42,7 +44,9 @@ import {
   DependencyGraphView,
 } from './pages/CryptographicInventoryViews.jsx';
 import Sidebar from './components/Sidebar.jsx';
+import { encryptForScanner } from './utils/scannerCrypto.js';
 import ScanInspectDrawer from './components/ScanInspectDrawer.jsx';
+import { DocumentationView, MethodologyView, SupportView } from './pages/HelpPages.jsx';
 
 const NAV_DEFINE = [
   { id: 'new', label: 'Engagement & Scope' },
@@ -90,6 +94,13 @@ const NAV_ADMIN = [
   { id: 'settings', label: 'Settings' },
 ];
 
+const NAV_HELP = [
+  { id: 'user_guide', label: 'User Guide' },
+  { id: 'methodology', label: 'Methodology' },
+  { id: 'documentation', label: 'Documentation' },
+  { id: 'support', label: 'Support' },
+];
+
 const STAGES = [
   { id: 'define', label: 'Define', defaultTab: 'new' },
   { id: 'discover', label: 'Discover', defaultTab: 'assets' },
@@ -102,7 +113,6 @@ const NAV_OVERVIEW = [
   { id: 'overview', label: 'Executive Dashboard' },
   { id: 'ov_quantum_readiness', label: 'Quantum Readiness Dashboard' },
   { id: 'ov_assessment_coverage', label: 'Assessment Coverage Dashboard' },
-  { id: 'user_guide', label: 'User Guide' },
 ];
 
 const ALL_TABS = [
@@ -114,6 +124,7 @@ const ALL_TABS = [
   ...NAV_DESIGN.map((t) => ({ ...t, group: '04 Design', stage: 'design' })),
   ...NAV_DRIVE.map((t) => ({ ...t, group: '05 Drive', stage: 'drive' })),
   ...NAV_ADMIN.map((t) => ({ ...t, group: '06 Administration', stage: 'admin' })),
+  ...NAV_HELP.map((t) => ({ ...t, group: 'Help & Support', stage: 'admin' })),
 ];
 
 const LIGHT_POLL_MS = 5000;
@@ -130,7 +141,7 @@ function terminalScanMap(scanList) {
 }
 
 function getTabFromHash() {
-  const hash = window.location.hash.replace(/^#\/?/, '').trim();
+  const hash = window.location.hash.replace(/^#\/?/, '').trim().split('/')[0];
   return ALL_TABS.some((t) => t.id === hash) ? hash : 'overview';
 }
 
@@ -207,7 +218,10 @@ export default function App() {
       executive_dashboard: ['overview', 'ov-exec'],
       quantum_readiness: ['ov_quantum_readiness', 'ov-qreadiness'],
       assessment_coverage: ['ov_assessment_coverage', 'ov-coverage'],
-      user_guide: ['user_guide', 'ov-guide'],
+      user_guide: ['user_guide', 'help-guide'],
+      methodology: ['methodology', 'help-method'],
+      documentation: ['documentation', 'help-docs'],
+      support: ['support', 'help-support'],
       create_assessment: ['new', 'define-scope'],
       collection_setup: ['setup', 'disc-setup'],
       scan_jobs: ['start', 'disc-run'],
@@ -268,7 +282,6 @@ export default function App() {
   const [historyPage, setHistoryPage] = useState(1);
   const [historyPageSize, setHistoryPageSize] = useState(10);
   const [rescanningId, setRescanningId] = useState('');
-  const [deletingId, setDeletingId] = useState('');
   const [assets, setAssets] = useState([]);
   const [risks, setRisks] = useState([]);
   const [workers, setWorkers] = useState([]);
@@ -520,7 +533,10 @@ export default function App() {
           ip_address: target,
           asset_name: it.asset_name || '',
           asset_type: it.asset_type || 'Auto-detect',
-          service_ports: it.port && Number(it.port) > 0 ? String(it.port) : '',
+          service_ports: Array.isArray(it.probe_ports) && it.probe_ports.length
+            ? it.probe_ports.join(', ')
+            : it.port && Number(it.port) > 0 ? String(it.port) : '',
+          type_params: it.type_params && typeof it.type_params === 'object' ? it.type_params : {},
         });
       }
     }
@@ -553,14 +569,20 @@ export default function App() {
     setScopes(defaultScopesForModel(INITIAL_SCOPE_FORM.deployment_model));
   }
 
+  // The online scanner that can open logins typed in the scope form (it publishes a public key).
+  function getLoginKey() {
+    const w = workers.find((x) => (typeof x.connected === 'boolean' ? x.connected : String(x.status || '').toLowerCase() === 'online')
+      && x.metadata?.cred_public_key && x.metadata?.cred_key_id);
+    return w ? { scanner: w.id, pem: w.metadata.cred_public_key, keyId: w.metadata.cred_key_id } : null;
+  }
+
   async function handleStartScan(e) {
     e.preventDefault();
     setMessage(null);
     try {
       const items = [];
-      const selectedEngines = Array.isArray(scopeForm.discovery_engines) && scopeForm.discovery_engines.length
-        ? scopeForm.discovery_engines
-        : ['tls_handshake', 'x509_certificates', 'pqc_groups', 'service_banners'];
+      // Network checks only; access-based checks are not available in the scanner yet.
+      const selectedEngines = ['tls_handshake', 'x509_certificates', 'pqc_groups', 'service_banners'];
       const ec = scopeForm.engine_configs || {};
       const authCfg = ec.authenticated || {};
       const cloudCfg = ec.cloud || {};
@@ -665,13 +687,39 @@ export default function App() {
             if (!target) {
               throw new Error(`Scope ${sIdx + 1}: Each individual asset requires an IP Address / FQDN.`);
             }
-            const ports = String(asset.service_ports || '')
-              .split(',')
+            // One scan per host: the scanner checks the listed ports (or its full list when empty).
+            const ports = [...new Set(String(asset.service_ports || '')
+              .split(/[\s,;]+/)
               .map((p) => Number(p.trim()))
-              .filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535);
-            const portList = ports.length ? ports : [0];
+              .filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535))];
+            const typeParams = Object.fromEntries(
+              Object.entries(asset.type_params || {}).filter(([, v]) => String(v || '').trim() && v !== 'Any engine' && v !== 'Not set')
+            );
+            // SSH login for this host. A typed password / key is encrypted here, in the browser, for the scanner;
+            // only the ciphertext and the username leave the page.
+            const sl = asset.ssh_login;
+            const clearLogin = () => { delete typeParams.ssh_login_enc; delete typeParams.ssh_login_user; delete typeParams.ssh_credential; };
+            if (!SSH_LOGIN_TYPES.has(asset.asset_type) || sl?.remove) {
+              clearLogin();
+            } else if (sl?.method === 'scanner' && sl.name) {
+              clearLogin();
+              typeParams.ssh_credential = sl.name;
+            } else if (sl && sl.method !== 'scanner' && String(sl.secret || '').trim()) {
+              const username = String(sl.username || '').trim();
+              if (!username) throw new Error(`${target}: enter the username for the SSH login.`);
+              if (NETWORK_DEVICE_TYPES.has(asset.asset_type) && !typeParams.device_os) {
+                throw new Error(`${target}: choose the Device OS so the scanner knows which read-only commands to run.`);
+              }
+              const key = getLoginKey();
+              if (!key) throw new Error('No scanner is online to encrypt the SSH login for. Start the scanner and try again.');
+              const secret = { username, port: Number(sl.port) || 22, ...(sl.method === 'key' ? { private_key: sl.secret } : { password: sl.secret }) };
+              clearLogin();
+              typeParams.ssh_login_enc = await encryptForScanner(key.pem, key.keyId, secret);
+              typeParams.ssh_login_user = username;
+            }
 
-            for (const port of portList) {
+            {
+              const port = 0;
               items.push({
                 application_name: scopeForm.application_name,
                 environment: scopeForm.environment,
@@ -686,7 +734,9 @@ export default function App() {
                 ip_address: target,
                 hostname: target,
                 asset_type: asset.asset_type,
-                service_ports: port > 0 ? String(port) : 'auto',
+                service_ports: ports.length ? ports.join(', ') : 'auto',
+                probe_ports: ports,
+                type_params: typeParams,
                 port,
                 timeout: scopeForm.timeout,
                 certificate: scopeForm.certificate,
@@ -776,10 +826,10 @@ export default function App() {
       });
       setMessage({
         type: 'ok',
-        text: 'Business priorities & authorization saved. Ready to run scan.',
+        text: 'Business priorities & authorization saved. Review the architecture, then run the scan.',
       });
       await loadAll();
-      navigate('start', 'disc-run');
+      navigate('architecture', 'define-arch');
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
     }
@@ -848,6 +898,37 @@ export default function App() {
     }
   }
 
+  // Scan one host again with a read-only login. A typed password / key is encrypted here,
+  // in the browser, for the online scanner; only the ciphertext and the username are sent.
+  async function handleRescanWithLogin(scanId, f) {
+    setMessage(null);
+    try {
+      if (!scanId) throw new Error('No earlier scan found for this host.');
+      const login = {};
+      if (f.system === 'windows') login.host_os = 'windows';
+      if (f.system === 'device') login.device_os = f.deviceOs;
+      if (f.method === 'scanner') {
+        login.ssh_credential = f.savedName;
+      } else {
+        const key = getLoginKey();
+        if (!key) throw new Error('No scanner is online to encrypt the login for. Start the scanner and try again.');
+        const secret = { username: f.username, port: f.port || 22, ...(f.method === 'key' ? { private_key: f.secret } : { password: f.secret }) };
+        login.ssh_login_enc = await encryptForScanner(key.pem, key.keyId, secret);
+        login.ssh_login_user = f.username;
+      }
+      const created = await apiFetch(`/api/scans/${scanId}/rescan-with-login`, {
+        method: 'POST',
+        body: JSON.stringify({ host: f.host, asset_type: f.asset_type, login }),
+      });
+      setMessage({ type: 'ok', text: `Scan ${created.id} queued for ${created.host} with the login. Results appear here when it finishes.` });
+      await loadAll();
+      return true;
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+      return false;
+    }
+  }
+
   function loadScanIntoForm(scan) {
     const meta = scan.asset_metadata || scan.request?.asset_metadata || {};
     const opts = scan.request_options || scan.request || {};
@@ -881,22 +962,6 @@ export default function App() {
     setSelectedScan(null);
     navigate('new');
     setMessage({ type: 'ok', text: `Loaded fields from scan ${scan.id} into Scan Scope Configuration.` });
-  }
-
-  async function handleDeleteScan(id) {
-    if (!window.confirm(`Delete scan ${id}?`)) return;
-    setMessage(null);
-    setDeletingId(id);
-    try {
-      await apiFetch(`/api/scans/${id}`, { method: 'DELETE' });
-      if (selectedScan?.id === id) setSelectedScan(null);
-      setMessage({ type: 'ok', text: `Scan ${id} deleted.` });
-      await loadAll();
-    } catch (err) {
-      setMessage({ type: 'error', text: err.message });
-    } finally {
-      setDeletingId('');
-    }
   }
 
   async function updateTreatment(riskId, state) {
@@ -1005,15 +1070,17 @@ export default function App() {
             <div className="app-title-row">
               <h1>{currentTab.label}</h1>
               {(() => {
-                const onlineWorkers = workers.filter((w) =>
+                const online = workers.filter((w) =>
                   typeof w.connected === 'boolean'
                     ? w.connected
                     : String(w.status || '').toLowerCase() === 'online'
-                ).length;
+                );
+                if (!online.length) return null;
+                const names = online.map((w) => w.name || w.id || w.hostname).filter(Boolean).join(', ');
                 return (
-                  <span className={`app-worker-pill ${onlineWorkers > 0 ? 'online' : ''}`}>
+                  <span className="app-worker-pill online" title={names}>
                     <span className="app-worker-dot" />
-                    {onlineWorkers > 0 ? `${onlineWorkers} Scanner Online` : 'No Scanner Online'}
+                    Scanner online: <strong className="app-worker-name">{names}</strong>
                   </span>
                 );
               })()}
@@ -1022,35 +1089,6 @@ export default function App() {
 
           </div>
 
-          <div className="app-topbar-right">
-            <div className="app-org-chip">
-              <span className="app-org-mark" aria-hidden="true">ZQ</span>
-              <div>
-                <strong>Zeno Quantum Clarity</strong>
-                <small>Post-Quantum Discovery</small>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              className="app-avatar-btn"
-              onClick={() => setShowAccountDrawer(true)}
-              title="Account & Settings"
-            >
-              {(loginForm.username || 'AD').slice(0, 2).toUpperCase()}
-            </button>
-
-            {autoLogin !== 'on' && (
-            <button type="button" className="app-signout-btn" onClick={handleLogout} title="Sign out">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                <polyline points="16 17 21 12 16 7" />
-                <line x1="21" y1="12" x2="9" y2="12" />
-              </svg>
-              Sign out
-            </button>
-            )}
-          </div>
         </div>
 
         {tab === 'overview' && (
@@ -1084,6 +1122,10 @@ export default function App() {
           />
         )}
 
+        {tab === 'methodology' && <MethodologyView onNavigate={navigate} />}
+        {tab === 'documentation' && <DocumentationView />}
+        {tab === 'support' && <SupportView workers={workers} scans={scans} onNavigate={navigate} />}
+
         {tab === 'user_guide' && (
           <UserGuideView
             enterpriseData={enterpriseDashboard}
@@ -1104,6 +1146,10 @@ export default function App() {
             onCancelEdit={handleCancelEditScope}
             onDeleteScope={handleDeleteScope}
             handleStartScan={handleStartScan}
+            loginKey={getLoginKey()}
+            sshLogins={[...new Set(workers
+              .filter((w) => (typeof w.connected === 'boolean' ? w.connected : String(w.status || '').toLowerCase() === 'online'))
+              .flatMap((w) => (Array.isArray(w.metadata?.ssh_credentials) ? w.metadata.ssh_credentials : [])))]}
           />
         )}
 
@@ -1121,7 +1167,7 @@ export default function App() {
           <ArchitectureDiwsPage
             savedScopes={savedScopes}
             assets={assets}
-            workers={workers}
+            scans={scans}
             activeScopeId={activeScopeId}
             setActiveScopeId={setActiveScopeId}
             inspectScan={inspectScan}
@@ -1135,6 +1181,12 @@ export default function App() {
             startingScopes={startingScopes}
             onStartScopes={handleStartSavedScopes}
             onDeleteScope={handleDeleteScope}
+            onRescanWithLogin={handleRescanWithLogin}
+            scans={scans}
+            assets={assets}
+            workers={workers}
+            loginKey={getLoginKey()}
+            inspectScan={inspectScan}
             navigate={navigate}
           />
         )}
@@ -1151,11 +1203,9 @@ export default function App() {
             historyPageSize={historyPageSize}
             setHistoryPageSize={setHistoryPageSize}
             rescanningId={rescanningId}
-            deletingId={deletingId}
             inspectScan={inspectScan}
             handleRescan={handleRescan}
             loadScanIntoForm={loadScanIntoForm}
-            handleDeleteScan={handleDeleteScan}
           />
         )}
 
@@ -1281,8 +1331,6 @@ export default function App() {
         <ScanInspectDrawer
           selectedScan={selectedScan}
           onClose={() => setSelectedScan(null)}
-          deletingId={deletingId}
-          handleDeleteScan={handleDeleteScan}
           apiDownload={apiDownload}
           setMessage={setMessage}
         />

@@ -84,6 +84,46 @@ function columnsFor(tabId, sample) {
     .map((k) => ({ key: k, label: k.replace(/_/g, ' ') }));
 }
 
+const TYPE_CHECK_STATUS = {
+  ok: { label: 'OK', cls: 'is-ok' },
+  risk: { label: 'Risk', cls: 'is-risk' },
+  unknown: { label: 'No answer', cls: 'is-unknown' },
+  not_checked: { label: 'Not checked', cls: 'is-off' },
+  info: { label: 'Info', cls: 'is-info' },
+};
+
+// Checks the scanner ran because of what the host is (its asset type): STARTTLS, JWT keys, DNSSEC, limits.
+function TypeChecks({ checks }) {
+  const items = checks?.items || [];
+  if (!items.length) return null;
+  return (
+    <section className="insp-typechecks">
+      <h5>Checks for this host type{checks.asset_type ? ` · ${checks.asset_type}` : ''}</h5>
+      <ul>
+        {items.map((it, i) => {
+          const st = TYPE_CHECK_STATUS[it.status] || TYPE_CHECK_STATUS.unknown;
+          return (
+            <li key={i}>
+              <span className={`insp-tc-badge ${st.cls}`}>{st.label}</span>
+              <div>
+                <strong>{it.title}</strong>
+                <small>{it.summary}</small>
+                {it.source && <code>{it.source}</code>}
+                {Array.isArray(it.details) && it.details.length > 0 && (
+                  <details className="insp-tc-details">
+                    <summary>Show {it.details.length} line{it.details.length === 1 ? '' : 's'}</summary>
+                    <ul>{it.details.map((d, j) => <li key={j}><code>{d}</code></li>)}</ul>
+                  </details>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function OverviewSummary({ job, tabs }) {
   if (!job) return null;
   const count = (id) => tabs.find((t) => t.id === id)?.count ?? 0;
@@ -135,8 +175,6 @@ function stateBadgeClass(state) {
 export default function ScanInspectDrawer({
   selectedScan,
   onClose,
-  deletingId,
-  handleDeleteScan,
   apiDownload,
   setMessage,
 }) {
@@ -259,14 +297,6 @@ export default function ScanInspectDrawer({
                 }
               >
                 CBOM 1.6
-              </button>
-              <button
-                type="button"
-                className="insp-hdr-danger"
-                disabled={deletingId === selectedScan.id}
-                onClick={() => handleDeleteScan(selectedScan.id)}
-              >
-                {deletingId === selectedScan.id ? 'Deleting…' : 'Delete'}
               </button>
               <button type="button" className="insp-hdr-close" onClick={onClose} aria-label="Close">
                 ✕
@@ -436,7 +466,10 @@ export default function ScanInspectDrawer({
               </div>
 
               {activeTab.id === 'overview' ? (
-                <OverviewSummary job={workspace?.job || activeTab.items?.[0]} tabs={tabs} />
+                <>
+                  <OverviewSummary job={workspace?.job || activeTab.items?.[0]} tabs={tabs} />
+                  <TypeChecks checks={res?.type_checks} />
+                </>
               ) : filteredItems.length === 0 ? (
                 <div className="insp-warn-banner" style={{ marginBottom: 0 }}>
                   <div>

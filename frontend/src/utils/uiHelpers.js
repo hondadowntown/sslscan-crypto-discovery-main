@@ -1,4 +1,29 @@
-export const ASSET_TYPES = ['Auto-detect', 'Server', 'Network', 'Database', 'Storage', 'Endpoint', 'CCTV', 'Firewall', 'Switch', 'Load Balancer', 'Other'];
+export const ASSET_TYPES = [
+  'Auto-detect',
+  'Web / App Server',
+  'Server',
+  'VPN Gateway',
+  'Load Balancer / Proxy',
+  'API Gateway',
+  'Firewall',
+  'Router / Switch',
+  'Database',
+  'Mail Server',
+  'Message Broker',
+  'File Transfer (SFTP / FTPS)',
+  'DNS Server',
+  'VoIP / Unified Comms',
+  'Directory / Identity',
+  'PKI / HSM / KMS',
+  'Container / Kubernetes',
+  'Virtualization',
+  'Storage / File Server',
+  'Endpoint / Workstation',
+  'IoT / Camera',
+  'OT / ICS / SCADA',
+  'Payment / POS / ATM',
+  'Other',
+];
 export const DEPLOYMENT_MODELS = ['On-premises', 'Cloud', 'Hybrid'];
 export const CLOUD_HOSTING_PLATFORMS = [
   'Oracle Cloud (OCI)',
@@ -33,6 +58,65 @@ export const EMPTY_INFRA_ASSET = {
   asset_name: '',
   asset_type: 'Auto-detect',
   service_ports: '',
+  type_params: {},
+};
+
+// Ports to check and the one optional input each host type needs. Auto-detect / Other use the scanner's full list.
+export const DB_ENGINE_PORTS = {
+  PostgreSQL: [5432],
+  'MySQL / MariaDB': [3306],
+  'Microsoft SQL Server': [1433],
+  Oracle: [1521, 2484],
+  MongoDB: [27017],
+  Redis: [6379, 6380],
+};
+// Host types that can take an optional read-only SSH login. Auto-detect is left out on purpose: a login
+// is never sent to a host whose type (Linux, Windows, appliance...) is not known.
+export const SSH_LOGIN_TYPES = new Set([
+  'VPN Gateway', 'Firewall', 'Router / Switch', 'Web / App Server', 'Server', 'Load Balancer / Proxy', 'API Gateway', 'Database', 'Mail Server',
+  'Message Broker', 'File Transfer (SFTP / FTPS)', 'DNS Server', 'Directory / Identity', 'PKI / HSM / KMS',
+  'Container / Kubernetes', 'Storage / File Server', 'Endpoint / Workstation', 'Other',
+]);
+
+// Network devices: the OS decides which read-only commands the scanner runs after an SSH login.
+export const DEVICE_OS_OPTIONS = [
+  'Cisco IOS / IOS-XE', 'Cisco ASA', 'FortiGate (FortiOS)', 'Palo Alto (PAN-OS)', 'Juniper (Junos)', 'MikroTik (RouterOS)', 'Linux',
+];
+export const NETWORK_DEVICE_TYPES = new Set(['VPN Gateway', 'Firewall', 'Router / Switch']);
+const DEVICE_OS_FIELD = { key: 'device_os', label: 'Device OS', options: ['Not set', ...DEVICE_OS_OPTIONS] };
+
+export const ASSET_TYPE_PROFILES = {
+  'Web / App Server': { ports: [443, 8443, 9443, 80, 8080] },
+  Server: { ports: [22, 443] },
+  'VPN Gateway': { ports: [443, 4433, 10443, 1194, 1723], field: DEVICE_OS_FIELD },
+  'Load Balancer / Proxy': { ports: [443, 8443, 80] },
+  'API Gateway': {
+    ports: [443, 8443, 9443, 8000, 8080],
+    field: { key: 'jwks_url', label: 'JWKS URL', placeholder: 'JWKS / OIDC URL (optional)' },
+  },
+  Firewall: { ports: [22, 443, 8443, 4443], field: DEVICE_OS_FIELD },
+  'Router / Switch': { ports: [22, 443, 8443], field: DEVICE_OS_FIELD },
+  Database: {
+    ports: [5432, 3306, 1433, 1521, 2484, 27017, 6379],
+    field: { key: 'db_engine', label: 'Engine', options: ['Any engine', ...Object.keys(DB_ENGINE_PORTS)] },
+  },
+  'Mail Server': { ports: [25, 465, 587, 993, 995, 143, 110] },
+  'Message Broker': { ports: [9093, 9092, 5671, 5672, 8883, 1883] },
+  'File Transfer (SFTP / FTPS)': { ports: [22, 990, 21] },
+  'DNS Server': {
+    ports: [53, 853],
+    field: { key: 'dns_zone', label: 'DNS zone', placeholder: 'Zone, e.g. example.com' },
+  },
+  'VoIP / Unified Comms': { ports: [5061, 443] },
+  'Directory / Identity': { ports: [636, 389, 3269, 3268, 443] },
+  'PKI / HSM / KMS': { ports: [443, 5696, 8200, 8443] },
+  'Container / Kubernetes': { ports: [6443, 443, 10250] },
+  Virtualization: { ports: [443, 902, 5989] },
+  'Storage / File Server': { ports: [443, 22, 445] },
+  'Endpoint / Workstation': { ports: [3389, 22, 443] },
+  'IoT / Camera': { ports: [443, 80, 554, 8443] },
+  'OT / ICS / SCADA': { ports: [4840, 443] },
+  'Payment / POS / ATM': { ports: [443, 8443] },
 };
 
 export function createEmptyScope(hostingPlatform = 'On-premises') {

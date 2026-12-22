@@ -1,550 +1,445 @@
-import React, { useMemo, useState } from 'react';
-import { sevBadge } from '../utils/uiHelpers.js';
+import React, { useEffect, useMemo, useState } from 'react';
+import { DEVICE_OS_OPTIONS } from '../utils/uiHelpers.js';
+import { POSTURE, buildScopeView, fmtDate } from '../utils/scopeView.js';
+
+const SYSTEMS = [
+  { id: 'linux', label: 'Linux' },
+  { id: 'windows', label: 'Windows' },
+  { id: 'device', label: 'Network device' },
+];
+const DEVICE_TYPES = ['Firewall', 'VPN Gateway', 'Router / Switch'];
+const DEVICE_OS = (DEVICE_OS_OPTIONS || []).filter((o) => o && o !== 'Not set' && o !== 'Linux');
+
+// What the read-only login lets the scanner read, per system (matches what the scanner collects).
+const LOGIN_ADDS = {
+  linux: [
+    'OpenSSL / GnuTLS / NSS versions and the system crypto policy',
+    'sshd_config algorithms and SSH host keys (type and size)',
+    'nginx / Apache / HAProxy TLS settings',
+    'Certificates on disk: algorithm, key size, expiry (never private keys)',
+    'VPN config: strongSwan, Libreswan, OpenVPN',
+    'Database encryption: Oracle sqlnet.ora, SQL Server mssql.conf',
+  ],
+  windows: [
+    'Schannel: enabled TLS / SSL versions',
+    'Cipher suites and curves (incl. ML-KEM)',
+    'Certificates in LocalMachine\\My: algorithm, key size, expiry',
+    'IIS bindings, .NET strong-crypto, RDP security layer',
+    'SQL Server: Force Encryption, certificate, version',
+    'Oracle Native Network Encryption settings',
+  ],
+  device: [
+    'IKE / IPsec proposals: encryption, integrity, DH groups',
+    'IKEv1 or aggressive mode still in use',
+    'Post-quantum (ML-KEM) key exchange configured or not',
+    'Firmware version',
+    'SNMP version (v1/v2c community strings flagged)',
+  ],
+};
+
+const NEEDS = {
+  linux: {
+    text: 'A normal user with no sudo or admin groups, and SSH (port 22) open from the scanner.',
+    cmd: 'sudo useradd -m -s /bin/bash zeno-ro\nsudo passwd zeno-ro',
+    guide: 'read-only-user',
+  },
+  windows: {
+    text: 'OpenSSH Server on the Windows host and a local user that is not an administrator.',
+    cmd: 'Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0\nStart-Service sshd; Set-Service sshd -StartupType Automatic\nNew-LocalUser zeno-ro',
+    guide: 'windows-read-only',
+  },
+  device: {
+    text: 'A read-only admin account on the device with SSH enabled, and the Device OS chosen below.',
+    cmd: '',
+    guide: 'device-read-only',
+  },
+};
+
+const EMPTY_LOGIN = { system: 'linux', deviceType: 'Firewall', deviceOs: '', method: 'password', username: '', secret: '', port: 22, savedName: '' };
+
+function guessSystem(type) {
+  const t = String(type || '').toLowerCase();
+  if (/vpn|firewall|router|network/.test(t)) return 'device';
+  return 'linux';
+}
 
 export default function StartScansPage({
   savedScopes,
+  scans,
+  assets,
+  workers,
+  loginKey,
   startingScopes,
   onStartScopes,
   onDeleteScope,
+  onRescanWithLogin,
+  inspectScan,
   navigate,
 }) {
+  const [activeId, setActiveId] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
-  const [inspectedId, setInspectedId] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [target, setTarget] = useState(null); // host chosen for a login re-scan
+  const [login, setLogin] = useState(EMPTY_LOGIN);
+  const [sending, setSending] = useState(false);
+  const [hostQuery, setHostQuery] = useState('');
 
-  const filteredScopes = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return (savedScopes || []).filter((s) => {
-      if (statusFilter !== 'ALL' && String(s.status || '').toUpperCase() !== statusFilter) {
-        return false;
+  const views = useMemo(
+    () => (savedScopes || []).map((s) => buildScopeView(s, scans, assets)),
+    [savedScopes, scans, assets],
+  );
+  const view = views.find((v) => v.scope.id === activeId) || views[0] || null;
+  const scanned = (v) => Boolean(v?.latestScan) || String(v?.scope.status || '').toLowerCase() === 'started';
+  const startable = views.filter((v) => !scanned(v));
+
+  useEffect(() => { setTarget(null); setHostQuery(''); }, [view?.scope.id]);
+
+  const savedLogins = useMemo(() => {
+    const names = new Set();
+    for (const w of workers || []) for (const n of w.metadata?.ssh_credentials || []) names.add(n);
+    return [...names];
+  }, [workers]);
+
+  const pending = (view?.scans || []).filter((s) => !/completed|failed|cancel/i.test(String(s.status || '')));
+
+  // Hosts to offer a login for: what the scans found, or the targets when nothing was found.
+  const hosts = useMemo(() => {
+    if (!view) return [];
+    if (view.hosts.length) return view.hosts;
+    return view.zones.flatMap((z) => z.targets)
+      .filter((t) => t.scan && !String(t.address).includes('/'))
+      .map((t) => ({ host: t.address, name: t.name, type: t.type, ports: [], posture: 'notls', login: { state: 'none' }, scanId: t.scan.id }));
+  }, [view]);
+  const q = hostQuery.trim().toLowerCase();
+  const shownHosts = hosts.filter((h) => !q || [h.host, h.name, h.type].some((v) => String(v).toLowerCase().includes(q)));
+  const withLogin = hosts.filter((h) => h.login?.state === 'ok').length;
+
+  const pickHost = (h) => {
+    setTarget(h);
+    setLogin({ ...EMPTY_LOGIN, system: guessSystem(h.type), savedName: savedLogins[0] || '' });
+  };
+  const set = (patch) => setLogin((l) => ({ ...l, ...patch }));
+
+  // The scan the new one is based on: the host's own scan, or the scope scan that covered it.
+  const baseScanId = (h) => {
+    const own = (view?.scans || []).find((s) => s.id === h.scanId);
+    if (own) return own.id;
+    return view?.latestScan?.id;
+  };
+
+  const canSend = target && !sending && (
+    login.method === 'scanner'
+      ? Boolean(login.savedName.trim())
+      : Boolean(login.username.trim() && login.secret.trim() && (login.method === 'key' || login.secret.length > 0))
+  ) && (login.system !== 'device' || login.deviceOs);
+
+  const send = async () => {
+    if (!canSend) return;
+    setSending(true);
+    try {
+      const ok = await onRescanWithLogin(baseScanId(target), {
+        host: target.host,
+        asset_type: login.system === 'device' ? login.deviceType : login.system === 'windows' ? 'Server' : (['Subnet', 'Auto-detect', 'Unknown', 'Network'].includes(target.type) ? 'Server' : target.type),
+        system: login.system,
+        deviceOs: login.deviceOs,
+        method: login.method,
+        username: login.username.trim(),
+        secret: login.secret,
+        port: Number(login.port) || 22,
+        savedName: login.savedName.trim(),
+      });
+      if (ok) {
+        setTarget(null);
+        setLogin(EMPTY_LOGIN);
       }
-      if (!q) return true;
-      return [s.application_name, s.id, s.environment, s.deployment_model, s.status]
-        .filter(Boolean)
-        .some((v) => String(v).toLowerCase().includes(q));
-    });
-  }, [savedScopes, searchQuery, statusFilter]);
-
-  const inspectedScope =
-    savedScopes.find((s) => s.id === inspectedId) ||
-    filteredScopes[0] ||
-    savedScopes[0] ||
-    null;
-
-  const isScanned = (s) => String(s?.status || '').toLowerCase() === 'started';
-  const startableScopes = filteredScopes.filter((s) => !isScanned(s));
-
-  const allSelected =
-    startableScopes.length > 0 &&
-    startableScopes.every((s) => selectedIds.includes(s.id));
-
-  const toggleAll = () => {
-    if (allSelected) {
-      setSelectedIds((prev) => prev.filter((id) => !startableScopes.some((s) => s.id === id)));
-    } else {
-      const merged = new Set([...selectedIds, ...startableScopes.map((s) => s.id)]);
-      setSelectedIds(Array.from(merged));
+    } finally {
+      setSending(false);
     }
   };
 
-  const toggleOne = (id) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  };
-
-  const handleStartSelected = async () => {
+  const startSelected = async () => {
     if (!selectedIds.length) return;
     await onStartScopes(selectedIds);
     setSelectedIds([]);
   };
 
-  const readyCount = savedScopes.filter((s) => s.status === 'Ready').length;
-  const startedCount = savedScopes.filter((s) => s.status === 'Started').length;
-  const totalTargets = savedScopes.reduce((acc, s) => acc + Number(s.target_count || (s.items || []).length || 0), 0);
-
-  // Build detailed breakdown for the clicked / inspected scope
-  const inspectedDetails = useMemo(() => {
-    if (!inspectedScope) return null;
-    const items = inspectedScope.items || [];
-    const first = items[0] || {};
-    const subnetItems = items.filter((it) => String(it.ip_address || it.hostname || '').includes('/'));
-    const individualItems = items.filter((it) => !String(it.ip_address || it.hostname || '').includes('/'));
-
-    const zoneMap = new Map();
-    for (const it of items) {
-      const hosting = it.hosting_type || 'On-premises';
-      const location = it.location || 'Not specified';
-      const key = `${hosting}::${location}`;
-      if (!zoneMap.has(key)) {
-        zoneMap.set(key, {
-          hosting,
-          location,
-          discoveryMethod: it.discovery_method || '',
-          subnets: [],
-          assets: [],
-        });
-      }
-      const z = zoneMap.get(key);
-      const targetAddr = String(it.ip_address || it.hostname || it.host || '');
-      if (targetAddr.includes('/')) {
-        z.subnets.push(targetAddr);
-      } else {
-        z.assets.push(it);
-      }
-      if (!z.discoveryMethod && it.discovery_method) {
-        z.discoveryMethod = it.discovery_method;
-      }
-    }
-
-    const zones = Array.from(zoneMap.values()).map((z) => {
-      let methodLabel = 'Individual Assets';
-      if (z.discoveryMethod === 'both' || (z.subnets.length > 0 && z.assets.length > 0)) {
-        methodLabel = 'Both (Subnets + Individual Assets)';
-      } else if (z.discoveryMethod === 'subnet' || z.subnets.length > 0) {
-        methodLabel = 'Subnet Discovery (CIDR)';
-      } else if (z.discoveryMethod === 'cbom-lens') {
-        methodLabel = 'CBOM-Lens';
-      }
-      return { ...z, methodLabel };
-    });
-
-    return {
-      items,
-      zones,
-      subnetCount: subnetItems.length,
-      individualCount: individualItems.length,
-      criticality: first.application_criticality || 'Unknown',
-      classification: first.data_classification || 'Unknown',
-      confPeriod: first.confidentiality_period || 'Unknown',
-    };
-  }, [inspectedScope]);
-
   return (
-    <div className="eng-shell">
-      {/* Executive Hero Banner */}
-      <section className="eng-hero">
-        <div className="eng-hero-grid" aria-hidden="true" />
-        <div className="eng-hero-top">
-          <div className="eng-hero-copy">
-            <span className="eng-kicker">
-              <span className="eng-kicker-dot" />
-              02 DISCOVER · RUN SCAN / LAUNCH DISCOVERY
-            </span>
-            <h2>Launch Cryptographic Discovery</h2>
-
-          </div>
-          <div className="eng-step-ribbon" aria-label="Engagement workflow">
-            <div className="eng-step-item done">
-              <span className="eng-step-num">✓</span>
-              <div>
-                <strong>Engagement &amp; Scope</strong>
-                <small>Scope saved</small>
-              </div>
-            </div>
-            <span className="eng-step-arrow" aria-hidden="true">&rarr;</span>
-            <div className="eng-step-item done">
-              <span className="eng-step-num">✓</span>
-              <div>
-                <strong>Business Priorities</strong>
-                <small>Authorized</small>
-              </div>
-            </div>
-            <span className="eng-step-arrow" aria-hidden="true">&rarr;</span>
-            <div className="eng-step-item active">
-              <span className="eng-step-num">03</span>
-              <div>
-                <strong>Run Discovery</strong>
-                <small>Dispatch jobs</small>
-              </div>
-            </div>
-          </div>
+    <div className="esx">
+      <div className="esx-bar">
+        <div className="csx-title">
+          <span>Start a scan for a saved scope. After the first scan, add a read-only login to a host and scan it again to read its configuration too.</span>
         </div>
-      </section>
-
-      {/* Executive KPI Strip */}
-      <div className="start-kpi-grid">
-        <div className="diw-kpi-tile">
-          <span>Saved Scopes</span>
-          <strong>{savedScopes.length}</strong>
-        </div>
-        <div className="diw-kpi-tile">
-          <span>Ready to Scan</span>
-          <strong>{readyCount}</strong>
-        </div>
-        <div className="diw-kpi-tile">
-          <span>Already Started</span>
-          <strong>{startedCount}</strong>
-        </div>
-        <div className="diw-kpi-tile">
-          <span>Total Configured Targets</span>
-          <strong>{totalTargets}</strong>
+        <div className="esx-bar-right">
+          <button type="button" className="esx-btn-ghost" onClick={() => navigate('new', 'define-scope')}>+ New scope</button>
+          <button type="button" className="esx-btn-primary" disabled={!selectedIds.length || startingScopes} onClick={startSelected}>
+            {startingScopes ? 'Starting…' : `Start selected (${selectedIds.length})`}
+          </button>
         </div>
       </div>
 
-      {/* Master-Detail Layout */}
-      <div className="eng-layout">
-        {/* Left: Saved Scopes List */}
-        <section className="eng-panel">
-          <div className="eng-panel-head">
-            <div className="eng-panel-title">
-              <span className="eng-badge-num">01</span>
-              <div>
-                <h3>Saved Engagement Scopes</h3>
-                <p>Click a scope row to inspect everything added to it; check boxes to launch multiple scopes at once.</p>
-              </div>
-            </div>
-            <div className="inline">
-              <button type="button" className="secondary" onClick={() => navigate('new', 'define-scope')}>
-                + New Scope
-              </button>
+      <div className="rsx-grid">
+        {/* Scopes */}
+        <section className="esx-card">
+          <div className="esx-head">
+            <h3>Scopes</h3>
+            <span className="esx-num">{views.length}</span>
+            {startable.length > 0 && (
               <button
                 type="button"
-                className="primary"
-                disabled={selectedIds.length === 0 || startingScopes}
-                onClick={handleStartSelected}
+                className="arx-link esx-head-action"
+                onClick={() => setSelectedIds(selectedIds.length === startable.length ? [] : startable.map((v) => v.scope.id))}
               >
-                {startingScopes ? 'Starting…' : `Start Selected (${selectedIds.length})`}
+                {selectedIds.length === startable.length ? 'Clear' : `Select not scanned (${startable.length})`}
               </button>
-            </div>
+            )}
           </div>
-
-          <div className="diw-toolbar">
-            <input
-              type="search"
-              className="diw-search"
-              placeholder="Search scopes by application, environment, or ID..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-            <div className="pill-group" role="group" aria-label="Filter scopes">
-              {[
-                { id: 'ALL', label: 'All' },
-                { id: 'READY', label: 'Ready' },
-                { id: 'SAVED', label: 'Saved' },
-                { id: 'STARTED', label: 'Started' },
-              ].map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  className={`pill-btn ${statusFilter === f.id ? 'active' : ''}`}
-                  onClick={() => setStatusFilter(f.id)}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {filteredScopes.length === 0 ? (
-            <div className="start-empty">
-              <h4>No saved scopes match</h4>
-              <p className="muted">Create a new engagement scope or clear your search filter.</p>
-              <button type="button" className="primary" onClick={() => navigate('new', 'define-scope')}>
-                + Create Engagement Scope
-              </button>
-            </div>
+          {views.length === 0 ? (
+            <div className="csx-body"><div className="csx-empty">No scopes yet. Create one in Engagement &amp; Scope.</div></div>
           ) : (
-            <>
-              <div className="start-select-all">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={allSelected}
-                    disabled={startableScopes.length === 0}
-                    onChange={toggleAll}
-                  />
-                  <span>Select all not-yet-scanned ({startableScopes.length})</span>
-                </label>
-                <span className="muted" style={{ fontSize: 12 }}>
-                  Click any card to view full scope info &rarr;
-                </span>
-              </div>
-
-              <div className="start-scope-list">
-                {filteredScopes.map((s) => {
-                  const isActive = inspectedScope?.id === s.id;
-                  const isChecked = selectedIds.includes(s.id);
-                  const previewTargets = (s.items || [])
-                    .slice(0, 3)
-                    .map((it) => {
-                      const h = it.ip_address || it.hostname;
-                      return Number(it.port) > 0 ? `${h}:${it.port}` : h;
-                    })
-                    .join(', ');
-                  const extra = (s.items || []).length > 3 ? ` +${s.items.length - 3} more` : '';
-                  const first = (s.items || [])[0] || {};
-
-                  return (
+            <ul className="arx-scopes">
+              {views.map((v) => {
+                const done = scanned(v);
+                return (
+                  <li key={v.scope.id}>
                     <div
-                      key={s.id}
-                      className={`start-scope-card ${isActive ? 'active' : ''}`}
-                      onClick={() => setInspectedId(s.id)}
                       role="button"
                       tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setInspectedId(s.id);
-                        }
-                      }}
+                      className={`arx-scope ${v.scope.id === view?.scope.id ? 'is-on' : ''}`}
+                      onClick={() => setActiveId(v.scope.id)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') setActiveId(v.scope.id); }}
                     >
-                      <div className="start-scope-top">
-                        <div className="start-scope-left">
-                          {!isScanned(s) ? (
+                      <div className="arx-scope-top">
+                        <span className="rsx-scope-name">
+                          {!done && (
                             <input
                               type="checkbox"
-                              aria-label={`Select scope ${s.application_name}`}
-                              checked={isChecked}
+                              checked={selectedIds.includes(v.scope.id)}
                               onClick={(e) => e.stopPropagation()}
-                              onChange={() => toggleOne(s.id)}
+                              onChange={() => setSelectedIds((p) => (p.includes(v.scope.id) ? p.filter((x) => x !== v.scope.id) : [...p, v.scope.id]))}
+                              aria-label={`Select ${v.scope.application_name}`}
                             />
-                          ) : (
-                            <span style={{ width: 16, display: 'inline-block', textAlign: 'center', color: '#059669', fontWeight: 700 }}>✓</span>
                           )}
-                          <div>
-                            <div className="start-scope-title">
-                              <strong>{s.application_name}</strong>
-                              <span className={sevBadge(s.status === 'Started' ? 'Completed' : s.status === 'Ready' ? 'Low' : 'Request Created')}>
-                                {isScanned(s) ? 'Scanned' : s.status}
-                              </span>
-                            </div>
-                            <div className="start-scope-meta">
-                              <code>{s.id}</code>
-                              <span>· {s.environment}</span>
-                              <span>· {s.deployment_model}</span>
-                              <span>· {s.target_count} target{s.target_count === 1 ? '' : 's'}</span>
-                              {first.application_criticality && first.application_criticality !== 'Unknown' && (
-                                <span>· {first.application_criticality}</span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="inline" onClick={(e) => e.stopPropagation()}>
-                          {isScanned(s) ? (
-                            <button
-                              type="button"
-                              className="secondary"
-                              style={{ minHeight: 34, padding: '5px 12px', fontSize: 12.5 }}
-                              onClick={() => navigate('history', 'disc-history')}
-                            >
-                              View Results
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="primary"
-                              style={{ minHeight: 34, padding: '5px 12px', fontSize: 12.5 }}
-                              disabled={startingScopes}
-                              onClick={() => onStartScopes([s.id])}
-                            >
-                              Start Scan
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="danger-btn"
-                            style={{ minHeight: 34, padding: '5px 10px', fontSize: 12.5 }}
-                            onClick={() => onDeleteScope(s.id)}
-                          >
-                            Delete
-                          </button>
-                        </div>
+                          <strong>{v.scope.application_name}</strong>
+                        </span>
+                        <span className={done ? 'arx-tag arx-tag-ok' : 'arx-tag'}>{done ? 'Scanned' : 'Not scanned'}</span>
                       </div>
-
-                      <div className="start-scope-targets">
-                        <span>Targets:</span> <code>{previewTargets || 'None'}</code>{extra}
+                      <div className="arx-scope-meta">
+                        {v.scope.environment} · {v.items.length} target{v.items.length === 1 ? '' : 's'}
+                        {v.latestScan ? ` · ${fmtDate(v.latestScan.created_at)}` : ''}
                       </div>
+                      {done && (
+                        <div className="arx-scope-nums">
+                          <span>{v.hosts.length} host{v.hosts.length === 1 ? '' : 's'}</span>
+                          <span>{v.scans.length} scan{v.scans.length === 1 ? '' : 's'}</span>
+                          <span className={v.hosts.some((h) => h.login?.state === 'ok') ? 'arx-c-pqc' : ''}>
+                            {v.hosts.filter((h) => h.login?.state === 'ok').length} with login
+                          </span>
+                        </div>
+                      )}
                     </div>
-                  );
-                })}
-              </div>
-            </>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </section>
 
-        {/* Right: Sticky Clicked Scope Detail Inspector */}
-        <aside className="eng-rail">
-          {!inspectedScope || !inspectedDetails ? (
-            <div className="eng-rail-card">
-              <span className="eng-rail-kicker">SCOPE INSPECTOR</span>
-              <p className="muted" style={{ margin: 0 }}>
-                Select a saved scope on the left to inspect its full details.
-              </p>
+        {/* Selected scope: targets, hosts, logins */}
+        {view ? (
+          <section className="esx-card">
+            <div className="esx-head">
+              <h3>{view.scope.application_name}</h3>
+              <span className="arx-chip">{view.scope.environment}</span>
+              <span className="arx-chip">{view.scope.deployment_model}</span>
+              <div className="esx-head-action rsx-head-btns">
+                {scanned(view) ? (
+                  <button type="button" className="esx-btn-ghost" onClick={() => navigate('history', 'disc-history')}>Scan history →</button>
+                ) : (
+                  <>
+                    {!view.scope.last_started_at && (
+                      <button type="button" className="arx-link rsx-danger" onClick={() => onDeleteScope(view.scope.id)}>Delete</button>
+                    )}
+                    <button type="button" className="esx-btn-primary" disabled={startingScopes} onClick={() => onStartScopes([view.scope.id])}>
+                      {startingScopes ? 'Starting…' : 'Start scan →'}
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
-          ) : (
-            <div className="eng-rail-card">
-              <div className="eng-rail-head">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <span className="eng-rail-kicker">SELECTED SCOPE DETAILS</span>
-                  <span className={sevBadge(inspectedScope.status === 'Started' ? 'Completed' : inspectedScope.status === 'Ready' ? 'Low' : 'Request Created')}>
-                    {isScanned(inspectedScope) ? 'Scanned' : inspectedScope.status}
-                  </span>
-                </div>
-                <h4>{inspectedScope.application_name}</h4>
-                <div className="eng-rail-chips">
-                  <span className="eng-chip eng-chip-env">{inspectedScope.environment}</span>
-                  <span className="eng-chip eng-chip-model">{inspectedScope.deployment_model}</span>
-                  <code style={{ fontSize: 11.5, padding: '3px 7px', background: '#f1f5f9', borderRadius: 6 }}>
-                    {inspectedScope.id}
-                  </code>
-                </div>
-              </div>
 
-              {/* Footprint Metrics */}
-              <div className="eng-rail-metrics">
-                <div className="eng-metric-box">
-                  <span>Infra Scopes</span>
-                  <strong>{inspectedDetails.zones.length}</strong>
-                </div>
-                <div className="eng-metric-box">
-                  <span>Subnets</span>
-                  <strong>{inspectedDetails.subnetCount}</strong>
-                </div>
-                <div className="eng-metric-box">
-                  <span>Assets</span>
-                  <strong>{inspectedDetails.individualCount}</strong>
-                </div>
-              </div>
-
-              {/* 01 Application Information (as entered at scope creation) */}
-              <div className="eng-rail-section">
-                <span className="eng-rail-subtitle">01 — Application Information</span>
-                <div className="bp-kv-list">
-                  <div className="bp-kv-row">
-                    <span>Application / System</span>
-                    <strong>{inspectedScope.application_name}</strong>
-                  </div>
-                  <div className="bp-kv-row">
-                    <span>Environment</span>
-                    <strong>{inspectedScope.environment}</strong>
-                  </div>
-                  <div className="bp-kv-row">
-                    <span>Deployment Model</span>
-                    <strong>{inspectedScope.deployment_model}</strong>
-                  </div>
-                  <div className="bp-kv-row">
-                    <span>Created</span>
-                    <strong>{inspectedScope.created_at ? new Date(inspectedScope.created_at).toLocaleString() : '—'}</strong>
-                  </div>
-                  {inspectedScope.last_started_at && (
-                    <div className="bp-kv-row">
-                      <span>Last Started</span>
-                      <strong>{new Date(inspectedScope.last_started_at).toLocaleString()}</strong>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* 02 Infrastructure & Scan Scopes (as entered at scope creation) */}
-              <div className="eng-rail-section">
-                <span className="eng-rail-subtitle">
-                  02 — Infrastructure &amp; Scan Scope ({inspectedDetails.zones.length} Scope{inspectedDetails.zones.length === 1 ? '' : 's'})
+            <div className="rsx-targets">
+              <span className="csx-sub">Targets</span>
+              {view.zones.flatMap((z) => z.targets).map((t, i) => (
+                <span className="rsx-target" key={`${t.address}-${i}`}>
+                  <code>{t.address}</code> {t.type}
+                  <em className={t.scan ? 'arx-c-ok' : 'arx-c-muted'}>{t.scan ? t.scan.status : 'not scanned'}</em>
                 </span>
-                <div className="start-inspector-zones">
-                  {inspectedDetails.zones.map((z, idx) => (
-                    <div className="start-inspector-zone" key={`${z.hosting}-${z.location}-${idx}`}>
-                      <div className="start-inspector-zone-head">
-                        <strong>Scope {String(idx + 1).padStart(2, '0')} · {z.hosting}</strong>
-                        <span>{z.location}</span>
-                      </div>
-                      <div style={{ fontSize: 11.5, color: '#475569', marginBottom: 8 }}>
-                        Discovery Method: <strong>{z.methodLabel}</strong>
-                      </div>
+              ))}
+            </div>
 
-                      {z.subnets.length > 0 && (
-                        <div style={{ marginBottom: z.assets.length > 0 ? 8 : 0 }}>
-                          <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>
-                            Target Subnets ({z.subnets.length})
-                          </small>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                            {z.subnets.map((cidr) => (
-                              <code key={cidr} style={{ fontSize: 11.5, padding: '2px 7px', background: '#e0f2fe', color: '#0369a1', borderRadius: 6 }}>
-                                {cidr}
-                              </code>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+            {pending.length > 0 && (
+              <div className="rsx-pending">
+                {pending.map((s) => (
+                  <span key={s.id}>⏳ <button type="button" className="arx-link" onClick={() => inspectScan(s.id)}>{s.id}</button> {s.host} · {s.status}</span>
+                ))}
+              </div>
+            )}
 
-                      {z.assets.length > 0 && (
-                        <div>
-                          <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>
-                            Individual Assets ({z.assets.length})
-                          </small>
-                          <ul className="start-inspector-targets">
-                            {z.assets.map((it, i) => {
-                              const targetAddr = it.ip_address || it.hostname || it.host || '';
-                              const portTxt = Number(it.port) > 0 ? `:${it.port}` : '';
-                              return (
-                                <li key={`${targetAddr}-${i}`}>
-                                  <div className="start-target-line">
-                                    <code>{targetAddr}{portTxt}</code>
-                                    <span className="start-target-type">{it.asset_type || 'Auto-detect'}</span>
-                                  </div>
-                                  {it.asset_name && (
-                                    <small>Name: {it.asset_name}</small>
-                                  )}
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </div>
-                      )}
-                    </div>
+            {!scanned(view) ? (
+              <div className="csx-body">
+                <div className="rsx-steps">
+                  <div><b>1</b><span><strong>First scan, no login.</strong> Finds hosts and open ports, and reads TLS, certificates, SSH algorithms and post-quantum key exchange from the network.</span></div>
+                  <div><b>2</b><span><strong>Then add a login where you want more.</strong> Pick a host here after the scan, enter a read-only login and scan it again. The scanner then also reads the host&apos;s crypto configuration.</span></div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="rsx-hosts-head">
+                  <span className="csx-sub">Hosts found · {withLogin} of {hosts.length} scanned with a login</span>
+                  <input className="arx-search" type="search" placeholder="Search host…" value={hostQuery} onChange={(e) => setHostQuery(e.target.value)} />
+                </div>
+                <div className="arx-table">
+                  <table>
+                    <thead>
+                      <tr><th>Host</th><th>Type</th><th>Key exchange</th><th>Login</th><th /></tr>
+                    </thead>
+                    <tbody>
+                      {shownHosts.length === 0 ? (
+                        <tr><td colSpan={5} className="arx-empty">{hosts.length ? 'No host matches.' : 'The scan found no hosts.'}</td></tr>
+                      ) : shownHosts.map((h) => (
+                        <tr key={h.host} className={target?.host === h.host ? 'rsx-row-on' : ''}>
+                          <td><button type="button" className="rsx-host" title="Open the scan results" onClick={() => inspectScan(h.scanId)}>{h.host}</button><small className="rsx-name">{[h.name, h.ports.length ? `ports ${h.ports.join(', ')}` : ''].filter(Boolean).join(' · ')}</small></td>
+                          <td>{h.type}</td>
+                          <td><span className={`arx-pill ${POSTURE[h.posture].cls}`}>{h.posture === 'pqc' ? h.groups[0] : POSTURE[h.posture].label}</span></td>
+                          <td>
+                            {h.login?.state === 'ok' && <span className="rsx-login ok" title={h.login.summary}>✓ Used</span>}
+                            {h.login?.state === 'failed' && <span className="rsx-login bad" title={h.login.summary}>✕ Failed</span>}
+                            {(!h.login || h.login.state === 'none') && <span className="rsx-login">No login</span>}
+                          </td>
+                          <td className="rsx-actions">
+                            <button type="button" className="rsx-add" onClick={() => pickHost(h)}>
+                              {h.login?.state === 'ok' ? 'Scan again' : h.login?.state === 'failed' ? 'Fix login' : '+ Add login'}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </section>
+        ) : <section className="esx-card" />}
+
+        {/* Login panel */}
+        <section className="esx-card">
+          <div className="esx-head">
+            <h3>{target ? 'Scan again with a login' : 'Read-only login'}</h3>
+          </div>
+          <div className="csx-body">
+            {!target ? (
+              <>
+                <p className="rsx-p">
+                  A scan without a login sees only what the network shows. A <strong>read-only</strong> login lets the
+                  scanner also read the host&apos;s crypto settings. Pick a host and press <strong>+ Add login</strong>.
+                </p>
+                {SYSTEMS.map((s) => (
+                  <div className="rsx-adds" key={s.id}>
+                    <strong>{s.id === 'device' ? 'VPN, firewall or router' : s.label}: a login adds</strong>
+                    <ul>{LOGIN_ADDS[s.id].map((x) => <li key={x}>{x}</li>)}</ul>
+                  </div>
+                ))}
+              </>
+            ) : (
+              <>
+                <div className="rsx-target-box">
+                  <code>{target.host}</code>
+                  <span>{target.type}{target.name ? ` · ${target.name}` : ''}</span>
+                  <button type="button" className="arx-link" onClick={() => setTarget(null)}>Cancel</button>
+                </div>
+
+                <label className="rsx-label">System on this host</label>
+                <div className="esx-seg esx-seg-sm">
+                  {SYSTEMS.map((s) => (
+                    <button key={s.id} type="button" className={login.system === s.id ? 'is-on' : ''} onClick={() => set({ system: s.id })}>{s.label}</button>
                   ))}
                 </div>
-              </div>
 
-              {/* 03 Quantum Risk Context */}
-              <div className="eng-rail-section">
-                <span className="eng-rail-subtitle">03 — Quantum Risk Context</span>
-                <div className="bp-kv-list">
-                  <div className="bp-kv-row">
-                    <span>Application Criticality</span>
-                    <strong>{inspectedDetails.criticality}</strong>
+                {login.system === 'device' && (
+                  <div className="csx-fields">
+                    <label><span>Device type</span>
+                      <select value={login.deviceType} onChange={(e) => set({ deviceType: e.target.value })}>
+                        {DEVICE_TYPES.map((d) => <option key={d}>{d}</option>)}
+                      </select>
+                    </label>
+                    <label><span>Device OS *</span>
+                      <select value={login.deviceOs} onChange={(e) => set({ deviceOs: e.target.value })}>
+                        <option value="">Choose…</option>
+                        {DEVICE_OS.map((d) => <option key={d}>{d}</option>)}
+                      </select>
+                    </label>
                   </div>
-                  <div className="bp-kv-row">
-                    <span>Data Classification</span>
-                    <strong>{inspectedDetails.classification}</strong>
-                  </div>
-                  <div className="bp-kv-row">
-                    <span>Confidentiality Period</span>
-                    <strong>{inspectedDetails.confPeriod}</strong>
-                  </div>
+                )}
+
+                <div className="rsx-need">
+                  <strong>You need</strong>
+                  <span>{NEEDS[login.system].text}</span>
+                  {NEEDS[login.system].cmd && <pre>{NEEDS[login.system].cmd}</pre>}
+                  <a className="arx-link" href={`#/user_guide/${NEEDS[login.system].guide}`}>Full steps in the User Guide →</a>
                 </div>
-              </div>
 
-              {isScanned(inspectedScope) ? (
-                <>
-                  <button
-                    type="button"
-                    className="eng-submit-btn"
-                    onClick={() => navigate('history', 'disc-history')}
-                  >
-                    <span>Scope Already Scanned · View Results</span>
-                    <span aria-hidden="true">&rarr;</span>
-                  </button>
-                  <p className="muted" style={{ fontSize: 11.5, marginTop: 8, marginBottom: 0 }}>
-                    To scan again, Edit this scope in Engagement &amp; Scope or use Re-scan in Scan History.
-                  </p>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="eng-submit-btn"
-                  disabled={startingScopes}
-                  onClick={() => onStartScopes([inspectedScope.id])}
-                >
-                  <span>{startingScopes ? 'Starting Scan…' : 'Start Scan for This Scope'}</span>
-                  {!startingScopes && <span aria-hidden="true">&rarr;</span>}
+                <label className="rsx-label">Login</label>
+                <div className="esx-seg esx-seg-sm">
+                  {[['password', 'Password'], ['key', 'Private key'], ['scanner', 'Saved on scanner']].map(([id, lb]) => (
+                    <button key={id} type="button" className={login.method === id ? 'is-on' : ''} onClick={() => set({ method: id, secret: '' })}>{lb}</button>
+                  ))}
+                </div>
+
+                {login.method === 'scanner' ? (
+                  <div className="csx-fields">
+                    <label className="csx-wide"><span>Login name on the scanner</span>
+                      {savedLogins.length ? (
+                        <select value={login.savedName} onChange={(e) => set({ savedName: e.target.value })}>
+                          {savedLogins.map((n) => <option key={n}>{n}</option>)}
+                        </select>
+                      ) : (
+                        <input value={login.savedName} onChange={(e) => set({ savedName: e.target.value })} placeholder="e.g. linux-ro" />
+                      )}
+                    </label>
+                    <small className="rsx-hint csx-wide">
+                      {savedLogins.length ? 'Logins set up in config/credentials.json on the scanner.' : 'No saved logins reported by the scanner. Add one to config/credentials.json on the scanner machine (see credentials.json.example).'}
+                    </small>
+                  </div>
+                ) : (
+                  <div className="csx-fields">
+                    <label><span>Username</span>
+                      <input value={login.username} onChange={(e) => set({ username: e.target.value })} placeholder="zeno-ro" autoComplete="off" />
+                    </label>
+                    <label><span>SSH port</span>
+                      <input type="number" min="1" max="65535" value={login.port} onChange={(e) => set({ port: e.target.value })} />
+                    </label>
+                    <label className="csx-wide"><span>{login.method === 'key' ? 'Private key (OpenSSH or PEM, without passphrase)' : 'Password'}</span>
+                      {login.method === 'key' ? (
+                        <textarea rows={3} value={login.secret} onChange={(e) => set({ secret: e.target.value })} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" spellCheck={false} />
+                      ) : (
+                        <input type="password" value={login.secret} onChange={(e) => set({ secret: e.target.value })} autoComplete="new-password" />
+                      )}
+                    </label>
+                    <small className="rsx-hint csx-wide">
+                      {loginKey
+                        ? `Encrypted here in the browser for scanner ${loginKey.scanner}; only that scanner can read it.`
+                        : 'No scanner is online to encrypt the login for. Start the scanner first, or use a login saved on the scanner.'}
+                    </small>
+                  </div>
+                )}
+
+                <button type="button" className="esx-btn-primary rsx-send" disabled={!canSend || (login.method !== 'scanner' && !loginKey)} onClick={send}>
+                  {sending ? 'Sending…' : `Scan ${target.host} again with this login →`}
                 </button>
-              )}
-            </div>
-          )}
-        </aside>
+                <small className="rsx-hint">All network checks run again, plus the login checks. The earlier scan is kept.</small>
+              </>
+            )}
+          </div>
+        </section>
       </div>
     </div>
   );

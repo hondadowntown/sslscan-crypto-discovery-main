@@ -12,11 +12,9 @@ export default function ScanHistoryPage({
   historyPageSize,
   setHistoryPageSize,
   rescanningId,
-  deletingId,
   inspectScan,
   handleRescan,
   loadScanIntoForm,
-  handleDeleteScan,
 }) {
   const totalCount = scans.length;
   const completedCount = scans.filter((s) => s.status === 'Completed' || s.status === 'Completed with Warnings').length;
@@ -207,14 +205,6 @@ export default function ScanHistoryPage({
                         <div className="hist-actions">
                           <button type="button" className="hist-btn-inspect" onClick={() => inspectScan(s.id)}>
                             Inspect &#8599;
-                          </button>
-                          <button
-                            type="button"
-                            className="hist-btn-del"
-                            disabled={deletingId === s.id}
-                            onClick={() => handleDeleteScan(s.id)}
-                          >
-                            {deletingId === s.id ? '…' : 'Delete'}
                           </button>
                         </div>
                       </td>

@@ -15,7 +15,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # Nmap is NOT bundled by default due to NPSL commercial-redistribution restrictions;
 # detect a client-installed copy on the host or opt-in via --build-arg INSTALL_NMAP=true.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends openssl sslscan ca-certificates curl bash procps bsdextrautils dnsutils \
+    && apt-get install -y --no-install-recommends openssl sslscan ca-certificates curl bash procps bsdextrautils dnsutils openssh-client sshpass \
     && if [ "$INSTALL_NMAP" = "true" ]; then apt-get install -y --no-install-recommends nmap; fi \
     && rm -rf /var/lib/apt/lists/*
 

@@ -134,3 +134,9 @@ dist
 .yarn/build-state.yml
 .yarn/install-state.gz
 .pnp.*
+
+# Scanner logins and keys: never commit
+worker/config/credentials.json
+worker/config/keys/
+worker/scans/ssh_known_hosts
+worker/scans/scanner_cred_key.pem

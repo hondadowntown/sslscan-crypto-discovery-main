@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import ScopeSelect from '../components/ScopeSelect.jsx';
+import EngagementSteps from '../components/EngagementSteps.jsx';
 import {
   CONFIDENTIALITY_PERIOD_OPTIONS,
   CRITICALITY_OPTIONS,
@@ -75,35 +75,19 @@ export default function BusinessPrioritiesPage({
     [criticality, dataClassification, confidentialityPeriod]
   );
 
+  const steps = (
+    <EngagementSteps active={1} navigate={navigate} allowForward />
+  );
+
   if (!selectedScope) {
     return (
-      <div className="eng-shell">
-        <section className="eng-hero">
-          <div className="eng-hero-grid" aria-hidden="true" />
-          <div className="eng-hero-top">
-            <div className="eng-hero-copy">
-              <span className="eng-kicker">
-                <span className="eng-kicker-dot" />
-                STAGE 02 · BUSINESS PRIORITIES &amp; RISK CONTEXT
-              </span>
-              <h2>Business Priorities &amp; Risk Context</h2>
-              <p>No saved engagement scope found yet. Create and save an engagement scope first.</p>
-            </div>
-          </div>
-        </section>
-        <section className="eng-panel" style={{ textAlign: 'center', padding: '42px 24px' }}>
-          <h3 style={{ marginTop: 0 }}>Start by Defining Your Scope</h3>
-          <p className="muted" style={{ maxWidth: 460, margin: '0 auto 18px' }}>
-            Once you save an application and its authorized infrastructure targets, you can configure
-            quantum risk context and authorize scanning here.
-          </p>
-          <button
-            type="button"
-            className="eng-submit-btn"
-            style={{ width: 'auto', padding: '0 24px' }}
-            onClick={() => navigate('new', 'define-scope')}
-          >
-            Go to Engagement &amp; Scope &rarr;
+      <div className="esx">
+        <div className="esx-bar">{steps}</div>
+        <section className="esx-card esx-empty">
+          <h3>No saved scope yet</h3>
+          <p className="esx-muted">Save an application and its targets first, then set its risk context and authorize scanning here.</p>
+          <button type="button" className="esx-btn-primary" onClick={() => navigate('new', 'define-scope')}>
+            Go to Engagement &amp; Scope →
           </button>
         </section>
       </div>
@@ -111,9 +95,11 @@ export default function BusinessPrioritiesPage({
   }
 
   const items = selectedScope.items || [];
-  const uniqueScopes = new Set(items.map((it) => `${it.hosting_type || ''}|${it.location || ''}`)).size || 1;
-  const subnetCount = items.filter((it) => String(it.ip_address || it.hostname || '').includes('/')).length;
-  const individualCount = items.length - subnetCount;
+  const zoneCount = new Set(items.map((it) => `${it.hosting_type || ''}|${it.location || ''}`)).size || 1;
+  const isSubnet = (it) => String(it.ip_address || it.hostname || '').includes('/');
+  const subnetCount = items.filter(isSubnet).length;
+  const hostCount = items.length - subnetCount;
+  const contextSet = criticality !== 'Unknown' || dataClassification !== 'Unknown' || confidentialityPeriod !== 'Unknown';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -132,116 +118,66 @@ export default function BusinessPrioritiesPage({
   };
 
   return (
-    <div className="eng-shell">
-      {/* Executive Hero Banner */}
-      <section className="eng-hero">
-        <div className="eng-hero-grid" aria-hidden="true" />
-        <div className="eng-hero-top">
-          <div className="eng-hero-copy">
-            <span className="eng-kicker">
-              <span className="eng-kicker-dot" />
-              STAGE 02 · BUSINESS PRIORITIES &amp; RISK CONTEXT
-            </span>
-            <h2>Business Priorities &amp; Authorization</h2>
-
-          </div>
-          <div className="eng-step-ribbon" aria-label="Engagement workflow">
-            <div className="eng-step-item done">
-              <span className="eng-step-num">✓</span>
-              <div>
-                <strong>Engagement &amp; Scope</strong>
-                <small>Scope saved</small>
-              </div>
-            </div>
-            <span className="eng-step-arrow" aria-hidden="true">&rarr;</span>
-            <div className="eng-step-item active">
-              <span className="eng-step-num">02</span>
-              <div>
-                <strong>Business Priorities</strong>
-                <small>Risk &amp; sign-off</small>
-              </div>
-            </div>
-            <span className="eng-step-arrow" aria-hidden="true">&rarr;</span>
-            <div className="eng-step-item">
-              <span className="eng-step-num">03</span>
-              <div>
-                <strong>Run Discovery</strong>
-                <small>Execute &amp; CBOM</small>
-              </div>
-            </div>
-          </div>
+    <form onSubmit={handleSubmit} className="esx">
+      <div className="esx-bar">
+        {steps}
+        <div className="esx-bar-right">
+          <span className="esx-summary">
+            {selectedScope.application_name} · {zoneCount} zone{zoneCount === 1 ? '' : 's'} · {subnetCount} subnet{subnetCount === 1 ? '' : 's'} · {hostCount} host{hostCount === 1 ? '' : 's'}
+          </span>
+          <button type="submit" className="esx-btn-primary" disabled={!authorized || saving} title={authorized ? '' : 'Confirm scan authorization first'}>
+            {saving ? 'Saving…' : 'Save & continue →'}
+          </button>
         </div>
-      </section>
+      </div>
 
-      <form onSubmit={handleSubmit} className="eng-layout">
-        {/* Left Main Configuration Column */}
-        <div className="eng-main">
-          {/* Card 01: Saved Scope Selector */}
-          <section className="eng-panel">
-            <div className="eng-panel-head">
-              <div className="eng-panel-title">
-                <span className="eng-badge-num">01</span>
-                <div>
-                  <h3>Select Saved Engagement Scope</h3>
-                  <p>Search by application name, environment, deployment model, or scope ID.</p>
-                </div>
-              </div>
-              <span className="eng-count-pill">{selectedScope.status}</span>
-            </div>
+      <div className="esx-grid esx-grid-bp">
+        {/* Column 1: pick a saved scope */}
+        <section className="esx-card">
+          <header className="esx-head">
+            <span className="esx-num">1</span>
+            <h3>Saved scope</h3>
+            <span className="esx-pill">{savedScopes.length}</span>
+          </header>
+          <div className="esx-body esx-scroll">
+            <ul className="esx-saved esx-pick">
+              {savedScopes.map((sc) => {
+                const on = sc.id === selectedScope.id;
+                return (
+                  <li key={sc.id} className={on ? 'is-editing' : ''}>
+                    <button type="button" className="esx-pick-btn" onClick={() => setActiveScopeId(sc.id)} aria-pressed={on}>
+                      <span className={`esx-radio ${on ? 'is-on' : ''}`} />
+                      <span className="esx-saved-main">
+                        <strong>{sc.application_name || 'Untitled scope'}</strong>
+                        <small>{sc.environment || '—'} · {sc.deployment_model || '—'} · {sc.target_count ?? (sc.items?.length || 0)} target(s)</small>
+                      </span>
+                      {sc.status && <span className="esx-pill">{sc.status}</span>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </section>
 
-            <ScopeSelect
-              label="Active Engagement Scope *"
-              scopes={savedScopes}
-              selectedScope={selectedScope}
-              onSelect={(s) => setActiveScopeId(s.id)}
-            />
-
-            <div className="bp-meta-strip">
-              <div className="bp-meta-item">
-                <span>Scope ID</span>
-                <code>{selectedScope.id}</code>
-              </div>
-              <div className="bp-meta-item">
-                <span>Environment</span>
-                <strong>{selectedScope.environment}</strong>
-              </div>
-              <div className="bp-meta-item">
-                <span>Deployment</span>
-                <strong>{selectedScope.deployment_model}</strong>
-              </div>
-              <div className="bp-meta-item">
-                <span>Targets</span>
-                <strong>{items.length}</strong>
-              </div>
-            </div>
-          </section>
-
-          {/* Card 02: 03 — Quantum Risk Context (Optional) */}
-          <section className="eng-panel">
-            <div className="eng-panel-head">
-              <div className="eng-panel-title">
-                <span className="eng-badge-num">04</span>
-                <div>
-                  <h3>Quantum Risk Context (Optional)</h3>
-                  <p>Used by the scanner &amp; risk engine to prioritize Harvest Now, Decrypt Later (HNDL) exposure.</p>
-                </div>
-              </div>
-              <span className={`bp-hndl-pill bp-tone-${hndl.tone}`}>{hndl.level}</span>
-            </div>
-
-            <div className="eng-field" style={{ marginBottom: 16 }}>
-              <span className="eng-label">Application Criticality</span>
+        {/* Column 2: risk context */}
+        <section className="esx-card">
+          <header className="esx-head">
+            <span className="esx-num">2</span>
+            <h3>Quantum risk context</h3>
+            <span className="esx-muted esx-head-note">Optional</span>
+          </header>
+          <div className="esx-body">
+            <p className="esx-note" style={{ marginTop: 0 }}>
+              Used to rank Harvest Now, Decrypt Later (HNDL) exposure for this application.
+            </p>
+            <div className="esx-field">
+              <span>Application criticality</span>
               <div className="bp-pill-row">
                 {CRITICALITY_OPTIONS.map((opt) => {
                   const active = criticality === opt;
                   return (
-                    <button
-                      key={opt}
-                      type="button"
-                      className={`bp-choice-pill ${active ? 'active' : ''}`}
-                      onClick={() => setCriticality(opt)}
-                      aria-pressed={active}
-                    >
+                    <button key={opt} type="button" className={`bp-choice-pill ${active ? 'active' : ''}`} onClick={() => setCriticality(opt)} aria-pressed={active}>
                       <span className={`bp-dot bp-dot-${opt.toLowerCase().replace(/\s+/g, '-')}`} />
                       {opt}
                     </button>
@@ -249,162 +185,67 @@ export default function BusinessPrioritiesPage({
                 })}
               </div>
             </div>
-
-            <div className="eng-grid-2">
-              <label className="eng-field">
-                <span className="eng-label">Data Classification</span>
-                <select
-                  value={dataClassification}
-                  onChange={(e) => setDataClassification(e.target.value)}
-                >
-                  {DATA_CLASSIFICATION_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>{opt}</option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="eng-field">
-                <span className="eng-label">Required Data Confidentiality Period</span>
-                <select
-                  value={confidentialityPeriod}
-                  onChange={(e) => setConfidentialityPeriod(e.target.value)}
-                >
-                  {CONFIDENTIALITY_PERIOD_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>{opt}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
+            <label className="esx-field">
+              <span>Data classification</span>
+              <select value={dataClassification} onChange={(e) => setDataClassification(e.target.value)}>
+                {DATA_CLASSIFICATION_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+              </select>
+            </label>
+            <label className="esx-field">
+              <span>How long the data must stay confidential</span>
+              <select value={confidentialityPeriod} onChange={(e) => setConfidentialityPeriod(e.target.value)}>
+                {CONFIDENTIALITY_PERIOD_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+              </select>
+            </label>
             <div className={`bp-hndl-banner bp-tone-${hndl.tone}`}>
-              <strong>{hndl.level}:</strong> {hndl.note}
+              <strong>{hndl.level}</strong>
+              <div>{hndl.note}</div>
             </div>
-          </section>
+          </div>
+        </section>
 
-          {/* Card 03: 04 — Assessment Scope Summary & Authorization */}
-          <section className="eng-panel">
-            <div className="eng-panel-head">
-              <div className="eng-panel-title">
-                <span className="eng-badge-num">05</span>
-                <div>
-                  <h3>Assessment Scope Summary &amp; Authorization</h3>
-                  <p>Verify the exact footprint before approving this scope for cryptographic discovery.</p>
-                </div>
-              </div>
-              <span className="eng-tag">Sign-off Required</span>
-            </div>
-
-            <div className="bp-summary-grid">
-              <div className="bp-summary-card">
-                <span>Infrastructure scopes</span>
-                <strong>{uniqueScopes}</strong>
-                <small>Hosting zones</small>
-              </div>
-              <div className="bp-summary-card">
-                <span>Target subnets</span>
-                <strong>{subnetCount}</strong>
-                <small>Authorized CIDRs</small>
-              </div>
-              <div className="bp-summary-card">
-                <span>Individual assets</span>
-                <strong>{individualCount}</strong>
-                <small>Explicit endpoints</small>
-              </div>
-            </div>
-
-            <label className={`bp-auth-box ${authorized ? 'checked' : ''}`}>
-              <input
-                type="checkbox"
-                checked={authorized}
-                onChange={(e) => setAuthorized(e.target.checked)}
-              />
+        {/* Column 3: targets + authorization */}
+        <section className="esx-card">
+          <header className="esx-head">
+            <span className="esx-num">3</span>
+            <h3>Targets &amp; authorization</h3>
+            <span className="esx-pill">{items.length}</span>
+          </header>
+          <div className="esx-bp-stats">
+            <div><strong>{zoneCount}</strong><span>Zones</span></div>
+            <div><strong>{subnetCount}</strong><span>Subnets</span></div>
+            <div><strong>{hostCount}</strong><span>Hosts</span></div>
+          </div>
+          <div className="esx-body esx-scroll">
+            {items.length === 0 ? (
+              <p className="esx-muted">This scope has no targets.</p>
+            ) : (
+              <ul className="esx-targets">
+                {items.map((it, i) => (
+                  <li key={it.id || i}>
+                    <code>{it.ip_address || it.hostname || '—'}</code>
+                    <small>{[it.asset_name || it.name, it.hosting_type, it.location].filter(Boolean).join(' · ') || (isSubnet(it) ? 'Subnet' : 'Host')}</small>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="esx-foot">
+            <label className={`bp-auth-box esx-auth-box ${authorized ? 'checked' : ''}`}>
+              <input type="checkbox" checked={authorized} onChange={(e) => setAuthorized(e.target.checked)} />
               <div>
-                <strong>I confirm that all specified assets and networks are authorized for scanning.</strong>
-                <small>
-                  This confirmation is recorded in the immutable audit log before any scan job is queued.
-                </small>
+                <strong>I confirm these targets are authorized for scanning.</strong>
+                <small>Recorded in the audit log before any scan is queued.</small>
               </div>
             </label>
-          </section>
-        </div>
-
-        {/* Right Sticky Live Risk & Sign-off Rail */}
-        <aside className="eng-rail">
-          <div className="eng-rail-card">
-            <div className="eng-rail-head">
-              <span className="eng-rail-kicker">RISK &amp; AUTHORIZATION BRIEF</span>
-              <h4>{selectedScope.application_name}</h4>
-              <div className="eng-rail-chips">
-                <span className="eng-chip eng-chip-env">{selectedScope.environment}</span>
-                <span className="eng-chip eng-chip-model">{selectedScope.deployment_model}</span>
-              </div>
-            </div>
-
-            <div className="eng-rail-section">
-              <span className="eng-rail-subtitle">Quantum Risk Context</span>
-              <div className="bp-kv-list">
-                <div className="bp-kv-row">
-                  <span>Criticality</span>
-                  <strong>{criticality}</strong>
-                </div>
-                <div className="bp-kv-row">
-                  <span>Classification</span>
-                  <strong>{dataClassification}</strong>
-                </div>
-                <div className="bp-kv-row">
-                  <span>Confidentiality</span>
-                  <strong>{confidentialityPeriod}</strong>
-                </div>
-              </div>
-            </div>
-
-            <div className="eng-rail-metrics">
-              <div className="eng-metric-box">
-                <span>Scopes</span>
-                <strong>{uniqueScopes}</strong>
-              </div>
-              <div className="eng-metric-box">
-                <span>Subnets</span>
-                <strong>{subnetCount}</strong>
-              </div>
-              <div className="eng-metric-box">
-                <span>Assets</span>
-                <strong>{individualCount}</strong>
-              </div>
-            </div>
-
-            <div className="eng-rail-section">
-              <span className="eng-rail-subtitle">Sign-Off Checklist</span>
-              <ul className="eng-checklist">
-                <li className="ok">
-                  <span className="eng-check-dot">✓</span>
-                  Saved scope selected
-                </li>
-                <li className={criticality !== 'Unknown' || dataClassification !== 'Unknown' ? 'ok' : ''}>
-                  <span className="eng-check-dot">
-                    {criticality !== 'Unknown' || dataClassification !== 'Unknown' ? '✓' : '○'}
-                  </span>
-                  Quantum risk context configured (optional)
-                </li>
-                <li className={authorized ? 'ok' : ''}>
-                  <span className="eng-check-dot">{authorized ? '✓' : '○'}</span>
-                  Scan authorization confirmed
-                </li>
-              </ul>
-            </div>
-
-            <button
-              type="submit"
-              className="eng-submit-btn"
-              disabled={!authorized || saving}
-              style={!authorized || saving ? { opacity: 0.55, cursor: 'not-allowed', transform: 'none' } : undefined}
-            >
-              <span>{saving ? 'Saving…' : 'Save'}</span>
-              {!saving && <span aria-hidden="true">&rarr;</span>}
-            </button>
+            <ul className="esx-ready">
+              <li className="ok">✓ Scope selected</li>
+              <li className={contextSet ? 'ok' : ''}>{contextSet ? '✓' : '○'} Risk context set (optional)</li>
+              <li className={authorized ? 'ok' : ''}>{authorized ? '✓' : '○'} Scan authorization confirmed</li>
+            </ul>
           </div>
-        </aside>
-      </form>
-    </div>
+        </section>
+      </div>
+    </form>
   );
 }

@@ -14,3 +14,5 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./scans:/app/scans
+      # Read-only SSH logins for host inventory (credentials.json + keys/). Stays on this machine only.
+      - ./config:/app/config:ro

@@ -1,6 +1,9 @@
 import React, { useMemo } from 'react';
 import {
+  ASSET_TYPE_PROFILES,
   ASSET_TYPES,
+  DB_ENGINE_PORTS,
+  SSH_LOGIN_TYPES,
   CLOUD_HOSTING_PLATFORMS,
   createEmptyScope,
   defaultScopesForModel,
@@ -9,7 +12,9 @@ import {
   EMPTY_INFRA_ASSET,
   ENVIRONMENTS,
   hostingOptionsForModel,
+  NETWORK_DEVICE_TYPES,
 } from '../utils/uiHelpers.js';
+import EngagementSteps from '../components/EngagementSteps.jsx';
 
 const DEPLOYMENT_META = {
   'On-premises': {
@@ -46,50 +51,51 @@ const DEPLOYMENT_META = {
   },
 };
 
-const DISCOVERY_ENGINES = [
-  { id: 'tls_handshake', label: '01/02 — Infrastructure & Network TLS/SSL/SSH Discovery', requiresAuth: false },
-  { id: 'x509_certificates', label: '02 — X.509 Certificate, Chain & DER/SPKI Fingerprint Extraction', requiresAuth: false },
-  { id: 'pqc_groups', label: '03 — Post-Quantum & Hybrid KEM Named-Group Probing (ML-KEM / Kyber)', requiresAuth: false },
-  { id: 'service_banners', label: '01 — Non-Intrusive Service & Protocol Identification', requiresAuth: false },
-  { id: 'authenticated', label: '04 — Authenticated Discovery Engine (Host, DB, Network, Storage, Backup, K8s)', requiresAuth: true },
-  { id: 'cloud', label: '05 — Cloud Cryptographic Discovery Engine (AWS, Azure, GCP, OCI, Alibaba, Local KSA, Private, Custom)', requiresAuth: true },
-  { id: 'software', label: '06 — Software Cryptographic Discovery Engine (Source, Libraries, Packages, Containers, CBOM-Lens)', requiresAuth: true },
-  { id: 'key_management', label: '07 — Key Management Discovery Engine (PKI, CA, KMS, HSM Metadata)', requiresAuth: true },
+// What every scan covers. These run on each target; no login is needed.
+// What the SSH login means for each host type (shown in the login panel).
+const LOGIN_TYPE_HINT = {
+  'VPN Gateway': 'Choose the Device OS; the scanner runs only that vendor\'s read-only show commands.',
+  Firewall: 'Choose the Device OS; the scanner runs only that vendor\'s read-only show commands.',
+  'Router / Switch': 'Choose the Device OS; the scanner runs only that vendor\'s read-only show commands.',
+  Database: 'Log in to the server\'s Linux OS, not the database.',
+  'Mail Server': 'Log in to the server\'s Linux OS, not the mail service.',
+  'Message Broker': 'Log in to the server\'s Linux OS, not the broker.',
+  'File Transfer (SFTP / FTPS)': 'Log in to the server\'s Linux OS.',
+  'DNS Server': 'Log in to the server\'s Linux OS.',
+  'Storage / File Server': 'Log in to the server\'s Linux OS.',
+  'PKI / HSM / KMS': 'Log in to the server\'s Linux OS; HSM appliances get the network scan only.',
+  'Container / Kubernetes': 'Log in to the node, not a container.',
+  'Directory / Identity': 'Linux servers only; Windows AD gets the network scan only.',
+};
+
+const NETWORK_CHECKS = [
+  { name: 'TLS / SSL / SSH', desc: 'Protocol versions, cipher suites, key exchange' },
+  { name: 'Certificates', desc: 'Key type and size, signature, expiry, chain' },
+  { name: 'Post-quantum', desc: 'ML-KEM / hybrid key-exchange support' },
+  { name: 'Open services', desc: 'Which encrypted and plain services answer' },
+  { name: 'IPsec VPN (IKE)', desc: 'VPN, firewall, router: IKE version, algorithms, ML-KEM' },
+  { name: 'SQL Server encryption', desc: 'Encryption off / required, TLS versions and certificate inside TDS' },
 ];
 
-const AUTH_DOMAINS = [
-  { id: 'linux', label: 'Linux Host (RO)' },
-  { id: 'windows', label: 'Windows Host (RO)' },
-  { id: 'databases', label: 'Databases (TDE)' },
-  { id: 'network_devices', label: 'Network Devices' },
-  { id: 'storage', label: 'Storage / SAN / NAS' },
-  { id: 'backups', label: 'Backup Systems' },
-  { id: 'virtualization', label: 'Virtualization' },
-  { id: 'kubernetes', label: 'Kubernetes' },
+// Extra findings when a host has a read-only SSH login (Linux / Unix hosts).
+const SSH_CHECKS = [
+  { name: 'OpenSSL & crypto libraries', desc: 'Installed versions; whether ML-KEM (post-quantum) is supported' },
+  { name: 'SSH server', desc: 'OpenSSH version, host keys and allowed algorithms' },
+  { name: 'Certificates on the server', desc: 'Certificate files: key type and size, signature, expiry' },
+  { name: 'Web server TLS settings', desc: 'nginx / Apache / HAProxy protocols and ciphers' },
+  { name: 'System crypto policy', desc: 'OpenSSL config and crypto-policies (e.g. LEGACY)' },
+  { name: 'Windows (via OpenSSH)', desc: 'SChannel protocols, cipher suites, certificate store, .NET and RDP TLS' },
+  { name: 'Database server settings', desc: 'Oracle sqlnet.ora encryption, SQL Server Force Encryption and certificate' },
+  { name: 'VPN, firewall & router config', desc: 'IKE / IPsec algorithms, IKE version, ML-KEM, SNMP, firmware' },
 ];
 
-const SOFTWARE_ARTIFACT_TYPES = [
-  { id: 'source', label: 'Source Code / Repo Directory' },
-  { id: 'dependency', label: 'Dependency Manifests (package.json, requirements.txt)' },
-  { id: 'library', label: 'Cryptographic Libraries (OpenSSL, BouncyCastle, etc.)' },
-  { id: 'configuration', label: 'TLS / App Configuration Files' },
-  { id: 'certificate_file', label: 'Public Certificate Files (.pem / .crt)' },
-  { id: 'container_image', label: 'Container Image / Runtime' },
-  { id: 'sbom', label: 'SBOM (CycloneDX / SPDX)' },
-  { id: 'cbom', label: 'Existing CBOM JSON' },
-];
-
-const KMS_PROVIDERS = [
-  'Enterprise PKI / X.509 CA Hierarchy',
-  'ADCS (Microsoft CA)',
-  'EJBCA',
-  'AWS KMS',
-  'Azure Key Vault',
-  'GCP Cloud KMS',
-  'HashiCorp Vault',
-  'Thales Luna HSM',
-  'PKCS#11 / Local HSM',
-  'Custom KMS / HSM',
+// Need access the scanner cannot use yet. Each depends on something other than the network scan.
+const ACCESS_CHECKS = [
+  { name: 'Data at rest (TDE, Always Encrypted)', needs: 'A read-only database user' },
+  { name: 'Windows over WinRM', needs: 'Windows hosts without OpenSSH Server' },
+  { name: 'Cloud services', needs: 'Cloud account ID, region and a read-only API key' },
+  { name: 'Software & libraries', needs: 'Path to source code, build or container image' },
+  { name: 'PKI / KMS / HSM', needs: 'CA or key-vault endpoint and read-only access' },
 ];
 
 function countCidrs(raw) {
@@ -110,43 +116,10 @@ export default function NewScanPage({
   onCancelEdit,
   onDeleteScope,
   handleStartScan,
+  sshLogins = [],
+  loginKey = null,
 }) {
   const hostingOptions = hostingOptionsForModel(scopeForm.deployment_model);
-  const selectedEngines = Array.isArray(scopeForm.discovery_engines)
-    ? scopeForm.discovery_engines
-    : ['tls_handshake', 'x509_certificates', 'pqc_groups', 'service_banners'];
-  const engineConfigs = scopeForm.engine_configs || {};
-  const authCfg = engineConfigs.authenticated || { separately_authorized: false, domains: ['linux'], username: '', credential_ref: '', target_override: '' };
-  const cloudCfg = engineConfigs.cloud || { separately_authorized: false, provider_id: 'aws', account_id: '', regions_text: '', credential_ref: '' };
-  const swCfg = engineConfigs.software || { separately_authorized: false, artifact_type: 'source', paths_text: '' };
-  const kmsCfg = engineConfigs.key_management || { separately_authorized: false, provider: 'Enterprise PKI / X.509 CA Hierarchy', endpoint: '', credential_ref: '' };
-
-  const updateEngineCfg = (key, patch) => {
-    setScopeForm({
-      ...scopeForm,
-      engine_configs: {
-        ...engineConfigs,
-        [key]: { ...(engineConfigs[key] || {}), ...patch },
-      },
-    });
-  };
-
-  const toggleEngine = (engId) => {
-    const nextOn = !selectedEngines.includes(engId);
-    const nextEngines = nextOn
-      ? [...selectedEngines, engId]
-      : selectedEngines.filter((x) => x !== engId);
-    const nextConfigs = { ...engineConfigs };
-    if (nextOn && ['authenticated', 'cloud', 'software', 'key_management'].includes(engId)) {
-      nextConfigs[engId] = { ...(nextConfigs[engId] || {}), separately_authorized: true };
-    }
-    setScopeForm({
-      ...scopeForm,
-      discovery_engines: nextEngines,
-      engine_configs: nextConfigs,
-    });
-  };
-
   const handleModelChange = (model) => {
     setScopeForm({ ...scopeForm, deployment_model: model });
     setScopes(defaultScopesForModel(model));
@@ -179,6 +152,31 @@ export default function NewScanPage({
           : s
       )
     );
+  };
+
+  // Picking a type fills in the ports that type usually serves; the user can still edit them.
+  const changeAssetType = (scopeIdx, assetIdx, type) => {
+    const asset = scopes[scopeIdx].assets[assetIdx];
+    const profile = ASSET_TYPE_PROFILES[type];
+    // A login stays with the host while the new type can use one; otherwise it is dropped.
+    const tp = asset.type_params || {};
+    const keep = SSH_LOGIN_TYPES.has(type)
+      ? Object.fromEntries(['ssh_credential', 'ssh_login_enc', 'ssh_login_user', 'host_os'].filter((k) => tp[k]).map((k) => [k, tp[k]]))
+      : {};
+    updateAsset(scopeIdx, assetIdx, {
+      asset_type: type,
+      service_ports: profile ? profile.ports.join(', ') : '',
+      type_params: keep,
+      ...(SSH_LOGIN_TYPES.has(type) ? {} : { ssh_login: undefined }),
+    });
+  };
+
+  const changeTypeParam = (scopeIdx, assetIdx, asset, key, value) => {
+    const patch = { type_params: { ...(asset.type_params || {}), [key]: value } };
+    if (key === 'db_engine') {
+      patch.service_ports = (DB_ENGINE_PORTS[value] || ASSET_TYPE_PROFILES.Database.ports).join(', ');
+    }
+    updateAsset(scopeIdx, assetIdx, patch);
   };
 
   const addAsset = (scopeIdx) => {
@@ -228,699 +226,350 @@ export default function NewScanPage({
     };
   }, [scopes, scopeForm.application_name, hostingOptions]);
 
+  const METHOD_SHORT = { individual: 'Hosts', subnet: 'Subnets', both: 'Both' };
+  const ready = liveStats.hasAppName && liveStats.totalTargets > 0;
+
   return (
-    <div className="eng-shell">
-      {/* Executive Hero Banner */}
-      <section className="eng-hero">
-        <div className="eng-hero-grid" aria-hidden="true" />
-        <div className="eng-hero-top">
-          <div className="eng-hero-copy">
-            <span className="eng-kicker">
-              <span className="eng-kicker-dot" />
-              STAGE 01 · DEFINE ENGAGEMENT &amp; SCOPE
-            </span>
-            <h2>Cryptographic Asset Discovery</h2>
-
-          </div>
-          <div className="eng-step-ribbon" aria-label="Engagement workflow">
-            <div className="eng-step-item active">
-              <span className="eng-step-num">01</span>
-              <div>
-                <strong>Engagement &amp; Scope</strong>
-                <small>Targets &amp; zones</small>
-              </div>
-            </div>
-            <span className="eng-step-arrow" aria-hidden="true">&rarr;</span>
-            <div className="eng-step-item">
-              <span className="eng-step-num">02</span>
-              <div>
-                <strong>Business Priorities</strong>
-                <small>Risk &amp; sign-off</small>
-              </div>
-            </div>
-            <span className="eng-step-arrow" aria-hidden="true">&rarr;</span>
-            <div className="eng-step-item">
-              <span className="eng-step-num">03</span>
-              <div>
-                <strong>Run Discovery</strong>
-                <small>Execute &amp; CBOM</small>
-              </div>
-            </div>
-          </div>
+    <form onSubmit={handleStartScan} className="esx">
+      {/* Step bar */}
+      <div className="esx-bar">
+        <EngagementSteps active={0} />
+        <div className="esx-bar-right">
+          <span className="esx-summary">
+            {liveStats.scopeCount} zone{liveStats.scopeCount === 1 ? '' : 's'} · {liveStats.subnets} subnet{liveStats.subnets === 1 ? '' : 's'} · {liveStats.assets} host{liveStats.assets === 1 ? '' : 's'}
+          </span>
+          {editingScopeId && (
+            <button type="button" className="esx-btn-ghost" onClick={onCancelEdit}>Cancel edit</button>
+          )}
+          <button type="submit" className="esx-btn-primary" disabled={!ready} title={ready ? '' : 'Add an application name and at least one target'}>
+            {editingScopeId ? 'Update scope' : 'Save scope & continue'} →
+          </button>
         </div>
-      </section>
+      </div>
 
-      <form onSubmit={handleStartScan} className="eng-layout">
-        {/* Left Main Configuration Column */}
-        <div className="eng-main">
-          {/* Card 01: Application Information */}
-          <section className="eng-panel">
-            <div className="eng-panel-head">
-              <div className="eng-panel-title">
-                <span className="eng-badge-num">01</span>
-                <div>
-                  <h3>Application Information</h3>
-                  <p>Identify the business system and deployment architecture under assessment.</p>
-                </div>
-              </div>
-              <span className="eng-tag">Required</span>
-            </div>
-
-            <div className="eng-grid-2">
-              <label className="eng-field">
-                <span className="eng-label">Application / System Name <em>*</em></span>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Core Banking Payments Gateway"
-                  value={scopeForm.application_name}
-                  onChange={(e) => setScopeForm({ ...scopeForm, application_name: e.target.value })}
-                />
+      <div className="esx-grid">
+        {/* Column 1: application + saved scopes */}
+        <div className="esx-col">
+          <section className="esx-card">
+            <header className="esx-head"><span className="esx-num">1</span><h3>Application</h3></header>
+            <div className="esx-body">
+              <label className="esx-field">
+                <span>Application / system name *</span>
+                <input type="text" required placeholder="e.g. Core Banking Gateway" value={scopeForm.application_name} onChange={(e) => setScopeForm({ ...scopeForm, application_name: e.target.value })} />
               </label>
-
-              <label className="eng-field">
-                <span className="eng-label">Application Environment <em>*</em></span>
-                <select
-                  value={scopeForm.environment}
-                  onChange={(e) => setScopeForm({ ...scopeForm, environment: e.target.value })}
-                >
+              <label className="esx-field">
+                <span>Environment *</span>
+                <select value={scopeForm.environment} onChange={(e) => setScopeForm({ ...scopeForm, environment: e.target.value })}>
                   {ENVIRONMENTS.map((opt) => (
                     <option key={opt} value={opt}>{opt}</option>
                   ))}
                 </select>
               </label>
-            </div>
-
-            <div className="eng-field" style={{ marginTop: 18 }}>
-              <span className="eng-label">Infrastructure Deployment Model <em>*</em></span>
-              <div className="eng-model-grid">
-                {DEPLOYMENT_MODELS.map((model) => {
-                  const meta = DEPLOYMENT_META[model] || { desc: '', icon: null };
-                  const active = scopeForm.deployment_model === model;
-                  return (
-                    <button
-                      key={model}
-                      type="button"
-                      className={`eng-model-tile ${active ? 'active' : ''}`}
-                      onClick={() => handleModelChange(model)}
-                      aria-pressed={active}
-                    >
-                      <span className="eng-model-icon">{meta.icon}</span>
-                      <span className="eng-model-text">
-                        <strong>{model}</strong>
-                        <small>{meta.desc}</small>
-                      </span>
-                      <span className="eng-model-check" aria-hidden="true">
-                        {active ? '✓' : ''}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-
-          {/* Card 02: Infrastructure & Scan Scope */}
-          <section className="eng-panel">
-            <div className="eng-panel-head">
-              <div className="eng-panel-title">
-                <span className="eng-badge-num">02</span>
-                <div>
-                  <h3>Infrastructure &amp; Scan Scope</h3>
-                  <p>Configure one or more hosting zones, CIDR ranges, or explicit endpoints.</p>
+              <div className="esx-field">
+                <span>Deployment model *</span>
+                <div className="esx-models">
+                  {DEPLOYMENT_MODELS.map((model) => {
+                    const meta = DEPLOYMENT_META[model] || {};
+                    const active = scopeForm.deployment_model === model;
+                    return (
+                      <button key={model} type="button" className={`esx-model ${active ? 'is-on' : ''}`} onClick={() => handleModelChange(model)} aria-pressed={active} title={meta.desc}>
+                        {meta.icon}
+                        <span>{model}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-              <span className="eng-count-pill">{scopes.length} Scope{scopes.length === 1 ? '' : 's'}</span>
-            </div>
-
-            <div className="eng-scopes-stack">
-              {scopes.map((scope, scopeIdx) => {
-                const cidrCount = countCidrs(scope.subnet_cidr);
-                return (
-                  <div className="eng-infra-card" key={scopeIdx}>
-                    <div className="eng-infra-head">
-                      <div className="eng-infra-title">
-                        <span className="eng-infra-dot" />
-                        <span>Infrastructure Scope {String(scopeIdx + 1).padStart(2, '0')}</span>
-                      </div>
-                      {scopes.length > 1 && (
-                        <button
-                          type="button"
-                          className="eng-remove-btn"
-                          onClick={() => removeScope(scopeIdx)}
-                          title="Remove scope"
-                        >
-                          Remove Scope
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="eng-grid-2">
-                      <label className="eng-field">
-                        <span className="eng-label">Hosting Platform <em>*</em></span>
-                        <select
-                          value={hostingOptions.includes(scope.hosting_platform) ? scope.hosting_platform : hostingOptions[0]}
-                          onChange={(e) => updateScope(scopeIdx, { hosting_platform: e.target.value })}
-                        >
-                          {hostingOptions.map((opt) => (
-                            <option key={opt} value={opt}>{opt}</option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <label className="eng-field">
-                        <span className="eng-label">Data Center / Region <span className="eng-opt">(optional)</span></span>
-                        <input
-                          type="text"
-                          placeholder="e.g. Riyadh DC-1 · me-central-1"
-                          value={scope.location}
-                          onChange={(e) => updateScope(scopeIdx, { location: e.target.value })}
-                        />
-                      </label>
-                    </div>
-
-                    <div className="eng-field" style={{ marginTop: 16 }}>
-                      <span className="eng-label">Asset Discovery Method <em>*</em></span>
-                      <div className="eng-method-grid">
-                        {DISCOVERY_METHODS.map((m) => {
-                          const active = scope.discovery_method === m.id;
-                          return (
-                            <button
-                              key={m.id}
-                              type="button"
-                              className={`eng-method-tile ${active ? 'active' : ''}`}
-                              onClick={() => updateScope(scopeIdx, { discovery_method: m.id })}
-                              aria-pressed={active}
-                            >
-                              <div className="eng-method-top">
-                                <span className="eng-radio-ring">
-                                  {active && <span className="eng-radio-dot" />}
-                                </span>
-                                <strong>{m.label}</strong>
-                              </div>
-                              <small>{m.hint}</small>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {(scope.discovery_method === 'subnet' || scope.discovery_method === 'both') && (
-                      <div className="eng-subbox">
-                        <div className="eng-subbox-head">
-                          <span>Target Subnets (IPv4 CIDR)</span>
-                          <span className="eng-mini-pill">{cidrCount} range{cidrCount === 1 ? '' : 's'}</span>
-                        </div>
-                        <textarea
-                          className="eng-code-textarea"
-                          rows={4}
-                          placeholder={'10.10.10.0/24\n10.10.20.0/24\n192.168.100.0/24'}
-                          value={scope.subnet_cidr}
-                          onChange={(e) => updateScope(scopeIdx, { subnet_cidr: e.target.value })}
-                        />
-                        <p className="eng-hint">
-                          Enter one authorized IPv4 CIDR block per line. Live hosts and TLS ports are auto-discovered.
-                        </p>
-                      </div>
-                    )}
-
-                    {(scope.discovery_method === 'individual' || scope.discovery_method === 'both') && (
-                      <div className="eng-subbox">
-                        <div className="eng-subbox-head">
-                          <span>Individual Infrastructure Assets</span>
-                          <span className="eng-mini-pill">{scope.assets.length} entr{scope.assets.length === 1 ? 'y' : 'ies'}</span>
-                        </div>
-
-                        <div className="eng-asset-list">
-                          {scope.assets.map((asset, assetIdx) => (
-                            <div className="eng-asset-row" key={assetIdx}>
-                              <div className="eng-asset-row-head">
-                                <span className="eng-asset-index">Asset #{assetIdx + 1}</span>
-                                {scope.assets.length > 1 && (
-                                  <button
-                                    type="button"
-                                    className="eng-remove-link"
-                                    onClick={() => removeAsset(scopeIdx, assetIdx)}
-                                  >
-                                    Remove
-                                  </button>
-                                )}
-                              </div>
-                              <div className="eng-asset-fields">
-                                <label className="eng-field">
-                                  <span className="eng-label">IP Address / FQDN <em>*</em></span>
-                                  <input
-                                    type="text"
-                                    required
-                                    placeholder="10.10.10.20 or erp.company.com"
-                                    value={asset.ip_address}
-                                    onChange={(e) => updateAsset(scopeIdx, assetIdx, { ip_address: e.target.value })}
-                                  />
-                                </label>
-                                <label className="eng-field">
-                                  <span className="eng-label">Asset Name <span className="eng-opt">(optional)</span></span>
-                                  <input
-                                    type="text"
-                                    placeholder="ERP-DB-01"
-                                    value={asset.asset_name}
-                                    onChange={(e) => updateAsset(scopeIdx, assetIdx, { asset_name: e.target.value })}
-                                  />
-                                </label>
-                                <label className="eng-field">
-                                  <span className="eng-label">Asset Type <span className="eng-opt">(optional)</span></span>
-                                  <select
-                                    value={asset.asset_type}
-                                    onChange={(e) => updateAsset(scopeIdx, assetIdx, { asset_type: e.target.value })}
-                                  >
-                                    {ASSET_TYPES.map((opt) => (
-                                      <option key={opt} value={opt}>{opt}</option>
-                                    ))}
-                                  </select>
-                                </label>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-
-                        <button
-                          type="button"
-                          className="eng-dashed-btn"
-                          onClick={() => addAsset(scopeIdx)}
-                        >
-                          + Add Individual Asset
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              className="eng-dashed-btn eng-dashed-btn-lg"
-              onClick={addScope}
-            >
-              + Add Another Infrastructure Scope
-            </button>
-          </section>
-
-          {/* Card 03: Cryptographic Discovery Engines (01 -> 07) */}
-          <section className="eng-panel">
-            <div className="eng-panel-head">
-              <div className="eng-panel-title">
-                <span className="eng-badge-num">03</span>
-                <div>
-                  <h3>Cryptographic Discovery Engines (01 → 07)</h3>
-                  <p>
-                    Engines 01–03 run unauthenticated over the network. Engines 04–07 require separate authorization and read-only configuration below; credential references (<code>env:</code> / <code>file:</code>) are resolved locally on your Scanner Worker.
-                  </p>
-                </div>
-              </div>
-              <span className="eng-count-pill">{selectedEngines.length} Enabled</span>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {DISCOVERY_ENGINES.map((eng) => {
-                const checked = selectedEngines.includes(eng.id);
-                return (
-                  <div
-                    key={eng.id}
-                    className="eng-infra-card"
-                    style={{
-                      padding: '12px 14px',
-                      marginBottom: 0,
-                      borderColor: checked && eng.requiresAuth ? 'var(--accent, #2563eb)' : undefined,
-                    }}
-                  >
-                    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, cursor: 'pointer' }}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleEngine(eng.id)}
-                        />
-                        <strong style={{ fontSize: 13.5 }}>{eng.label}</strong>
-                      </span>
-                      <span className={eng.requiresAuth ? 'badge status-warn' : 'badge status-completed'}>
-                        {eng.requiresAuth ? 'Requires Separate Auth' : 'Standard Network'}
-                      </span>
-                    </label>
-
-                    {checked && eng.id === 'authenticated' && (
-                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid rgba(148,163,184,0.22)' }}>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 13, cursor: 'pointer' }}>
-                          <input
-                            type="checkbox"
-                            checked={Boolean(authCfg.separately_authorized)}
-                            onChange={(e) => updateEngineCfg('authenticated', { separately_authorized: e.target.checked })}
-                          />
-                          <strong>Explicitly authorize read-only Engine 04 collection</strong>
-                        </label>
-                        <div style={{ marginBottom: 12 }}>
-                          <span className="eng-label" style={{ display: 'block', marginBottom: 6 }}>Target Domains (Read-Only)</span>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                            {AUTH_DOMAINS.map((d) => {
-                              const active = (authCfg.domains || ['linux']).includes(d.id);
-                              return (
-                                <button
-                                  key={d.id}
-                                  type="button"
-                                  className={`button ${active ? 'primary' : ''}`}
-                                  style={{ padding: '4px 10px', fontSize: 12 }}
-                                  onClick={() => {
-                                    const cur = authCfg.domains || ['linux'];
-                                    const next = active
-                                      ? (cur.length > 1 ? cur.filter((x) => x !== d.id) : cur)
-                                      : [...cur, d.id];
-                                    updateEngineCfg('authenticated', { domains: next });
-                                  }}
-                                >
-                                  {d.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                        <div className="eng-grid-2">
-                          <label className="eng-field">
-                            <span className="eng-label">Read-Only Username / Role <span className="eng-opt">(optional)</span></span>
-                            <input
-                              type="text"
-                              value={authCfg.username || ''}
-                              onChange={(e) => updateEngineCfg('authenticated', { username: e.target.value })}
-                              placeholder="e.g. zeno-audit-ro"
-                            />
-                          </label>
-                          <label className="eng-field">
-                            <span className="eng-label">Local Worker Credential Ref (env: or file:)</span>
-                            <input
-                              type="text"
-                              value={authCfg.credential_ref || ''}
-                              onChange={(e) => updateEngineCfg('authenticated', { credential_ref: e.target.value })}
-                              placeholder="e.g. env:SSH_RO_KEY or file:/secrets/ro.key"
-                            />
-                          </label>
-                          <label className="eng-field">
-                            <span className="eng-label">Host / DB Target Override <span className="eng-opt">(optional)</span></span>
-                            <input
-                              type="text"
-                              value={authCfg.target_override || ''}
-                              onChange={(e) => updateEngineCfg('authenticated', { target_override: e.target.value })}
-                              placeholder="Leave blank to use Infrastructure Scope targets"
-                            />
-                          </label>
-                        </div>
-                      </div>
-                    )}
-
-                    {checked && eng.id === 'cloud' && (
-                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid rgba(148,163,184,0.22)' }}>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 13, cursor: 'pointer' }}>
-                          <input
-                            type="checkbox"
-                            checked={Boolean(cloudCfg.separately_authorized)}
-                            onChange={(e) => updateEngineCfg('cloud', { separately_authorized: e.target.checked })}
-                          />
-                          <strong>Explicitly authorize read-only Engine 05 cloud metadata collection</strong>
-                        </label>
-                        <div className="eng-grid-2">
-                          <label className="eng-field">
-                            <span className="eng-label">Primary Cloud Provider</span>
-                            <select
-                              value={cloudCfg.provider_id || 'aws'}
-                              onChange={(e) => updateEngineCfg('cloud', { provider_id: e.target.value })}
-                            >
-                              <option value="aws">Amazon Web Services (AWS)</option>
-                              <option value="azure">Microsoft Azure</option>
-                              <option value="gcp">Google Cloud Platform (GCP)</option>
-                              <option value="oci">Oracle Cloud Infrastructure (OCI)</option>
-                              <option value="alibaba">Alibaba Cloud</option>
-                              <option value="local_ksa">Local KSA Sovereign Cloud</option>
-                              <option value="private_cloud">Private Cloud (OpenStack / VMware / Nutanix)</option>
-                              <option value="custom">Custom Cloud Provider</option>
-                            </select>
-                          </label>
-                          <label className="eng-field">
-                            <span className="eng-label">Account / Subscription / Project / Tenancy ID</span>
-                            <input
-                              type="text"
-                              value={cloudCfg.account_id || ''}
-                              onChange={(e) => updateEngineCfg('cloud', { account_id: e.target.value })}
-                              placeholder="e.g. 123456789012 or sub-prod-01"
-                            />
-                          </label>
-                          <label className="eng-field">
-                            <span className="eng-label">Regions (Comma-separated)</span>
-                            <input
-                              type="text"
-                              value={cloudCfg.regions_text || ''}
-                              onChange={(e) => updateEngineCfg('cloud', { regions_text: e.target.value })}
-                              placeholder="e.g. me-central-1, eu-central-1"
-                            />
-                          </label>
-                          <label className="eng-field">
-                            <span className="eng-label">Local Worker Cloud Credential Ref (env: or file:)</span>
-                            <input
-                              type="text"
-                              value={cloudCfg.credential_ref || ''}
-                              onChange={(e) => updateEngineCfg('cloud', { credential_ref: e.target.value })}
-                              placeholder="e.g. env:AWS_PROFILE or file:/secrets/gcp-ro.json"
-                            />
-                          </label>
-                        </div>
-                      </div>
-                    )}
-
-                    {checked && eng.id === 'software' && (
-                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid rgba(148,163,184,0.22)' }}>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 13, cursor: 'pointer' }}>
-                          <input
-                            type="checkbox"
-                            checked={Boolean(swCfg.separately_authorized)}
-                            onChange={(e) => updateEngineCfg('software', { separately_authorized: e.target.checked })}
-                          />
-                          <strong>Explicitly authorize read-only Engine 06 software &amp; artifact inspection</strong>
-                        </label>
-                        <div className="eng-grid-2">
-                          <label className="eng-field">
-                            <span className="eng-label">Primary Artifact Category</span>
-                            <select
-                              value={swCfg.artifact_type || 'source'}
-                              onChange={(e) => updateEngineCfg('software', { artifact_type: e.target.value })}
-                            >
-                              {SOFTWARE_ARTIFACT_TYPES.map((t) => (
-                                <option key={t.id} value={t.id}>{t.label}</option>
-                              ))}
-                            </select>
-                          </label>
-                          <label className="eng-field">
-                            <span className="eng-label">Worker Local Paths / Container Images</span>
-                            <input
-                              type="text"
-                              value={swCfg.paths_text || ''}
-                              onChange={(e) => updateEngineCfg('software', { paths_text: e.target.value })}
-                              placeholder="e.g. /srv/myapp, /opt/erp/package.json (path on the scanner machine)"
-                            />
-                          </label>
-                        </div>
-                      </div>
-                    )}
-
-                    {checked && eng.id === 'key_management' && (
-                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid rgba(148,163,184,0.22)' }}>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 13, cursor: 'pointer' }}>
-                          <input
-                            type="checkbox"
-                            checked={Boolean(kmsCfg.separately_authorized)}
-                            onChange={(e) => updateEngineCfg('key_management', { separately_authorized: e.target.checked })}
-                          />
-                          <strong>Explicitly authorize read-only Engine 07 PKI / KMS / HSM metadata collection</strong>
-                        </label>
-                        <div className="eng-grid-2">
-                          <label className="eng-field">
-                            <span className="eng-label">PKI / KMS / HSM Provider</span>
-                            <select
-                              value={kmsCfg.provider || 'Enterprise PKI / X.509 CA Hierarchy'}
-                              onChange={(e) => updateEngineCfg('key_management', { provider: e.target.value })}
-                            >
-                              {KMS_PROVIDERS.map((p) => (
-                                <option key={p} value={p}>{p}</option>
-                              ))}
-                            </select>
-                          </label>
-                          <label className="eng-field">
-                            <span className="eng-label">Read-Only Endpoint / CA / Slot <span className="eng-opt">(optional)</span></span>
-                            <input
-                              type="text"
-                              value={kmsCfg.endpoint || ''}
-                              onChange={(e) => updateEngineCfg('key_management', { endpoint: e.target.value })}
-                              placeholder="e.g. https://vault.internal:8200 or discovered-certs"
-                            />
-                          </label>
-                          <label className="eng-field">
-                            <span className="eng-label">Local Worker Credential Ref <span className="eng-opt">(optional)</span></span>
-                            <input
-                              type="text"
-                              value={kmsCfg.credential_ref || ''}
-                              onChange={(e) => updateEngineCfg('key_management', { credential_ref: e.target.value })}
-                              placeholder="e.g. env:VAULT_RO_TOKEN"
-                            />
-                          </label>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
             </div>
           </section>
-        </div>
 
-        {/* Right Sticky Live Blueprint Sidebar */}
-        <aside className="eng-rail">
-          <div className="eng-rail-card">
-            <div className="eng-rail-head">
-              <span className="eng-rail-kicker">LIVE SCOPE BLUEPRINT</span>
-              <h4>{scopeForm.application_name?.trim() || 'Untitled Engagement'}</h4>
-              <div className="eng-rail-chips">
-                <span className="eng-chip eng-chip-env">{scopeForm.environment}</span>
-                <span className="eng-chip eng-chip-model">{scopeForm.deployment_model}</span>
-              </div>
-            </div>
-
-            <div className="eng-rail-metrics">
-              <div className="eng-metric-box">
-                <span>Infra Scopes</span>
-                <strong>{liveStats.scopeCount}</strong>
-              </div>
-              <div className="eng-metric-box">
-                <span>Subnets</span>
-                <strong>{liveStats.subnets}</strong>
-              </div>
-              <div className="eng-metric-box">
-                <span>Assets</span>
-                <strong>{liveStats.assets}</strong>
-              </div>
-            </div>
-
-            <div className="eng-rail-section">
-              <span className="eng-rail-subtitle">Scope Topology</span>
-              <div className="eng-topo-list">
-                {liveStats.perScope.map((sc) => (
-                  <div className="eng-topo-item" key={sc.index}>
-                    <div className="eng-topo-line">
-                      <strong>Scope {String(sc.index).padStart(2, '0')} · {sc.platform}</strong>
-                      <span className="eng-topo-count">
-                        {sc.subN + sc.indN} target{sc.subN + sc.indN === 1 ? '' : 's'}
-                      </span>
-                    </div>
-                    <small>{sc.location} · {sc.method}</small>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="eng-rail-section">
-              <span className="eng-rail-subtitle">Pre-Save Readiness</span>
-              <ul className="eng-checklist">
-                <li className={liveStats.hasAppName ? 'ok' : ''}>
-                  <span className="eng-check-dot">{liveStats.hasAppName ? '✓' : '○'}</span>
-                  Application name defined
-                </li>
-                <li className={liveStats.totalTargets > 0 ? 'ok' : ''}>
-                  <span className="eng-check-dot">{liveStats.totalTargets > 0 ? '✓' : '○'}</span>
-                  At least 1 target or subnet entered ({liveStats.totalTargets})
-                </li>
-                <li className="ok">
-                  <span className="eng-check-dot">✓</span>
-                  Discovery engines selected ({selectedEngines.length})
-                </li>
-                <li className="ok">
-                  <span className="eng-check-dot">✓</span>
-                  Next: Quantum Risk Context &amp; Authorization
-                </li>
-              </ul>
-            </div>
-
-            <button type="submit" className="eng-submit-btn">
-              <span>{editingScopeId ? 'Update Scope' : 'Save Scope & Continue'}</span>
-              <span aria-hidden="true">&rarr;</span>
-            </button>
-            {editingScopeId && (
-              <button
-                type="button"
-                className="eng-dashed-btn"
-                style={{ width: '100%', marginTop: 8 }}
-                onClick={onCancelEdit}
-              >
-                Cancel Edit / Create New Scope
-              </button>
-            )}
-          </div>
-
-          {/* Saved / Old Scopes List */}
-          <div className="eng-rail-card" style={{ marginTop: 16 }}>
-            <div className="eng-rail-head" style={{ marginBottom: 12 }}>
-              <span className="eng-rail-kicker">SAVED SCOPES ({savedScopes.length})</span>
-              <h4 style={{ fontSize: 15, marginTop: 2 }}>Existing Assessment Scopes</h4>
-            </div>
-
-            {savedScopes.length === 0 ? (
-              <p className="eng-hint" style={{ margin: 0 }}>
-                No saved scopes yet. Save your first scope to see it listed here for quick editing.
-              </p>
-            ) : (
-              <div className="eng-topo-list" style={{ maxHeight: 360, overflowY: 'auto' }}>
-                {savedScopes.map((sc) => {
-                  const isEditingThis = editingScopeId === sc.id;
-                  return (
-                    <div
-                      className="eng-topo-item"
-                      key={sc.id}
-                      style={{
-                        borderColor: isEditingThis ? 'var(--accent, #2563eb)' : undefined,
-                        background: isEditingThis ? 'rgba(37,99,235,0.06)' : undefined,
-                      }}
-                    >
-                      <div className="eng-topo-line">
-                        <strong style={{ fontSize: 13 }}>{sc.application_name || 'Untitled Scope'}</strong>
-                        <span className="eng-topo-count">{sc.target_count ?? (sc.items?.length || 0)} target(s)</span>
-                      </div>
-                      <small style={{ display: 'block', marginBottom: 8 }}>
-                        {sc.environment || 'Production'} · {sc.deployment_model || 'Hybrid'} · {sc.status || 'Saved'}
-                      </small>
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button
-                          type="button"
-                          className={`button ${isEditingThis ? 'primary' : ''}`}
-                          style={{ padding: '4px 10px', fontSize: 12 }}
-                          onClick={() => onEditScope && onEditScope(sc)}
-                        >
-                          {isEditingThis ? 'Editing…' : 'Edit'}
-                        </button>
-                        {onDeleteScope && (
+          <section className="esx-card esx-grow">
+            <header className="esx-head">
+              <h3>Saved scopes</h3>
+              <span className="esx-pill">{savedScopes.length}</span>
+            </header>
+            <div className="esx-body esx-scroll">
+              {savedScopes.length === 0 ? (
+                <p className="esx-muted">No saved scopes yet.</p>
+              ) : (
+                <ul className="esx-saved">
+                  {savedScopes.map((sc) => {
+                    const editing = editingScopeId === sc.id;
+                    return (
+                      <li key={sc.id} className={editing ? 'is-editing' : ''}>
+                        <div className="esx-saved-main">
+                          <strong>{sc.application_name || 'Untitled scope'}</strong>
+                          <small>{sc.environment || 'Production'} · {sc.deployment_model || 'Hybrid'} · {sc.target_count ?? (sc.items?.length || 0)} target(s)</small>
+                        </div>
+                        <button type="button" className="esx-link" onClick={() => onEditScope && onEditScope(sc)}>{editing ? 'Editing…' : 'Edit'}</button>
+                        {onDeleteScope && !(String(sc.status || '').toLowerCase() === 'started' || sc.last_started_at) && (
                           <button
                             type="button"
-                            className="eng-remove-link"
-                            style={{ fontSize: 12 }}
+                            className="esx-link esx-danger"
                             onClick={() => {
-                              if (isEditingThis && onCancelEdit) onCancelEdit();
+                              if (editing && onCancelEdit) onCancelEdit();
                               onDeleteScope(sc.id);
                             }}
                           >
                             Delete
                           </button>
                         )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </section>
+        </div>
+
+        {/* Column 2: targets */}
+        <section className="esx-card">
+          <header className="esx-head">
+            <span className="esx-num">2</span>
+            <h3>Targets</h3>
+            <span className="esx-pill">{liveStats.totalTargets} target{liveStats.totalTargets === 1 ? '' : 's'}</span>
+            <button type="button" className="esx-link esx-head-action" onClick={addScope}>+ Add zone</button>
+          </header>
+          <div className="esx-body esx-scroll">
+            {scopes.map((scope, scopeIdx) => {
+              const cidrCount = countCidrs(scope.subnet_cidr);
+              const useSub = scope.discovery_method === 'subnet' || scope.discovery_method === 'both';
+              const useInd = scope.discovery_method === 'individual' || scope.discovery_method === 'both';
+              return (
+                <div className="esx-zone" key={scopeIdx}>
+                  <div className="esx-zone-row">
+                    <span className="esx-zone-tag">Zone {scopeIdx + 1}</span>
+                    <select aria-label="Hosting platform" value={hostingOptions.includes(scope.hosting_platform) ? scope.hosting_platform : hostingOptions[0]} onChange={(e) => updateScope(scopeIdx, { hosting_platform: e.target.value })}>
+                      {hostingOptions.map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                    <input type="text" aria-label="Data center / region" placeholder="Data center / region" value={scope.location} onChange={(e) => updateScope(scopeIdx, { location: e.target.value })} />
+                    {scopes.length > 1 && (
+                      <button type="button" className="esx-x" onClick={() => removeScope(scopeIdx)} title="Remove zone" aria-label="Remove zone">×</button>
+                    )}
+                  </div>
+                  <div className="esx-method">
+                    <span>Find targets by</span>
+                      <div className="esx-seg" role="radiogroup" aria-label="Discovery method">
+                        {DISCOVERY_METHODS.map((m) => (
+                          <button key={m.id} type="button" role="radio" aria-checked={scope.discovery_method === m.id} className={scope.discovery_method === m.id ? 'is-on' : ''} onClick={() => updateScope(scopeIdx, { discovery_method: m.id })} title={m.hint}>
+                            {METHOD_SHORT[m.id] || m.label}
+                          </button>
+                        ))}
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            )}
+
+                  {useSub && (
+                    <div className="esx-sub">
+                      <span className="esx-sub-label">Subnets (CIDR) · {cidrCount}</span>
+                      <textarea className="esx-cidr" rows={2} placeholder={'10.10.10.0/24\n192.168.100.0/24'} value={scope.subnet_cidr} onChange={(e) => updateScope(scopeIdx, { subnet_cidr: e.target.value })} />
+                    </div>
+                  )}
+
+                  {useInd && (
+                    <div className="esx-sub">
+                      <span className="esx-sub-label">Hosts · {scope.assets.length}</span>
+                      {scope.assets.map((asset, assetIdx) => {
+                        const profile = ASSET_TYPE_PROFILES[asset.asset_type];
+                        const field = profile?.field;
+                        const fieldValue = (asset.type_params || {})[field?.key] || '';
+                        const allowLogin = SSH_LOGIN_TYPES.has(asset.asset_type);
+                        const login = asset.ssh_login || {};
+                        const tp = asset.type_params || {};
+                        const setLogin = (patch) => updateAsset(scopeIdx, assetIdx, { ssh_login: { ...login, ...patch } });
+                        // What is saved for this host: a new login typed now, one encrypted earlier, or a scanner login name.
+                        const pendingUser = String(login.secret || '').trim() && String(login.username || '').trim() ? login.username.trim() : '';
+                        const savedLabel = login.remove ? '' : login.method === 'scanner' && login.name ? `${login.name} (on scanner)`
+                          : pendingUser || tp.ssh_login_user || (tp.ssh_login_enc ? 'login' : '') || (tp.ssh_credential ? `${tp.ssh_credential} (on scanner)` : '');
+                        const method = login.method || (loginKey ? 'password' : sshLogins.length ? 'scanner' : 'password');
+                        return (
+                        <div className="esx-host" key={assetIdx}>
+                        <div className="esx-asset">
+                          <input type="text" required aria-label="IP address or FQDN" placeholder="IP or hostname" value={asset.ip_address} onChange={(e) => updateAsset(scopeIdx, assetIdx, { ip_address: e.target.value })} />
+                          <input type="text" aria-label="Asset name" placeholder="Name" value={asset.asset_name} onChange={(e) => updateAsset(scopeIdx, assetIdx, { asset_name: e.target.value })} />
+                          <select aria-label="Asset type" value={asset.asset_type} onChange={(e) => changeAssetType(scopeIdx, assetIdx, e.target.value)}>
+                            {ASSET_TYPES.map((opt) => (
+                              <option key={opt} value={opt}>{opt}</option>
+                            ))}
+                          </select>
+                          {scope.assets.length > 1 ? (
+                            <button type="button" className="esx-x" onClick={() => removeAsset(scopeIdx, assetIdx)} title="Remove host" aria-label="Remove host">×</button>
+                          ) : <span />}
+                        </div>
+                        <div className={`esx-asset-extra ${field ? 'has-field' : ''}`}>
+                          <label>
+                            <span>Ports</span>
+                            <input
+                              type="text"
+                              aria-label="Ports to check"
+                              placeholder={profile ? '' : 'All common ports'}
+                              value={asset.service_ports || ''}
+                              onChange={(e) => updateAsset(scopeIdx, assetIdx, { service_ports: e.target.value })}
+                            />
+                          </label>
+                          {field && (
+                            <label>
+                              <span>{field.label}</span>
+                              {field.options ? (
+                                <select value={fieldValue || field.options[0]} onChange={(e) => changeTypeParam(scopeIdx, assetIdx, asset, field.key, e.target.value)}>
+                                  {field.options.map((o) => <option key={o} value={o}>{o}</option>)}
+                                </select>
+                              ) : (
+                                <input type="text" placeholder={field.placeholder} value={fieldValue} onChange={(e) => changeTypeParam(scopeIdx, assetIdx, asset, field.key, e.target.value)} />
+                              )}
+                            </label>
+                          )}
+                          {allowLogin && !login.open && (
+                            <div className="esx-login-row">
+                              <span className={savedLabel ? 'esx-login-saved' : 'esx-muted'}>
+                                {savedLabel ? <>🔒 SSH login: <b>{savedLabel}</b></> : 'No SSH login · network scan only'}
+                              </span>
+                              <button type="button" className="esx-link" onClick={() => setLogin({ open: true, remove: false, method })}>
+                                {savedLabel ? 'Change' : '+ Add read-only SSH login'}
+                              </button>
+                              {savedLabel && (
+                                <button type="button" className="esx-link esx-danger" onClick={() => setLogin({ remove: true, open: false, secret: '', username: '', name: '' })}>
+                                  Remove
+                                </button>
+                              )}
+                            </div>
+                          )}
+                          {allowLogin && login.open && (
+                            <div className="esx-login-form">
+                              <p className="esx-login-warn">
+                                ⚠ Use a <b>read-only</b> account (no sudo / admin rights). The scanner only runs read-only commands
+                                and never reads private keys or data.{' '}
+                                {LOGIN_TYPE_HINT[asset.asset_type] || ''}{' '}
+                                <a href={NETWORK_DEVICE_TYPES.has(asset.asset_type) && (asset.type_params || {}).device_os !== 'Linux' ? '#/user_guide/device-read-only'
+                                  : (asset.type_params || {}).host_os === 'windows' ? '#/user_guide/windows-read-only' : '#/user_guide/read-only-user'}>How to create it →</a>
+                              </p>
+                              {!NETWORK_DEVICE_TYPES.has(asset.asset_type) && (
+                                <div className="esx-seg esx-seg-sm" role="radiogroup" aria-label="Host system">
+                                  {[['linux', 'Linux'], ['windows', 'Windows']].map(([id, label]) => {
+                                    const on = (tp.host_os || 'linux') === id;
+                                    return <button key={id} type="button" role="radio" aria-checked={on} className={on ? 'is-on' : ''} onClick={() => changeTypeParam(scopeIdx, assetIdx, asset, 'host_os', id === 'linux' ? '' : id)}>{label}</button>;
+                                  })}
+                                </div>
+                              )}
+                              {tp.host_os === 'windows' && !NETWORK_DEVICE_TYPES.has(asset.asset_type) && (
+                                <small className="esx-muted">Windows: the host needs OpenSSH Server. A normal (non-admin) user is enough.</small>
+                              )}
+                              <div className="esx-seg esx-seg-sm" role="radiogroup" aria-label="Login type">
+                                {[['password', 'Password'], ['key', 'Private key'], ...(sshLogins.length ? [['scanner', 'Saved on scanner']] : [])].map(([id, label]) => (
+                                  <button key={id} type="button" role="radio" aria-checked={method === id} className={method === id ? 'is-on' : ''} onClick={() => setLogin({ method: id })}>{label}</button>
+                                ))}
+                              </div>
+                              {method === 'scanner' ? (
+                                <select value={login.name || ''} onChange={(e) => setLogin({ name: e.target.value })}>
+                                  <option value="">Choose a login…</option>
+                                  {sshLogins.map((n) => <option key={n} value={n}>{n}</option>)}
+                                </select>
+                              ) : !loginKey ? (
+                                <p className="esx-login-warn">No scanner is online, so the login cannot be encrypted now. Start the scanner and try again.</p>
+                              ) : (
+                                <>
+                                  <div className="esx-login-grid">
+                                    <input type="text" placeholder="Username" autoComplete="off" value={login.username || ''} onChange={(e) => setLogin({ username: e.target.value })} />
+                                    <input type="text" inputMode="numeric" placeholder="Port 22" value={login.port || ''} onChange={(e) => setLogin({ port: e.target.value.replace(/\D/g, '').slice(0, 5) })} />
+                                  </div>
+                                  {method === 'key' && (
+                                    <details className="esx-key-help">
+                                      <summary>Where do I find the private key?</summary>
+                                      <ul>
+                                        <li>It is the <b>login key</b> you (or your admin) use to SSH into this host, not a key stored on the host.</li>
+                                        <li>It is usually on your computer: <code>~/.ssh/id_ed25519</code> or <code>~/.ssh/id_rsa</code>
+                                          (Windows: <code>C:\Users\&lt;you&gt;\.ssh\</code>). Open it in a text editor and paste all of it,
+                                          from <code>-----BEGIN</code> to <code>-----END</code>. Not the <code>.pub</code> file.</li>
+                                        <li>Better: make a key just for the scanner. Run <code>ssh-keygen -t ed25519 -N "" -f scanner_key</code>,
+                                          add <code>scanner_key.pub</code> to <code>~/.ssh/authorized_keys</code> of the read-only user on the host,
+                                          then paste <code>scanner_key</code> here.</li>
+                                        <li>Keys protected with a passphrase are not supported.</li>
+                                      </ul>
+                                    </details>
+                                  )}
+                                  {method === 'key' ? (
+                                    <textarea rows={3} className="esx-cidr" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" autoComplete="off" spellCheck={false} value={login.secret || ''} onChange={(e) => setLogin({ secret: e.target.value })} />
+                                  ) : (
+                                    <input type="password" placeholder="Password" autoComplete="new-password" value={login.secret || ''} onChange={(e) => setLogin({ secret: e.target.value })} />
+                                  )}
+                                  <small className="esx-muted">🔒 Encrypted in your browser for scanner <b>{loginKey.scanner}</b>. The app and its database cannot read it.</small>
+                                </>
+                              )}
+                              <div className="esx-login-actions">
+                                <button type="button" className="esx-link" onClick={() => setLogin({ open: false })}>Done</button>
+                                <button type="button" className="esx-link esx-danger" onClick={() => setLogin({ open: false, secret: '', username: '', name: '', method: undefined })}>Cancel</button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                        </div>
+                        );
+                      })}
+                      <button type="button" className="esx-link" onClick={() => addAsset(scopeIdx)}>+ Add host</button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
-        </aside>
-      </form>
-    </div>
+        </section>
+
+        {/* Column 3: what the scan covers + readiness */}
+        <section className="esx-card">
+          <header className="esx-head">
+            <span className="esx-num">3</span>
+            <h3>What the scan finds</h3>
+          </header>
+          <div className="esx-body esx-scroll">
+            <span className="esx-sub-label">Every target, without a login</span>
+            <ul className="esx-covers">
+              {NETWORK_CHECKS.map((c) => (
+                <li key={c.name}>
+                  <span className="esx-covers-tick" aria-hidden="true">✓</span>
+                  <div><strong>{c.name}</strong><small>{c.desc}</small></div>
+                </li>
+              ))}
+            </ul>
+            <p className="esx-muted esx-note">No login or agent is needed on the targets for these.</p>
+
+            <span className="esx-sub-label">Also with a read-only SSH login</span>
+            <ul className="esx-covers is-login">
+              {SSH_CHECKS.map((c) => (
+                <li key={c.name}>
+                  <span className="esx-covers-tick" aria-hidden="true">🔑</span>
+                  <div><strong>{c.name}</strong><small>{c.desc}</small></div>
+                </li>
+              ))}
+            </ul>
+            <p className="esx-login-note">
+              Optional: click <b>+ Add read-only SSH login</b> under a Linux host. Use a <b>read-only</b> account
+              (no sudo / admin). The password or key is encrypted in your browser for the scanner; the app cannot read it.
+              Logins can also be kept only on the scanner. <a href="#/user_guide/ssh-logins">How it works →</a>
+            </p>
+            <p className="esx-muted esx-note">
+              Without a login these stay unknown: the scan only sees what the host shows on the network.
+            </p>
+
+            <span className="esx-sub-label">Not available yet</span>
+            <ul className="esx-covers is-off">
+              {ACCESS_CHECKS.map((c) => (
+                <li key={c.name}>
+                  <span className="esx-covers-tick" aria-hidden="true">–</span>
+                  <div><strong>{c.name}</strong><small>Needs: {c.needs}</small></div>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <footer className="esx-foot">
+            <ul className="esx-ready">
+              <li className={liveStats.hasAppName ? 'ok' : ''}>{liveStats.hasAppName ? '✓' : '○'} Application name</li>
+              <li className={liveStats.totalTargets > 0 ? 'ok' : ''}>{liveStats.totalTargets > 0 ? '✓' : '○'} At least one target ({liveStats.totalTargets})</li>
+            </ul>
+          </footer>
+        </section>
+      </div>
+    </form>
   );
 }

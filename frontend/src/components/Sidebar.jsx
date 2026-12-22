@@ -55,6 +55,10 @@ function Icon({ name, className = 'nav-icon' }) {
       return <svg {...props}><polyline points="23 4 23 10 17 10" /><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10" /></svg>;
     case 'gear':
       return <svg {...props}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>;
+    case 'help':
+      return <svg {...props}><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>;
+    case 'book':
+      return <svg {...props}><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v16H5.5A1.5 1.5 0 0 0 4 20.5z" /><path d="M4 20.5A1.5 1.5 0 0 0 5.5 22H20" /></svg>;
     case 'users':
       return <svg {...props}><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>;
     default:
@@ -71,7 +75,6 @@ const SIDEBAR_GROUPS = [
       { key: 'ov-exec', tab: 'overview', label: 'Executive Dashboard', icon: 'home' },
       { key: 'ov-qreadiness', tab: 'ov_quantum_readiness', label: 'Quantum Readiness Dashboard', icon: 'shield-check' },
       { key: 'ov-coverage', tab: 'ov_assessment_coverage', label: 'Assessment Coverage Dashboard', icon: 'bars' },
-      { key: 'ov-guide', tab: 'user_guide', label: 'User Guide', icon: 'file' },
     ],
   },
   {
@@ -147,6 +150,17 @@ const SIDEBAR_GROUPS = [
       { key: 'admin-users', tab: 'users', label: 'Users', icon: 'users' },
       { key: 'admin-roles', tab: 'roles', label: 'Role / Permission', icon: 'shield-check' },
       { key: 'admin-settings', tab: 'settings', label: 'Settings', icon: 'gear' },
+    ],
+  },
+  {
+    id: 'help',
+    title: 'Help & Support',
+    icon: 'help',
+    items: [
+      { key: 'help-guide', tab: 'user_guide', label: 'User Guide', icon: 'file' },
+      { key: 'help-method', tab: 'methodology', label: 'Methodology', icon: 'flask' },
+      { key: 'help-docs', tab: 'documentation', label: 'Documentation', icon: 'book' },
+      { key: 'help-support', tab: 'support', label: 'Support', icon: 'help' },
     ],
   },
 ];

@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -426,9 +427,43 @@ def _evaluate_ssh_risks(parsed: dict, context: dict | None, impact: int) -> list
     return risks
 
 
+def _evaluate_type_risks(parsed: dict, impact: int) -> list[dict]:
+    """Risks from the checks run for the host's type (STARTTLS, JWT signing keys, DNSSEC)."""
+    risks = []
+    for it in (parsed.get("type_checks") or {}).get("items") or []:
+        if it.get("status") != "risk":
+            continue
+        summary = str(it.get("summary") or "")
+        check = it.get("check")
+        if it.get("rule_id"):
+            rule, channel, likelihood = it["rule_id"], it.get("channel") or "Classical", int(it.get("likelihood") or 3)
+        elif check == "starttls":
+            rule, channel, likelihood = "STARTTLS-NOT-OFFERED", "Classical", 5
+        elif check == "jwks" and "symmetric secret" in summary:
+            rule, channel, likelihood = "JWKS-SECRET-EXPOSED", "Classical", 5
+        elif check == "jwks":
+            rule, channel, likelihood = "JWT-SIGNING-NOT-PQC", "Quantum", 3
+        elif check == "dnssec" and "not DNSSEC-signed" in summary:
+            rule, channel, likelihood = "DNSSEC-UNSIGNED", "Classical", 3
+        elif check == "dnssec":
+            rule, channel, likelihood = "DNSSEC-NOT-PQC", "Quantum", 2
+        else:
+            continue
+        risks.append({
+            "rule_id": rule,
+            "component": str(it.get("title") or check)[:255],
+            "severity": _severity_from_score(impact, likelihood),
+            "channel": channel,
+            "impact": impact,
+            "likelihood": likelihood,
+            "title": summary[:500],
+        })
+    return risks
+
+
 def evaluate_risks(parsed: dict, context: dict | None, context_revision: int) -> dict:
     impact = _impact_from_context(context)
-    risks = _evaluate_ssh_risks(parsed, context, impact)
+    risks = _evaluate_ssh_risks(parsed, context, impact) + _evaluate_type_risks(parsed, impact)
     has_tls = bool(
         any(p.get("enabled") for p in parsed.get("protocols", []))
         or parsed.get("ciphers")
@@ -604,6 +639,8 @@ def run_docker_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
             args.append("--all-groups")
         if request.get("signatures", True):
             args.append("--show-sigs")
+        if request.get("starttls"):
+            args.append(f"--starttls-{request['starttls']}")
         args += [f"--xml={xml_path}", f"{request['host']}:{request['port']}"]
     else:
         container_name = f"sslscan-{scan_id}"
@@ -621,6 +658,8 @@ def run_docker_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
             args.append("--all-groups")
         if request.get("signatures", True):
             args.append("--show-sigs")
+        if request.get("starttls"):
+            args.append(f"--starttls-{request['starttls']}")
         args += [f"--xml=/results/{scan_id}.xml", f"{request['host']}:{request['port']}"]
 
     started = time.monotonic()
@@ -663,10 +702,12 @@ def run_docker_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
 
     raw_xml = xml_path.read_text(encoding="utf-8", errors="replace")
     parsed = parse_scan_xml(xml_path, scan_id)
-    if request.get("groups", True):
+    # The raw openssl probes speak TLS from the first byte; a STARTTLS port would answer in plain text.
+    if request.get("groups", True) and not request.get("starttls"):
         _augment_pqc_groups_openssl(parsed, str(request["host"]), int(request["port"]), min(timeout, 5))
-    _recover_tls13_openssl(parsed, str(request["host"]), int(request["port"]), min(timeout, 5),
-                           want_certificate=bool(request.get("certificate", True)))
+    if not request.get("starttls"):
+        _recover_tls13_openssl(parsed, str(request["host"]), int(request["port"]), min(timeout, 5),
+                               want_certificate=bool(request.get("certificate", True)))
     for cert in parsed.get("certificates") or []:
         _refine_certificate_key(cert)
     parsed["crypto_summary"] = build_crypto_summary(parsed)
@@ -758,6 +799,96 @@ def _refine_certificate_key(cert: dict) -> None:
     if not cert.get("signature_algorithm"):
         sig = re.search(r"Signature Algorithm:\s*(\S+)", text)
         cert["signature_algorithm"] = sig.group(1) if sig else ""
+
+
+OPENSSL_STARTTLS = {"smtp": "smtp", "pop3": "pop3", "imap": "imap", "ftp": "ftp", "xmpp": "xmpp",
+                    "ldap": "ldap", "mysql": "mysql", "psql": "postgres"}
+
+
+def probe_starttls_openssl(host: str, port: int, proto: str, timeout: int = 10) -> dict | None:
+    """STARTTLS service (SMTP, IMAP, POP3, LDAP, FTP, MySQL, PostgreSQL): one OpenSSL handshake per TLS version,
+    one for ML-KEM and one for the certificate. sslscan's full cipher sweep re-runs the plain-text upgrade for
+    every probe and takes many minutes on such ports, so the negotiated suite per version is recorded instead.
+    Returns None when the server answers but does not offer STARTTLS; raises when it cannot be reached."""
+    openssl_bin = shutil.which("openssl")
+    if not openssl_bin:
+        raise RuntimeError("openssl is not available on the scanner for the STARTTLS probe.")
+    base = [openssl_bin, "s_client", "-connect", f"{host}:{port}", "-servername", host,
+            "-starttls", OPENSSL_STARTTLS.get(proto, proto)]
+
+    def run(extra: list[str]) -> str:
+        try:
+            p = subprocess.run(base + extra, input="", capture_output=True, text=True, errors="replace", timeout=timeout)
+            return f"{p.stdout}\n{p.stderr}"
+        except subprocess.TimeoutExpired:
+            return "TIMEOUT"
+        except Exception as exc:
+            return f"ERROR {exc}"
+
+    protocols, ciphers, groups, hybrid = [], [], [], []
+    first_out = ""
+    for ver, flag, extra in (("1.3", "-tls1_3", []), ("1.2", "-tls1_2", []),
+                             ("1.1", "-tls1_1", ["-cipher", "DEFAULT:@SECLEVEL=0"]),
+                             ("1.0", "-tls1", ["-cipher", "DEFAULT:@SECLEVEL=0"])):
+        out = run([flag, "-brief", *extra])
+        first_out = first_out or out
+        ok = "CONNECTION ESTABLISHED" in out
+        protocols.append({"type": "tls", "version": ver, "enabled": ok})
+        if not ok:
+            continue
+        m = re.search(r"Ciphersuite:\s*(\S+)", out)
+        if m:
+            ciphers.append({"status": "accepted", "sslversion": f"TLSv{ver}", "cipher": m.group(1),
+                            "bits": None, "strength": None, "curve": None, "dhebits": None})
+        g = re.search(r"Negotiated TLS1\.3 group:\s*(\S+)", out)
+        if g:
+            groups.append({"sslversion": f"TLSv{ver}", "name": g.group(1), "bits": None, "strength": None})
+
+    if not any(p["enabled"] for p in protocols):
+        low = first_out.lower()
+        if first_out == "TIMEOUT" or "connect:" in low or "connection refused" in low:
+            raise RuntimeError(f"STARTTLS probe could not connect to {host}:{port}.")
+        if "didn't find starttls" in low or "starttls not supported" in low or "not support starttls" in low:
+            return None
+        lines = [ln.strip() for ln in first_out.splitlines() if ln.strip()]
+        raise RuntimeError(f"STARTTLS handshake failed on {host}:{port}: {(lines[-1] if lines else 'no response')[:160]}")
+
+    if any(p["enabled"] and p["version"] == "1.3" for p in protocols):
+        out = run(["-tls1_3", "-brief", "-groups", "X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024:MLKEM768"])
+        g = re.search(r"Negotiated TLS1\.3 group:\s*(\S+)", out)
+        if g and "mlkem" in g.group(1).lower():
+            hybrid.append(g.group(1))
+            if g.group(1) not in {x["name"] for x in groups}:
+                groups.append({"sslversion": "TLSv1.3", "name": g.group(1), "bits": None, "strength": None})
+    for grp in groups:
+        grp["classification"] = "hybrid" if "MLKEM" in str(grp["name"]).upper() else "classical"
+        grp["confidence"] = "high"
+
+    certificates = []
+    match = re.search(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", run([]), re.DOTALL)
+    if match:
+        pem = match.group(0)
+        try:
+            info = subprocess.run([openssl_bin, "x509", "-noout", "-subject", "-issuer", "-serial", "-dates", "-nameopt", "compat"],
+                                  input=pem, capture_output=True, text=True, errors="replace", timeout=5).stdout
+            fields = dict(line.split("=", 1) for line in info.splitlines() if "=" in line)
+            subject, issuer = fields.get("subject", "").strip(), fields.get("issuer", "").strip()
+            cert = {
+                "type": "full", "subject": subject, "issuer": issuer, "serial": fields.get("serial") or None, "sans": [],
+                "pem": pem, "signature_algorithm": "", "public_key_algorithm": None, "public_key_bits": None,
+                "self_signed": bool(subject) and subject == issuer, "expired": False, "not_yet_valid": False,
+                "not_valid_before": fields.get("notBefore"), "not_valid_after": fields.get("notAfter"),
+            }
+            _refine_certificate_key(cert)
+            certificates.append(cert)
+        except Exception:
+            pass
+
+    findings = []
+    if any(p["enabled"] and p["version"] in ("1.0", "1.1") for p in protocols):
+        findings.append({"severity": "high", "message": f"Deprecated TLS version is enabled on {proto.upper()} STARTTLS port {port}."})
+    return {"protocols": protocols, "ciphers": ciphers, "groups": groups, "hybrid_groups": hybrid,
+            "certificates": certificates, "findings": findings}
 
 
 def _augment_pqc_groups_openssl(parsed: dict, host: str, port: int, timeout: int = 4) -> None:
@@ -967,10 +1098,12 @@ COMMON_SCAN_PORTS = [
     8080, 8000, 8010, 8888, 9000, 9090,
     80, 22, 21, 25, 465, 587, 993, 995,
     636, 3389, 5432, 3306, 1433, 6379, 27017,
+    1194, 1723, 5696,
+    53, 853, 990, 902, 5061, 5671, 8883, 9093, 4840,
 ]
 
 
-def discover_open_ports(host: str, timeout: float = 1.5) -> list[int]:
+def discover_open_ports(host: str, timeout: float = 1.5, ports: list[int] | None = None) -> list[int]:
     def probe(port: int) -> int | None:
         try:
             with socket.create_connection((host, port), timeout=timeout):
@@ -980,13 +1113,16 @@ def discover_open_ports(host: str, timeout: float = 1.5) -> list[int]:
 
     open_ports: list[int] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=20) as ex:
-        for res in ex.map(probe, COMMON_SCAN_PORTS):
+        for res in ex.map(probe, ports or COMMON_SCAN_PORTS):
             if res is not None:
                 open_ports.append(res)
     return open_ports
 
 
-NON_TLS_SKIP_PORTS = {80, 22, 21, 445, 139, 135}
+NON_TLS_SKIP_PORTS = {80, 22, 21, 445, 139, 135, 53, 1723, 5672, 9092, 1883, 554}
+# Ports that start in plain text and upgrade with STARTTLS: port -> sslscan --starttls-<protocol>.
+STARTTLS_PORTS = {25: "smtp", 587: "smtp", 110: "pop3", 143: "imap", 389: "ldap", 3268: "ldap",
+                  21: "ftp", 3306: "mysql", 5432: "psql", 5222: "xmpp"}
 SSH_PORTS = {22, 2222}
 HTTP_PLAIN_PORTS = {80}
 HTTP_ALT_PORTS = {8080, 8000, 8008, 8010, 8888, 9000, 9090}
@@ -1177,7 +1313,7 @@ def run_ssh_audit(host: str, port: int, timeout: int = 10) -> dict | None:
 def new_port_accumulator() -> dict:
     return {
         "protocols": [], "ciphers": [], "groups": [], "hybrid": [], "certs": [], "findings": [],
-        "xml": [], "tls_ports": [], "per_port": {}, "ssh_banners": {}, "ssh_algorithms": {}, "http_banners": {},
+        "xml": [], "tls_ports": [], "per_port": {}, "ssh_banners": {}, "ssh_algorithms": {}, "http_banners": {}, "starttls": {},
     }
 
 
@@ -1208,13 +1344,21 @@ def collect_port_evidence(acc: dict, host: str, port: int, request: dict, scan_k
             log_worker(worker_id, "HTTP_PROBE_DONE", f"{host}:{port} cleartext HTTP ({banner.get('status_line')}, server={banner.get('server')})")
         return
 
-    if port in NON_TLS_SKIP_PORTS:
+    starttls = STARTTLS_PORTS.get(port)
+    if port in NON_TLS_SKIP_PORTS and not starttls:
         log_worker(worker_id, "TLS_SCAN_SKIP", f"Skipping TLS scan on non-TLS port {host}:{port}")
         return
 
-    log_worker(worker_id, "TLS_SCAN_START", f"Running SSLScan on {host}:{port}")
+    log_worker(worker_id, "TLS_SCAN_START", f"Running SSLScan on {host}:{port}" + (f" (STARTTLS {starttls})" if starttls else ""))
     p_parsed, p_xml, p_dur, scan_error = None, "", 0, ""
-    for attempt in range(3):
+    if starttls:
+        t0 = time.monotonic()
+        try:
+            p_parsed = probe_starttls_openssl(host, port, starttls) or {"protocols": [], "ciphers": [], "certificates": []}
+        except Exception as exc:
+            scan_error = str(exc)[:240]
+        p_dur = round(time.monotonic() - t0, 2)
+    for attempt in range(0 if starttls else 3):
         try:
             p_parsed, p_xml, _rc, p_dur = run_docker_scan(
                 scan_key,
@@ -1237,6 +1381,12 @@ def collect_port_evidence(acc: dict, host: str, port: int, request: dict, scan_k
         or p_parsed.get("ciphers")
         or p_parsed.get("certificates")
     )
+    if starttls:
+        acc["starttls"][str(port)] = {
+            "protocol": starttls,
+            "status": "tls" if has_tls else ("failed" if scan_error else "not_offered"),
+            **({"error": scan_error[:200]} if scan_error and not has_tls else {}),
+        }
     if has_tls:
         acc["tls_ports"].append(port)
         acc["protocols"].extend(p_parsed.get("protocols") or [])
@@ -1246,6 +1396,7 @@ def collect_port_evidence(acc: dict, host: str, port: int, request: dict, scan_k
         acc["certs"].extend(p_parsed.get("certificates") or [])
         acc["findings"].extend(p_parsed.get("findings") or [])
         acc["per_port"][str(port)] = {
+            **({"starttls": starttls} if starttls else {}),
             "protocols": p_parsed.get("protocols") or [],
             "ciphers": p_parsed.get("ciphers") or [],
             "groups": p_parsed.get("groups") or [],
@@ -1277,18 +1428,22 @@ def port_evidence_fields(acc: dict) -> dict:
         "ssh_algorithms": acc["ssh_algorithms"],
         "http_banners": acc["http_banners"],
         "port_probes": acc.get("port_probes", {}),
+        "starttls": acc.get("starttls", {}),
     }
 
 
 def run_auto_port_scan(scan_id: str, request: dict, worker_id: str = "worker") -> tuple[dict, str, int, float]:
     host = request["host"]
     started = time.monotonic()
-    log_worker(worker_id, "PORT_DISCOVERY_START", f"Probing {len(COMMON_SCAN_PORTS)} common ports on {host}")
-    open_ports = discover_open_ports(host, timeout=1.0)
+    probe_ports = [int(p) for p in (request.get("probe_ports") or []) if str(p).isdigit() and 0 < int(p) < 65536][:40]
+    port_list = probe_ports or COMMON_SCAN_PORTS
+    label = f"{len(port_list)} {'selected' if probe_ports else 'common'} port(s)"
+    log_worker(worker_id, "PORT_DISCOVERY_START", f"Probing {label} on {host}")
+    open_ports = discover_open_ports(host, timeout=1.0, ports=port_list)
     log_worker(worker_id, "PORT_DISCOVERY_DONE", f"Found {len(open_ports)} open port(s) on {host}: {open_ports}")
     if not open_ports:
         raise RuntimeError(
-            f"No open ports discovered on {host} (probed {len(COMMON_SCAN_PORTS)} common service/TLS ports)."
+            f"No open ports discovered on {host} (probed {label}: {', '.join(str(p) for p in port_list)})."
         )
 
     acc = new_port_accumulator()
@@ -1324,6 +1479,1785 @@ def run_auto_port_scan(scan_id: str, request: dict, worker_id: str = "worker") -
     return parsed, "\n".join(acc["xml"]), 0, duration
 
 
+DNSSEC_ALGORITHMS = {
+    1: ("RSA/MD5", "RSA"), 3: ("DSA/SHA-1", "DSA"), 5: ("RSA/SHA-1", "RSA"), 6: ("DSA-NSEC3-SHA1", "DSA"),
+    7: ("RSA/SHA-1-NSEC3", "RSA"), 8: ("RSA/SHA-256", "RSA"), 10: ("RSA/SHA-512", "RSA"),
+    13: ("ECDSA P-256/SHA-256", "ECDSA"), 14: ("ECDSA P-384/SHA-384", "ECDSA"), 15: ("Ed25519", "EdDSA"), 16: ("Ed448", "EdDSA"),
+}
+
+
+def _dns_skip_name(buf: bytes, pos: int) -> int:
+    while pos < len(buf):
+        length = buf[pos]
+        if length == 0:
+            return pos + 1
+        if length & 0xC0 == 0xC0:
+            return pos + 2
+        pos += 1 + length
+    raise ValueError("truncated DNS name")
+
+
+def query_dnskey(server: str, zone: str, timeout: float = 4.0) -> dict:
+    """Ask the target DNS server for the zone's DNSKEY records (EDNS0 with the DO bit) and report each key's
+    algorithm and size. Plain DNS over UDP, falling back to TCP when the answer is truncated."""
+    import random
+    import struct
+
+    zone = zone.strip().strip(".")
+    qid = random.randint(0, 65535)
+    qname = b"".join(bytes([len(p)]) + p.encode("idna") for p in zone.split(".") if p) + b"\x00"
+    msg = (struct.pack(">HHHHHH", qid, 0x0100, 1, 0, 0, 1) + qname + struct.pack(">HH", 48, 1)
+           + b"\x00" + struct.pack(">HHIH", 41, 4096, 0x00008000, 0))
+    try:
+        family, _t, _p, _c, addr = socket.getaddrinfo(server, 53, type=socket.SOCK_DGRAM)[0]
+        with socket.socket(family, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(timeout)
+            sock.sendto(msg, addr)
+            data = sock.recv(65535)
+        if len(data) >= 4 and data[2] & 0x02:  # TC: truncated, ask again over TCP
+            with socket.create_connection((server, 53), timeout=timeout) as tsock:
+                tsock.settimeout(timeout)
+                tsock.sendall(struct.pack(">H", len(msg)) + msg)
+                head = tsock.recv(2)
+                need = struct.unpack(">H", head)[0] if len(head) == 2 else 0
+                data = b""
+                while len(data) < need:
+                    chunk = tsock.recv(need - len(data))
+                    if not chunk:
+                        break
+                    data += chunk
+    except OSError as exc:
+        return {"status": "error", "zone": zone, "error": f"No DNS answer from {server}: {exc}"[:200]}
+
+    try:
+        _id, flags, qd, an, _ns, _ar = struct.unpack(">HHHHHH", data[:12])
+        rcode = flags & 0x0F
+        if rcode:
+            names = {2: "SERVFAIL", 3: "NXDOMAIN", 5: "REFUSED"}
+            return {"status": "error", "zone": zone, "error": f"Server answered {names.get(rcode, f'rcode {rcode}')} for {zone} DNSKEY."}
+        pos = 12
+        for _ in range(qd):
+            pos = _dns_skip_name(data, pos) + 4
+        keys = []
+        for _ in range(an):
+            pos = _dns_skip_name(data, pos)
+            rtype, _cls, _ttl, rdlen = struct.unpack(">HHIH", data[pos:pos + 10])
+            pos += 10
+            rdata = data[pos:pos + rdlen]
+            pos += rdlen
+            if rtype != 48 or len(rdata) < 4:
+                continue
+            kflags, _proto, alg = struct.unpack(">HBB", rdata[:4])
+            pub = rdata[4:]
+            name, family_name = DNSSEC_ALGORITHMS.get(alg, (f"Algorithm {alg}", "Unknown"))
+            bits = None
+            if family_name == "RSA" and pub:
+                exp_len, off = (pub[0], 1) if pub[0] else (struct.unpack(">H", pub[1:3])[0], 3)
+                bits = int.from_bytes(pub[off + exp_len:], "big").bit_length()
+            elif alg in (13, 15):
+                bits = 256
+            elif alg == 14:
+                bits = 384
+            elif alg == 16:
+                bits = 456
+            keys.append({
+                "role": "KSK" if kflags & 0x0001 else "ZSK",
+                "algorithm": name,
+                "family": family_name,
+                "bits": bits,
+                "quantum_vulnerable": family_name in ("RSA", "DSA", "ECDSA", "EdDSA"),
+            })
+    except Exception as exc:
+        return {"status": "error", "zone": zone, "error": f"Could not read the DNS answer: {exc}"[:200]}
+    return {"status": "signed" if keys else "unsigned", "zone": zone, "keys": keys}
+
+
+def _b64url_len_bits(value: str) -> int | None:
+    import base64
+
+    try:
+        raw = base64.urlsafe_b64decode(str(value) + "=" * (-len(str(value)) % 4))
+    except Exception:
+        return None
+    return int.from_bytes(raw, "big").bit_length() or None
+
+
+def _jwk_summary(k: dict) -> dict:
+    kty = str(k.get("kty") or "")
+    crv = str(k.get("crv") or "")
+    bits = None
+    if kty == "RSA":
+        bits = _b64url_len_bits(k.get("n") or "")
+    elif kty == "EC":
+        bits = {"P-256": 256, "P-384": 384, "P-521": 521, "secp256k1": 256}.get(crv)
+    elif kty == "OKP":
+        bits = {"Ed25519": 256, "X25519": 256, "Ed448": 456, "X448": 448}.get(crv)
+    pq_safe = kty == "AKP" or str(k.get("alg") or "").upper().startswith(("ML-DSA", "SLH-DSA"))
+    return {
+        "kid": str(k.get("kid") or "")[:80] or None,
+        "kty": kty or None,
+        "alg": str(k.get("alg") or "")[:40] or None,
+        "use": str(k.get("use") or "")[:20] or None,
+        "curve": crv or None,
+        "bits": bits,
+        # A symmetric key in a public JWKS means the signing secret itself is exposed.
+        "secret_exposed": kty == "oct" and bool(k.get("k")),
+        "quantum_vulnerable": kty in ("RSA", "EC", "OKP") and not pq_safe,
+    }
+
+
+def fetch_jwks(host: str, jwks_url: str | None = None, timeout: float = 6.0) -> dict:
+    """Read the public JWT signing keys an API gateway or identity provider publishes (JWKS / OIDC discovery)."""
+    import ssl
+    import urllib.request
+
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE  # only public keys are read; the TLS checks report the certificate itself
+
+    def get_json(url: str):
+        req = urllib.request.Request(url, headers={"User-Agent": "Zeno-Scanner-Worker/2.0", "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+            body = resp.read(512 * 1024 + 1)
+        if len(body) > 512 * 1024:
+            raise ValueError("response larger than 512 KB")
+        return json.loads(body.decode("utf-8", errors="replace"))
+
+    tried: list[str] = []
+    last_error = ""
+    queue = [jwks_url] if jwks_url else [f"https://{host}/.well-known/openid-configuration", f"https://{host}/.well-known/jwks.json"]
+    signing_algs: list[str] = []
+    while queue:
+        url = str(queue.pop(0) or "").strip()
+        if not url.lower().startswith(("https://", "http://")) or url in tried or len(tried) >= 4:
+            continue
+        tried.append(url)
+        try:
+            doc = get_json(url)
+        except Exception as exc:
+            last_error = str(exc)[:160]
+            continue
+        if not isinstance(doc, dict):
+            continue
+        if doc.get("jwks_uri"):
+            signing_algs = [str(a) for a in (doc.get("id_token_signing_alg_values_supported") or [])][:10]
+            queue.insert(0, str(doc["jwks_uri"]))
+            continue
+        keys = doc.get("keys")
+        if isinstance(keys, list) and keys:
+            return {"status": "found", "source": url, "signing_algs": signing_algs,
+                    "keys": [_jwk_summary(k) for k in keys[:20] if isinstance(k, dict)]}
+    return {"status": "not_found", "tried": tried, "error": last_error or None}
+
+
+# ---------------------------------------------------------------------------
+# SSH read-only host inventory
+# Logins live only on the scanner machine, in config/credentials.json, e.g.
+#   {"ssh-prod-readonly": {"username": "scanner", "key_file": "keys/id_ed25519"},
+#    "ssh-lab":           {"username": "audit", "password_env": "SSH_LAB_PASSWORD", "port": 22}}
+# The app only ever sees the login's name. Commands are read-only; private keys are never read.
+# ---------------------------------------------------------------------------
+CREDENTIALS_FILE = Path(os.environ.get("SCANNER_CREDENTIALS_FILE", str(WORKER_DIR / "config" / "credentials.json")))
+KNOWN_HOSTS_FILE = SCAN_DIR / "ssh_known_hosts"
+
+
+def load_ssh_credentials() -> dict:
+    try:
+        data = json.loads(CREDENTIALS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): v for k, v in data.items()
+            if isinstance(v, dict) and str(v.get("type") or "ssh").lower() == "ssh" and v.get("username")}
+
+
+def ssh_credential_names() -> list[str]:
+    return sorted(load_ssh_credentials())[:50]
+
+
+SSH_INVENTORY_SCRIPT = r"""
+echo "=== zq:begin"
+echo "=== zq:os"; (. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME"); uname -sr 2>/dev/null
+echo "=== zq:openssl"; openssl version 2>/dev/null
+echo "=== zq:ssh_version"; ssh -V 2>&1 | head -1
+echo "=== zq:hostkeys"; for f in /etc/ssh/ssh_host_*_key.pub; do [ -r "$f" ] && ssh-keygen -lf "$f" 2>/dev/null; done
+echo "=== zq:sshd_config"; grep -hiE '^[[:space:]]*(KexAlgorithms|Ciphers|MACs|HostKeyAlgorithms|PubkeyAcceptedAlgorithms)[[:space:]]' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | head -20
+echo "=== zq:crypto_policy"; (update-crypto-policies --show 2>/dev/null || head -1 /etc/crypto-policies/config 2>/dev/null) | head -1
+echo "=== zq:openssl_cnf"; grep -hE '^[[:space:]]*(MinProtocol|CipherString|Groups|Ciphersuites)[[:space:]]*=' /etc/ssl/openssl.cnf /etc/pki/tls/openssl.cnf 2>/dev/null | head -10
+echo "=== zq:packages"; (dpkg-query -W -f='${Package} ${Version}\n' openssl 'libssl[0-9]*' 'libgnutls[0-9]*' libnss3 2>/dev/null; rpm -q openssl openssl-libs gnutls nss 2>/dev/null | grep -v 'not installed') | head -20
+echo "=== zq:webtls"; grep -rhsE '^[[:space:]]*(ssl_protocols|ssl_ciphers|ssl_ecdh_curve|SSLProtocol|SSLCipherSuite|ssl-default-bind-options|ssl-default-bind-ciphers)[[:space:]]' /etc/nginx /etc/apache2 /etc/httpd /etc/haproxy 2>/dev/null | sed 's/^[[:space:]]*//' | sort -u | head -20
+echo "=== zq:certs"
+for f in $(find /etc/nginx /etc/apache2 /etc/httpd /etc/haproxy /etc/letsencrypt/live /etc/pki/tls/certs /opt /srv -maxdepth 5 -type f \( -name '*.crt' -o -name '*.pem' -o -name '*.cer' \) 2>/dev/null | grep -viE 'key|ca-bundle|ca-certificates|cacert|chain' | head -30); do
+  out=$(openssl x509 -in "$f" -noout -subject -enddate -text 2>/dev/null) || continue
+  subj=$(printf '%s\n' "$out" | sed -n 's/^subject=//p' | head -1)
+  end=$(printf '%s\n' "$out" | sed -n 's/^notAfter=//p' | head -1)
+  alg=$(printf '%s\n' "$out" | sed -n 's/.*Public Key Algorithm: *//p' | head -1)
+  bits=$(printf '%s\n' "$out" | sed -n 's/.*Public-Key: *(\([0-9]*\) bit).*/\1/p' | head -1)
+  sig=$(printf '%s\n' "$out" | sed -n 's/.*Signature Algorithm: *//p' | head -1)
+  printf '%s|%s|%s|%s|%s|%s\n' "$f" "$subj" "$alg" "$bits" "$sig" "$end"
+done
+echo "=== zq:vpn"
+grep -rhsE '^[[:space:]]*(ike|esp|ah|proposals|esp_proposals|keyexchange|ikev2|phase2alg|pfs)[[:space:]]*=' /etc/ipsec.conf /etc/ipsec.d /etc/swanctl /etc/strongswan 2>/dev/null | grep -viE 'secret|psk|key[[:space:]]*=' | head -40
+grep -rhsE '^[[:space:]]*(cipher|data-ciphers|data-ciphers-fallback|auth|tls-version-min|tls-cipher|tls-ciphersuites|ecdh-curve|dh)[[:space:]]' /etc/openvpn 2>/dev/null | head -30
+echo "=== zq:sqlnet"
+for f in $(find /u01 /u02 /opt /oracle /app /usr/lib/oracle /etc ${ORACLE_HOME:+"$ORACLE_HOME"} -maxdepth 7 -type f -name sqlnet.ora 2>/dev/null | sort -u | head -5); do [ -r "$f" ] || continue; echo "$f|#file"; grep -iE '^[[:space:]]*(SQLNET\.(ENCRYPTION|CRYPTO_CHECKSUM)[A-Z_]*|SQLNET\.ALLOW_WEAK_CRYPTO[A-Z_]*|SSL_VERSION|SSL_CIPHER_SUITES)[[:space:]]*=' "$f" 2>/dev/null | sed "s|^|$f\||"; done
+echo "=== zq:mssql"
+if [ -r /var/opt/mssql/mssql.conf ]; then echo "mssql.conf|#present"; grep -iE '^[[:space:]]*(forceencryption|tlsprotocols|tlscert|tlsciphers)[[:space:]]*=' /var/opt/mssql/mssql.conf | sed 's/^/mssql.conf|/'; fi
+echo "=== zq:end"
+"""
+
+
+# ---------------------------------------------------------------------------
+# Logins typed in the scope form. The browser encrypts them with this scanner's public key
+# (RSA-OAEP-256 wrapping an AES-256-CBC + HMAC-SHA256 key), so the app and its database only
+# ever hold ciphertext. Only this scanner, with the private key below, can read them.
+# ---------------------------------------------------------------------------
+CRED_KEY_FILE = SCAN_DIR / "scanner_cred_key.pem"
+_CRED_PUBLIC: tuple[str, str] | None = None
+
+
+def cred_public_key() -> tuple[str, str] | None:
+    """(public key PEM, key id). Creates the scanner's key pair on first use."""
+    global _CRED_PUBLIC
+    if _CRED_PUBLIC:
+        return _CRED_PUBLIC
+    import hashlib
+
+    openssl_bin = shutil.which("openssl")
+    if not openssl_bin:
+        return None
+    try:
+        if not CRED_KEY_FILE.exists():
+            CRED_KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run([openssl_bin, "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:3072",
+                            "-out", str(CRED_KEY_FILE)], check=True, capture_output=True, timeout=120)
+            try:
+                os.chmod(CRED_KEY_FILE, 0o600)
+            except OSError:
+                pass
+        pub = subprocess.run([openssl_bin, "pkey", "-in", str(CRED_KEY_FILE), "-pubout"],
+                             check=True, capture_output=True, text=True, timeout=30).stdout.strip()
+    except Exception:
+        return None
+    if "BEGIN PUBLIC KEY" not in pub:
+        return None
+    _CRED_PUBLIC = (pub, hashlib.sha256(pub.encode()).hexdigest()[:16])
+    return _CRED_PUBLIC
+
+
+def decrypt_form_login(blob: dict) -> dict:
+    """Open a login the scope form encrypted for this scanner. Raises ValueError with a readable reason."""
+    import base64
+    import hashlib
+    import hmac
+
+    key = cred_public_key()
+    if not key:
+        raise ValueError("The scanner has no login key, so it cannot open logins saved in the form.")
+    if str(blob.get("key_id")) != key[1]:
+        raise ValueError("This login was saved for a different scanner. Enter it again in the scope.")
+    try:
+        ek, iv, ct, mac = (base64.b64decode(str(blob[k])) for k in ("ek", "iv", "ct", "mac"))
+    except Exception:
+        raise ValueError("The saved login is damaged. Enter it again in the scope.")
+    openssl_bin = shutil.which("openssl")
+    keys = subprocess.run([openssl_bin, "pkeyutl", "-decrypt", "-inkey", str(CRED_KEY_FILE),
+                           "-pkeyopt", "rsa_padding_mode:oaep", "-pkeyopt", "rsa_oaep_md:sha256",
+                           "-pkeyopt", "rsa_mgf1_md:sha256"], input=ek, capture_output=True, timeout=30).stdout
+    if len(keys) != 64 or len(iv) != 16:
+        raise ValueError("The saved login could not be opened by this scanner. Enter it again in the scope.")
+    if not hmac.compare_digest(hmac.new(keys[32:], iv + ct, hashlib.sha256).digest(), mac):
+        raise ValueError("The saved login failed its integrity check. Enter it again in the scope.")
+    plain = subprocess.run([openssl_bin, "enc", "-d", "-aes-256-cbc", "-K", keys[:32].hex(), "-iv", iv.hex()],
+                           input=ct, capture_output=True, timeout=30).stdout
+    try:
+        data = json.loads(plain.decode("utf-8"))
+    except Exception:
+        raise ValueError("The saved login could not be read. Enter it again in the scope.")
+    if not isinstance(data, dict) or not data.get("username"):
+        raise ValueError("The saved login has no username.")
+    cred = {"username": str(data["username"]), "port": int(data.get("port") or 22)}
+    if data.get("private_key"):
+        cred["key_data"] = str(data["private_key"])
+    elif data.get("password"):
+        cred["password"] = str(data["password"])
+    else:
+        raise ValueError("The saved login has no password or private key.")
+    return cred
+
+
+def _ssh_error_kind(stderr: str) -> tuple[str, str]:
+    low = stderr.lower()
+    if "permission denied" in low or "authentication failed" in low:
+        return "auth_failed", "The scanner could not log in: the username, key or password was refused."
+    if "host identification has changed" in low or "host key verification failed" in low:
+        return "host_key_changed", "The host's SSH key is different from the one seen before; login was stopped (possible interception)."
+    if "connection refused" in low:
+        return "unreachable", "SSH port refused the connection."
+    if "timed out" in low or "no route" in low or "could not resolve" in low or "unreachable" in low:
+        return "unreachable", "SSH port could not be reached."
+    last = [ln for ln in stderr.splitlines() if ln.strip()]
+    return "error", (last[-1] if last else "SSH login failed.")[:200]
+
+
+def run_ssh_inventory(host: str, cred_name: str, timeout: int = 60, cred: dict | None = None) -> dict:
+    """Log in with a read-only SSH login and collect the host's crypto configuration.
+    cred: a login opened from the scope form; otherwise cred_name is looked up in the scanner's credentials file."""
+    import tempfile
+
+    cred = cred or load_ssh_credentials().get(cred_name)
+    if not cred:
+        return {"status": "no_credential", "error": f"No SSH login named '{cred_name}' is set up on this scanner."}
+    login = _ssh_login_command(cred, cred_name, host, ["-T"])
+    if "cmd" not in login:
+        return login
+    port = login["port"]
+    try:
+        proc = subprocess.run(login["cmd"] + ["sh -s"], input=SSH_INVENTORY_SCRIPT, capture_output=True, text=True,
+                              errors="replace", timeout=timeout, env=login["env"])
+    except subprocess.TimeoutExpired:
+        return {"status": "error", "error": f"SSH inventory did not finish within {timeout}s."}
+    finally:
+        if login.get("tmp_key"):
+            try:
+                os.remove(login["tmp_key"])
+            except OSError:
+                pass
+
+    if "=== zq:begin" not in proc.stdout:
+        kind, msg = _ssh_error_kind(proc.stderr)
+        return {"status": kind, "error": msg}
+
+    sections: dict[str, list[str]] = {}
+    current = None
+    for line in proc.stdout.splitlines():
+        if line.startswith("=== zq:"):
+            current = line[7:].strip()
+            sections[current] = []
+        elif current and line.strip():
+            sections[current].append(line.rstrip())
+
+    inv: dict = {"status": "ok", "username": cred["username"], "port": port}
+    os_lines = sections.get("os", [])
+    inv["os"] = os_lines[0] if os_lines else None
+    inv["kernel"] = os_lines[1] if len(os_lines) > 1 else None
+    ossl = (sections.get("openssl") or [""])[0]
+    m = re.search(r"OpenSSL\s+(\d+)\.(\d+)\.(\d+)", ossl)
+    inv["openssl"] = {"version": f"OpenSSL {'.'.join(m.groups())}" if m else (ossl or None), "tuple": [int(x) for x in m.groups()] if m else None}
+    sshv = (sections.get("ssh_version") or [""])[0]
+    m = re.search(r"OpenSSH_(\d+)\.(\d+)", sshv)
+    inv["openssh"] = {"version": (sshv.split(",")[0].split()[0] if sshv else None), "tuple": [int(m.group(1)), int(m.group(2))] if m else None}
+    keys = []
+    for line in sections.get("hostkeys", []):
+        km = re.match(r"(\d+)\s+(\S+)\s+.*\((\w+)\)\s*$", line)
+        if km:
+            keys.append({"bits": int(km.group(1)), "fingerprint": km.group(2), "type": km.group(3).upper()})
+    inv["host_keys"] = keys
+    inv["sshd_config"] = sections.get("sshd_config", [])
+    vpn_lines = sections.get("vpn", [])
+    inv["vpn"] = analyze_vpn_crypto("\n".join(vpn_lines)) if vpn_lines else None
+    inv["vpn_evidence"] = [redact_secrets(ln.strip())[:200] for ln in vpn_lines][:40]
+    inv["sqlnet"] = sections.get("sqlnet", [])[:40]
+    inv["mssql_config"] = sections.get("mssql", [])[:20]
+    inv["crypto_policy"] = (sections.get("crypto_policy") or [None])[0]
+    inv["openssl_config"] = sections.get("openssl_cnf", [])
+    inv["packages"] = [ln for ln in sections.get("packages", []) if len(ln.split()) >= 2]  # dpkg lists unmatched names alone
+    inv["web_tls"] = sections.get("webtls", [])
+    certs = []
+    for line in sections.get("certs", []):
+        parts = line.split("|")
+        if len(parts) >= 6:
+            certs.append({"path": parts[0], "subject": parts[1], "key_algorithm": parts[2] or None,
+                          "bits": int(parts[3]) if parts[3].isdigit() else None,
+                          "signature": parts[4] or None, "not_after": parts[5] or None})
+    inv["certificates"] = certs
+    return inv
+
+
+def _cert_key_label(c: dict) -> str:
+    alg = str(c.get("key_algorithm") or "").lower()
+    name = "RSA" if "rsa" in alg else "EC" if "ec" in alg else (c.get("key_algorithm") or "?")
+    return f"{name} {c.get('bits') or ''}".strip()
+
+
+def _ssh_inventory_items(inv: dict, cred_name: str) -> list[dict]:
+    """Turn the SSH inventory into checks shown on the scan, with a risk rule where something needs action."""
+    if inv.get("status") != "ok":
+        return [{"check": "ssh_login", "title": f"SSH login · {cred_name}", "status": "unknown",
+                 "summary": inv.get("error") or "SSH login failed."}]
+    items: list[dict] = [{"check": "ssh_login", "title": f"SSH login · {cred_name}", "status": "ok",
+                          "summary": f"Logged in as {inv.get('username')} and read the host's crypto settings ({inv.get('os') or 'unknown OS'})."}]
+
+    o = inv.get("openssl") or {}
+    if o.get("tuple"):
+        pqc = tuple(o["tuple"]) >= (3, 5, 0)
+        item = {"check": "host_openssl", "title": "OpenSSL on the host", "status": "ok" if pqc else "risk",
+                "summary": f"{o['version']}: " + ("supports ML-KEM (post-quantum key exchange)." if pqc
+                                                  else "no ML-KEM support; post-quantum TLS needs OpenSSL 3.5 or later.")}
+        if not pqc:
+            item.update({"rule_id": "HOST-OPENSSL-NO-PQC", "channel": "Quantum", "likelihood": 3})
+        if inv.get("packages"):
+            item["details"] = inv["packages"]
+        items.append(item)
+    else:
+        items.append({"check": "host_openssl", "title": "OpenSSL on the host", "status": "info",
+                      "summary": "The openssl command was not found on the host."})
+
+    s = inv.get("openssh") or {}
+    keys = inv.get("host_keys") or []
+    key_txt = ", ".join(f"{k['type']} {k['bits']}" for k in keys) or "none readable"
+    weak = [k for k in keys if k["type"] == "DSA" or (k["type"] == "RSA" and k["bits"] < 2048)]
+    if s.get("tuple") or keys:
+        pq_kex = bool(s.get("tuple")) and tuple(s["tuple"]) >= (9, 0)
+        summary = f"{s.get('version') or 'OpenSSH'}; host keys: {key_txt}. " + (
+            "Post-quantum key exchange is available (sntrup761 / ML-KEM)." if pq_kex
+            else "No post-quantum key exchange (needs OpenSSH 9.0+).")
+        if weak:
+            summary += " Weak host key(s): " + ", ".join(f"{k['type']} {k['bits']}" for k in weak) + "."
+        item = {"check": "host_ssh", "title": "SSH on the host", "status": "risk" if (weak or not pq_kex) else "ok", "summary": summary}
+        if weak:
+            item.update({"rule_id": "HOST-SSH-WEAK-HOSTKEY", "channel": "Classical", "likelihood": 4})
+        elif not pq_kex:
+            item.update({"rule_id": "HOST-SSH-NO-PQC", "channel": "Quantum", "likelihood": 3})
+        if inv.get("sshd_config"):
+            item["details"] = inv["sshd_config"]
+        items.append(item)
+
+    certs = inv.get("certificates") or []
+    if certs:
+        now = datetime.now(timezone.utc)
+        expired, weak_c = [], []
+        for c in certs:
+            try:
+                end = datetime.strptime(" ".join(str(c.get("not_after") or "").split()), "%b %d %H:%M:%S %Y %Z")
+                if end.replace(tzinfo=timezone.utc) < now:
+                    expired.append(c)
+            except ValueError:
+                pass
+            if ("rsa" in str(c.get("key_algorithm") or "").lower() and (c.get("bits") or 0) < 2048) \
+                    or "sha1" in str(c.get("signature") or "").lower():
+                weak_c.append(c)
+        counts: dict[str, int] = {}
+        for c in certs:
+            counts[_cert_key_label(c)] = counts.get(_cert_key_label(c), 0) + 1
+        summary = f"{len(certs)} certificate file(s): " + ", ".join(f"{n}× {a}" for a, n in sorted(counts.items())) + "."
+        if expired:
+            summary += f" {len(expired)} expired."
+        if weak_c:
+            summary += f" {len(weak_c)} with a weak key or SHA-1 signature."
+        item = {"check": "host_certs", "title": "Certificates stored on the host",
+                "status": "risk" if (expired or weak_c) else "info", "summary": summary,
+                "details": [f"{c['path']} · {_cert_key_label(c)} · expires {c.get('not_after') or '?'}" for c in certs[:15]]}
+        if expired or weak_c:
+            item.update({"rule_id": "HOST-CERT-WEAK-OR-EXPIRED", "channel": "Classical", "likelihood": 4})
+        items.append(item)
+
+    web = inv.get("web_tls") or []
+    if web:
+        old = [ln for ln in web if re.search(r"(^|\s)(SSLv3|TLSv1|TLSv1\.1)(\s|;|$)", ln) and "-TLSv1" not in ln]
+        item = {"check": "host_webtls", "title": "Web server TLS settings", "status": "risk" if old else "info",
+                "summary": "Old TLS versions are allowed in the web server config." if old
+                else f"{len(web)} TLS setting(s) found in nginx / Apache / HAProxy.", "details": web[:10]}
+        if old:
+            item.update({"rule_id": "HOST-WEB-OLD-TLS", "channel": "Classical", "likelihood": 4})
+        items.append(item)
+
+    policy = inv.get("crypto_policy")
+    if policy or inv.get("openssl_config"):
+        legacy = bool(policy and "LEGACY" in policy.upper())
+        item = {"check": "host_policy", "title": "System crypto policy", "status": "risk" if legacy else "info",
+                "summary": (f"Policy {policy}" if policy else "OpenSSL settings") + (": allows old algorithms." if legacy else "."),
+                "details": inv.get("openssl_config") or []}
+        if legacy:
+            item.update({"rule_id": "HOST-LEGACY-CRYPTO-POLICY", "channel": "Classical", "likelihood": 3})
+        items.append(item)
+    return items
+
+
+# ---------------------------------------------------------------------------
+# IKE (IPsec VPN) probe over UDP 500, no login needed. Sends IKE_SA_INIT / Main Mode offers and reads what the
+# gateway accepts. Each accepted offer only leaves a half-open negotiation that the gateway drops by itself.
+# ---------------------------------------------------------------------------
+IKE_ENCR = {"DES": (2, None), "3DES": (3, None), "AES-CBC-128": (12, 128), "AES-CBC-256": (12, 256),
+            "AES-GCM-128": (20, 128), "AES-GCM-256": (20, 256)}
+IKE_PRF = {"MD5": 1, "SHA1": 2, "SHA2-256": 5, "SHA2-384": 6, "SHA2-512": 7}
+IKE_INTEG = {"MD5": 1, "SHA1": 2, "SHA2-256": 12, "SHA2-384": 13, "SHA2-512": 14}
+IKE_DH_NAMES = {1: "MODP-768", 2: "MODP-1024", 5: "MODP-1536", 14: "MODP-2048", 15: "MODP-3072", 16: "MODP-4096",
+                17: "MODP-6144", 18: "MODP-8192", 19: "ECP-256", 20: "ECP-384", 21: "ECP-521",
+                22: "MODP-1024/160", 23: "MODP-2048/224", 24: "MODP-2048/256", 31: "Curve25519", 32: "Curve448"}
+IKE_DH_LEN = {1: 96, 2: 128, 5: 192, 14: 256, 15: 384, 16: 512, 19: 64, 20: 96, 21: 132, 31: 32}
+IKE_WEAK_DH = {1, 2, 5, 22, 23, 24}
+IKE_MLKEM = {35: "ML-KEM-512", 36: "ML-KEM-768", 37: "ML-KEM-1024"}  # Transform Type 6 (ADDKE1), RFC 9370
+_IKE_ECP_CACHE: dict[int, bytes] = {}
+
+
+def _ike_ke_data(group: int) -> bytes:
+    """A public value of the right size for the group. ECP points must be real points, so openssl makes them."""
+    import secrets
+
+    curve = {19: "prime256v1", 20: "secp384r1", 21: "secp521r1"}.get(group)
+    if curve:
+        if group not in _IKE_ECP_CACHE:
+            key = subprocess.run(["openssl", "ecparam", "-name", curve, "-genkey", "-noout"], capture_output=True, timeout=20).stdout
+            der = subprocess.run(["openssl", "ec", "-pubout", "-outform", "DER"], input=key, capture_output=True, timeout=20).stdout
+            n = IKE_DH_LEN[group]
+            _IKE_ECP_CACHE[group] = der[-n:]  # DER ends with 04 || X || Y; IKE carries X || Y
+        return _IKE_ECP_CACHE[group]
+    n = IKE_DH_LEN.get(group, 256)
+    data = bytearray(secrets.token_bytes(n))
+    if group != 31:
+        data[0] = (data[0] & 0x7F) | 0x01  # below the MODP prime (which starts 0xFFFF...) and above 1
+    return bytes(data)
+
+
+def _ike_transform(ttype: int, tid: int, keylen: int | None = None, last: bool = False) -> bytes:
+    attrs = struct.pack("!HH", 0x800E, keylen) if keylen else b""
+    return struct.pack("!BBHBBH", 0 if last else 3, 0, 8 + len(attrs), ttype, 0, tid) + attrs
+
+
+def _ike_proposal(num: int, last: bool, encr: list[str], prf: list[str], integ: list[str], dh: list[int],
+                  addke: list[int] | None = None) -> bytes:
+    tf = [(1, *IKE_ENCR[e]) for e in encr] + [(2, IKE_PRF[p], None) for p in prf]
+    tf += [(3, IKE_INTEG[i], None) for i in integ] + [(4, g, None) for g in dh] + [(6, k, None) for k in (addke or [])]
+    body = b"".join(_ike_transform(t, i, k, last=(n == len(tf) - 1)) for n, (t, i, k) in enumerate(tf))
+    return struct.pack("!BBHBBBB", 0 if last else 2, 0, 8 + len(body), num, 1, 0, len(tf)) + body
+
+
+def _ike_payload(next_payload: int, body: bytes) -> bytes:
+    return struct.pack("!BBH", next_payload, 0, 4 + len(body)) + body
+
+
+def _ike_sa_init(spi: bytes, proposals: list[dict], ke_group: int, cookie: bytes | None = None) -> bytes:
+    import secrets
+
+    props = b"".join(_ike_proposal(n + 1, n == len(proposals) - 1, **p) for n, p in enumerate(proposals))
+    body = _ike_payload(34, props)                                                    # SA -> KE
+    body += _ike_payload(40, struct.pack("!HH", ke_group, 0) + _ike_ke_data(ke_group))  # KE -> Nonce
+    body += _ike_payload(0, secrets.token_bytes(32))                                  # Nonce
+    first = 33
+    if cookie:
+        body = _ike_payload(33, struct.pack("!BBH", 0, 0, 16390) + cookie) + body      # N(COOKIE) -> SA
+        first = 41
+    return spi + b"\x00" * 8 + struct.pack("!BBBBII", first, 0x20, 34, 0x08, 0, 28 + len(body)) + body
+
+
+def _ike_parse(data: bytes, spi: bytes) -> dict | None:
+    if len(data) < 28 or data[:8] != spi:
+        return None
+    nxt, version = data[16], data[17]
+    out: dict = {"version": version >> 4, "notify": [], "chosen": None, "ke_group": None}
+    pos = 28
+    while nxt and pos + 4 <= len(data):
+        ptype = nxt
+        nxt, _, plen = struct.unpack("!BBH", data[pos:pos + 4])
+        body = data[pos + 4:pos + plen]
+        if plen < 4:
+            break
+        if ptype == 41 and len(body) >= 4:      # Notify
+            spisize, ntype = body[1], struct.unpack("!H", body[2:4])[0]
+            out["notify"].append((ntype, body[4 + spisize:]))
+        elif ptype == 34 and len(body) >= 2:    # KE
+            out["ke_group"] = struct.unpack("!H", body[:2])[0]
+        elif ptype == 1 and out["version"] == 1:  # IKEv1 SA: the gateway accepted one of the suites
+            out["chosen"] = []
+        elif ptype == 33 and len(body) >= 8:    # SA: the one proposal the gateway chose
+            n_tf, tpos, chosen = body[7], 8 + body[6], []
+            for _ in range(n_tf):
+                if tpos + 8 > len(body):
+                    break
+                _, _, tlen, ttype, _, tid = struct.unpack("!BBHBBH", body[tpos:tpos + 8])
+                keylen = struct.unpack("!H", body[tpos + 10:tpos + 12])[0] if tlen >= 12 else None
+                chosen.append((ttype, tid, keylen))
+                tpos += max(tlen, 8)
+            out["chosen"] = chosen
+        pos += plen
+    return out
+
+
+def _ike_exchange(host: str, packet_fn, timeout: float = 2.5) -> dict | None:
+    """Send one offer (re-sent once, and again with a cookie if the gateway asks) and return the parsed answer."""
+    import secrets
+
+    spi = secrets.token_bytes(8)
+    cookie = None
+    try:
+        addr = socket.getaddrinfo(host, 500, type=socket.SOCK_DGRAM)[0]
+    except OSError:
+        return None
+    with socket.socket(addr[0], socket.SOCK_DGRAM) as sock:
+        sock.settimeout(timeout)
+        for _ in range(3):
+            pkt = packet_fn(spi, cookie)
+            for _try in range(2):
+                try:
+                    sock.sendto(pkt, addr[4])
+                    data, _ = sock.recvfrom(65535)
+                except (socket.timeout, OSError):
+                    continue
+                res = _ike_parse(data, spi)
+                if res is None:
+                    continue
+                ck = next((d for t, d in res["notify"] if t == 16390), None)
+                if ck and cookie is None:
+                    cookie = ck
+                    break
+                return res
+            else:
+                return None
+    return None
+
+
+def _ike_chosen_label(chosen: list) -> dict:
+    rev = lambda table, tid: next((k for k, v in table.items() if v == tid), str(tid))
+    out: dict = {}
+    for ttype, tid, keylen in chosen or []:
+        if ttype == 1:
+            name = next((k for k, (i, kl) in IKE_ENCR.items() if i == tid and (kl == keylen or kl is None)), f"ENCR {tid}")
+            out["encryption"] = name
+        elif ttype == 2:
+            out["prf"] = rev(IKE_PRF, tid)
+        elif ttype == 3:
+            out["integrity"] = rev(IKE_INTEG, tid)
+        elif ttype == 4:
+            out["dh"] = tid
+        elif ttype == 6:
+            out["addke"] = IKE_MLKEM.get(tid, f"KE {tid}")
+    return out
+
+
+def _ikev1_main_mode(spi: bytes, _cookie) -> bytes:
+    """IKEv1 Main Mode first message with four common suites (AES/3DES, SHA-1/SHA-256, PSK/RSA, group 2/14)."""
+    suites = [(7, 256, 2, 1, 14), (7, 128, 2, 1, 2), (5, None, 2, 1, 2), (7, 256, 4, 3, 14)]
+    tps = b""
+    for n, (enc, kl, hsh, auth, grp) in enumerate(suites):
+        attrs = struct.pack("!HH", 0x8001, enc) + (struct.pack("!HH", 0x800E, kl) if kl else b"")
+        attrs += struct.pack("!HHHHHHHHHH", 0x8002, hsh, 0x8003, auth, 0x8004, grp, 0x800B, 1, 0x800C, 28800)
+        body = struct.pack("!BBBB", n + 1, 1, 0, 0) + attrs
+        tps += struct.pack("!BBH", 0 if n == len(suites) - 1 else 3, 0, 4 + len(body)) + body
+    prop = struct.pack("!BBBB", 1, 1, 0, len(suites)) + tps
+    prop = struct.pack("!BBH", 0, 0, 4 + len(prop)) + prop
+    sa = struct.pack("!II", 1, 1) + prop
+    sa = struct.pack("!BBH", 0, 0, 4 + len(sa)) + sa
+    return spi + b"\x00" * 8 + struct.pack("!BBBBII", 1, 0x10, 2, 0, 0, 28 + len(sa)) + sa
+
+
+def probe_ike(host: str) -> dict:
+    """What the IPsec gateway on UDP 500 accepts. Returns {"status": "answered"|"no_answer", ...}."""
+    modern = dict(encr=["AES-CBC-256", "AES-CBC-128"], prf=["SHA2-256", "SHA2-384", "SHA2-512", "SHA1"],
+                  integ=["SHA2-256", "SHA2-384", "SHA2-512", "SHA1"], dh=[19, 20, 21, 31, 14, 15, 16])
+    gcm = dict(encr=["AES-GCM-256", "AES-GCM-128"], prf=["SHA2-256", "SHA2-384", "SHA2-512", "SHA1"], integ=[], dh=[19, 20, 21, 31, 14, 15, 16])
+    legacy = dict(encr=["AES-CBC-256", "AES-CBC-128", "3DES", "DES"], prf=["SHA2-256", "SHA1", "MD5"],
+                  integ=["SHA2-256", "SHA1", "MD5"], dh=[14, 19, 20, 5, 2, 1])
+
+    def offer(proposals, group):
+        return lambda spi, ck: _ike_sa_init(spi, proposals, group, ck)
+
+    def run(proposals, group):
+        res = _ike_exchange(host, offer(proposals, group))
+        # INVALID_KE_PAYLOAD: the gateway wants another group from the offer; send the KE again in that group.
+        want = next((struct.unpack("!H", d[:2])[0] for t, d in (res or {}).get("notify", []) if t == 17 and len(d) >= 2), None)
+        if want and want in IKE_DH_LEN and want != group:
+            res = _ike_exchange(host, offer(proposals, want))
+        return res
+
+    out: dict = {"status": "no_answer", "accepted_weak": [], "rejected_weak": []}
+    base = run([gcm, modern], 19)
+    if base is None:
+        v1 = _ike_exchange(host, _ikev1_main_mode)
+        if v1 and v1.get("version") == 1:
+            out.update(status="answered", ikev2=False, ikev1=True, ikev1_accepts=bool(v1.get("chosen") is not None))
+        return out
+    out["status"] = "answered"
+    out["ikev2"] = True
+    if base.get("chosen"):
+        out["preferred"] = _ike_chosen_label(base["chosen"])
+        ref = {"encr": [out["preferred"].get("encryption", "AES-CBC-256")], "prf": [out["preferred"].get("prf", "SHA2-256")],
+               "integ": [out["preferred"]["integrity"]] if out["preferred"].get("integrity") else [], "dh": [out["preferred"].get("dh", 14)]}
+    else:
+        lg = run([legacy], 14)
+        if not (lg and lg.get("chosen")):
+            out["note"] = "The gateway answered but accepted none of the offered suites (it may accept only configured peers)."
+            return out
+        out["preferred"] = _ike_chosen_label(lg["chosen"])
+        out["legacy_only"] = True
+        ref = {"encr": [out["preferred"].get("encryption", "3DES")], "prf": [out["preferred"].get("prf", "SHA1")],
+               "integ": [out["preferred"]["integrity"]] if out["preferred"].get("integrity") else [], "dh": [out["preferred"].get("dh", 2)]}
+    if not ref["integ"] and not ref["encr"][0].startswith("AES-GCM"):
+        ref["integ"] = ["SHA2-256"]
+    cbc = dict(ref)
+    if ref["encr"][0].startswith("AES-GCM"):
+        cbc = {"encr": ["AES-CBC-256"], "prf": ref["prf"], "integ": ["SHA2-256", "SHA1"], "dh": ref["dh"]}
+
+    tests = [(f"DH group {g} ({IKE_DH_NAMES[g]})", {**ref, "dh": [g]}, g) for g in (1, 2, 5)]
+    tests += [(name, {**cbc, "encr": [name]}, cbc["dh"][0]) for name in ("3DES", "DES")]
+    tests += [(f"{h} integrity / PRF", {**cbc, "prf": [h], "integ": [h]}, cbc["dh"][0]) for h in ("MD5", "SHA1")]
+    for label, prop, group in tests:
+        res = _ike_exchange(host, offer([prop], group))
+        if res and res.get("chosen"):
+            out["accepted_weak"].append(label)
+        elif res is not None:
+            out["rejected_weak"].append(label)
+
+    pq = _ike_exchange(host, offer([{**ref, "addke": [36, 37, 35]}, ref], ref["dh"][0]))
+    out["pqc"] = bool(pq and any(t == 6 for t, _, _ in (pq.get("chosen") or [])))
+    out["pqc_tested"] = pq is not None
+    v1 = _ike_exchange(host, _ikev1_main_mode)
+    out["ikev1"] = bool(v1 and v1.get("version") == 1)
+    out["ikev1_accepts"] = bool(v1 and v1.get("chosen") is not None)
+    return out
+
+
+def _ike_probe_items(host: str, res: dict) -> list[dict]:
+    if res.get("status") != "answered":
+        return [{"check": "ike", "title": "IKE / IPsec · UDP 500", "status": "not_checked",
+                 "summary": "No IKE answer on UDP 500: IPsec is not enabled, or the gateway only answers configured peers / "
+                            "filters this scanner's address. Add a read-only login to read the VPN configuration."}]
+    items = []
+    p = res.get("preferred") or {}
+    desc = ", ".join(x for x in [p.get("encryption"), p.get("integrity") and f"integrity {p['integrity']}",
+                                  p.get("prf") and f"PRF {p['prf']}", p.get("dh") and f"DH {IKE_DH_NAMES.get(p['dh'], p['dh'])}"] if x)
+    if res.get("ikev2"):
+        weak = res.get("accepted_weak") or []
+        summary = (f"IKEv2 answers. Chose {desc}." if desc else "IKEv2 answers.") + (
+            f" Also accepts weak: {', '.join(weak)}." if weak else " Rejected DES, 3DES, MD5, SHA-1 and DH groups 1/2/5 when offered alone.")
+        if res.get("note"):
+            summary = f"IKEv2 answers. {res['note']}"
+        item = {"check": "ike", "title": "IKEv2 proposals · UDP 500", "status": "risk" if weak else "ok", "summary": summary,
+                "details": [f"accepted: {w}" for w in weak] + [f"rejected: {w}" for w in res.get("rejected_weak") or []]}
+        if weak:
+            item.update({"rule_id": "IKE-WEAK-ACCEPTED", "channel": "Classical", "likelihood": 4})
+        items.append(item)
+        if res.get("pqc_tested") and not res.get("note"):
+            pq = {"check": "ike_pqc", "title": "IKEv2 post-quantum key exchange", "status": "ok" if res.get("pqc") else "risk",
+                  "summary": "Accepts ML-KEM as an additional key exchange (RFC 9370): quantum-safe." if res.get("pqc")
+                  else "No ML-KEM additional key exchange (RFC 9370): VPN traffic recorded today can be decrypted by a future quantum computer."}
+            if not res.get("pqc"):
+                pq.update({"rule_id": "IKE-NO-PQC", "channel": "Quantum", "likelihood": 3})
+            items.append(pq)
+    if res.get("ikev1"):
+        items.append({"check": "ike", "title": "IKEv1 · UDP 500", "status": "risk",
+                      "summary": "IKEv1 is enabled" + (" and accepted a Main Mode offer" if res.get("ikev1_accepts") else "")
+                                 + ". IKEv1 is deprecated (RFC 9395); move peers to IKEv2.",
+                      "rule_id": "IKEV1-ENABLED", "channel": "Classical", "likelihood": 3})
+    elif res.get("ikev2"):
+        items.append({"check": "ike", "title": "IKEv1 · UDP 500", "status": "ok", "summary": "IKEv1 did not answer."})
+    return items
+
+
+# ---------------------------------------------------------------------------
+# Network devices (router / switch, firewall, VPN gateway) with a read-only login: run the vendor's own
+# read-only "show" commands over SSH and read the IKE / IPsec, SNMP and firmware facts from the output.
+# Secrets in the output (pre-shared keys, passwords, communities) are hidden before anything is kept.
+# ---------------------------------------------------------------------------
+DEVICE_VENDORS: dict[str, dict] = {
+    "Cisco IOS / IOS-XE": {
+        "setup": ["terminal length 0", "terminal width 0"],
+        "commands": [("version", "show version"), ("ike", "show crypto isakmp policy"), ("ike", "show crypto ikev2 proposal"),
+                     ("ike", "show crypto ikev2 policy"), ("ipsec", "show crypto ipsec transform-set"),
+                     ("ipsec", "show crypto ipsec profile"), ("snmp", "show snmp user")],
+        "version": r"Cisco IOS.*?Version\s+([\w.()-]+)",
+    },
+    "Cisco ASA": {
+        "setup": ["terminal pager 0"],
+        "commands": [("version", "show version"), ("ike", "show running-config crypto ikev1"), ("ike", "show running-config crypto ikev2"),
+                     ("ipsec", "show running-config crypto ipsec"), ("snmp", "show running-config snmp-server")],
+        "version": r"Adaptive Security Appliance Software Version\s+([\w.()-]+)",
+    },
+    "FortiGate (FortiOS)": {
+        "setup": [],
+        "commands": [("version", "get system status"), ("ike", "show full-configuration vpn ipsec phase1-interface"),
+                     ("ike", "show full-configuration vpn ipsec phase1"), ("ipsec", "show full-configuration vpn ipsec phase2-interface"),
+                     ("ipsec", "show full-configuration vpn ipsec phase2"), ("snmp", "show full-configuration system snmp user"),
+                     ("snmp", "show full-configuration system snmp community")],
+        "version": r"Version:\s*(.+)",
+    },
+    "Palo Alto (PAN-OS)": {
+        "setup": ["set cli pager off", "set cli config-output-format set"],
+        "commands": [("version", "show system info"), ("ike", "show config running | match ike-crypto-profiles"),
+                     ("ike", "show config running | match \"ike gateway\""), ("ipsec", "show config running | match ipsec-crypto-profiles"),
+                     ("snmp", "show config running | match snmp")],
+        "version": r"sw-version:\s*(\S+)",
+    },
+    "Juniper (Junos)": {
+        "setup": ["set cli screen-length 0", "set cli screen-width 0"],
+        "commands": [("version", "show version"), ("ike", "show configuration security ike | display set"),
+                     ("ipsec", "show configuration security ipsec | display set"), ("snmp", "show configuration snmp | display set")],
+        "version": r"Junos:\s*(\S+)",
+    },
+    "MikroTik (RouterOS)": {
+        "setup": [],
+        "user_suffix": "+ct",  # no colours, no terminal detection
+        "commands": [("version", "/system resource print"), ("ike", "/ip ipsec profile print detail without-paging"),
+                     ("ike", "/ip ipsec peer print detail without-paging"), ("ipsec", "/ip ipsec proposal print detail without-paging"),
+                     ("snmp", "/snmp print"), ("snmp", "/snmp community print detail without-paging")],
+        "version": r"version:\s*(.+)",
+    },
+}
+DEVICE_OS_CHOICES = set(DEVICE_VENDORS) | {"Linux"}
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Z0-9]|\x07")
+_MORE_RE = re.compile(r"(?i)(--\s*more\s*--|<--- more --->|press any key to continue)[^\n]*$")
+_DENIED_RE = re.compile(r"(?im)^\s*(%\s*invalid|%\s*authorization failed|%\s*unknown command|%\s*incomplete|unknown action|"
+                        r"command fail|invalid (input|syntax|command)|syntax error|error:\s*(unknown|permission|access|invalid)|"
+                        r"bad command|no such (item|command)|access denied|permission denied|not allowed|unknown command)")
+# Everything after one of these words, to the end of the line, is hidden.
+_SECRET_RE = re.compile(r"(?i)\b(psksecret|pre-shared-key|pre-shared|psk|secret|password|passwd|key-string|private-key|"
+                        r"auth-password|priv-password|encryption-password|authentication-key|privacy-key|ascii-text|"
+                        r"hexadecimal|encrypted-password|passphrase|auth-pwd|priv-pwd|community|crypto isakmp key)\b[^\n]*")
+
+
+def redact_secrets(text: str) -> str:
+    text = _SECRET_RE.sub(lambda m: f"{m.group(1)} <hidden>", text)
+    return re.sub(r"\$9\$\S+|\bENC\s+\S+", "<hidden>", text)
+
+
+def _term_clean(raw: bytes) -> str:
+    text = _ANSI_RE.sub("", raw.decode("utf-8", "replace")).replace("\r", "")
+    while "\b" in text:
+        text = re.sub(r"[^\n\b]\b", "", text, count=1) if re.search(r"[^\n\b]\b", text) else text.replace("\b", "")
+    return re.sub(r"(?i)--\s*more\s*--|<--- more --->", "", text)
+
+
+def _ssh_login_command(cred: dict, cred_name: str, host: str, extra: list[str], user_suffix: str = "") -> dict:
+    """ssh command line for a login (key or password). Returns {"cmd", "env", "tmp_key"} or {"status", "error"}."""
+    import tempfile
+
+    ssh_bin = shutil.which("ssh")
+    if not ssh_bin:
+        return {"status": "error", "error": "The SSH client is not installed on the scanner."}
+    KNOWN_HOSTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    port = int(cred.get("port") or 22)
+    args = [ssh_bin, *extra, "-p", str(port),
+            "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={KNOWN_HOSTS_FILE}",
+            "-o", "ConnectTimeout=10", "-o", "LogLevel=ERROR", "-o", "NumberOfPasswordPrompts=1"]
+    env = dict(os.environ)
+    prefix: list[str] = []
+    tmp_key = None
+    if cred.get("key_file") or cred.get("key_data"):
+        if cred.get("key_data"):
+            key_bytes = (str(cred["key_data"]).strip().replace("\r\n", "\n") + "\n").encode()
+        else:
+            key_path = Path(str(cred["key_file"]))
+            if not key_path.is_absolute():
+                key_path = CREDENTIALS_FILE.parent / key_path
+            try:
+                key_bytes = key_path.read_bytes()
+            except OSError:
+                return {"status": "no_credential", "error": f"Key file for login '{cred_name}' was not found on the scanner."}
+        # ssh refuses keys readable by others; a key mounted from Windows has open permissions, so use a private copy.
+        fd, tmp_key = tempfile.mkstemp(prefix="zq-key-")
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(key_bytes)
+        os.chmod(tmp_key, 0o600)
+        args += ["-i", tmp_key, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "PasswordAuthentication=no"]
+    else:
+        password = os.environ.get(str(cred.get("password_env"))) if cred.get("password_env") else cred.get("password")
+        if not password:
+            return {"status": "no_credential", "error": f"Login '{cred_name}' has no key_file or password on the scanner."}
+        sshpass_bin = shutil.which("sshpass")
+        if not sshpass_bin:
+            return {"status": "error", "error": "sshpass is not installed on the scanner (needed for password logins)."}
+        env["SSHPASS"] = str(password)
+        prefix = [sshpass_bin, "-e"]
+        args += ["-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password,keyboard-interactive"]
+    args.append(f"{cred['username']}{user_suffix}@{host}")
+    return {"cmd": prefix + args, "env": env, "tmp_key": tmp_key, "port": port}
+
+
+def _device_session(host: str, cred: dict, cred_name: str, vendor: dict, total_timeout: int = 180) -> dict:
+    """Interactive read-only CLI session: wait for the prompt, run each command, page through --More--."""
+    import select
+
+    login = _ssh_login_command(cred, cred_name, host, ["-tt"], vendor.get("user_suffix", ""))
+    if "cmd" not in login:
+        return login
+    deadline = time.monotonic() + total_timeout
+    proc = subprocess.Popen(login["cmd"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=login["env"])
+    fd = proc.stdout.fileno()
+    os.set_blocking(fd, False)
+    buf = bytearray()
+
+    def send(text: str) -> None:
+        try:
+            proc.stdin.write(text.encode())
+            proc.stdin.flush()
+        except (BrokenPipeError, OSError):
+            pass
+
+    def pump(limit: float, done, idle: float = 0.0) -> bool:
+        end = min(time.monotonic() + limit, deadline)
+        last = time.monotonic()
+        while time.monotonic() < end:
+            ready, _, _ = select.select([fd], [], [], 0.3)
+            if ready:
+                try:
+                    chunk = os.read(fd, 65536)
+                except BlockingIOError:
+                    chunk = b""
+                if not chunk and proc.poll() is not None:
+                    return False
+                buf.extend(chunk)
+                last = time.monotonic()
+                tail = _ANSI_RE.sub("", buf[-200:].decode("utf-8", "replace")).replace("\r", "")
+                if _MORE_RE.search(tail):
+                    send(" ")
+            elif proc.poll() is not None:
+                return False
+            if done(_term_clean(bytes(buf))) and time.monotonic() - last >= idle:
+                return True
+        return False
+
+    prompt_re = re.compile(r"(?m)^(.{1,80}?[>#$%])\s*$")
+    out: dict = {"outputs": [], "denied": []}
+    try:
+        ok = pump(30, lambda t: bool(t.strip()) and bool(prompt_re.search(t.rstrip("\n").splitlines()[-1] if t.strip() else "")), idle=1.5)
+        text = _term_clean(bytes(buf))
+        if not ok:
+            kind, msg = _ssh_error_kind(text)
+            return {"status": kind, "error": msg if kind != "error" or not text.strip() else
+                    "Logged in, but no command prompt appeared. Check the Device OS chosen for this host."}
+        prompt = text.rstrip("\n").splitlines()[-1].strip()
+        for cmd in vendor.get("setup", []):
+            buf.clear()
+            send(cmd + "\n")
+            pump(10, lambda t: t.rstrip().endswith(prompt) and len(t.strip()) > len(prompt))
+        for section, cmd in vendor["commands"]:
+            if time.monotonic() > deadline:
+                break
+            buf.clear()
+            send(cmd + "\n")
+            pump(45, lambda t: t.rstrip().endswith(prompt) and len(t.strip()) > len(cmd), idle=0.4)
+            lines = _term_clean(bytes(buf)).splitlines()
+            body = "\n".join(ln for ln in lines[1:] if ln.strip() and ln.strip() != prompt)
+            if _DENIED_RE.search(body):
+                out["denied"].append(cmd)
+                body = ""
+            out["outputs"].append({"section": section, "command": cmd, "text": body})
+        send("exit\n")
+    finally:
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        if login.get("tmp_key"):
+            try:
+                os.remove(login["tmp_key"])
+            except OSError:
+                pass
+    out["status"] = "ok"
+    out["port"] = login["port"]
+    return out
+
+
+_DH_NAME_TO_GROUP = {"modp768": 1, "modp1024": 2, "modp1536": 5, "modp2048": 14, "modp3072": 15, "modp4096": 16,
+                     "modp6144": 17, "modp8192": 18, "ecp256": 19, "ecp384": 20, "ecp521": 21, "curve25519": 31,
+                     "x25519": 31, "curve448": 32, "x448": 32}
+
+
+def analyze_vpn_crypto(text: str) -> dict:
+    """Algorithms named in IKE / IPsec configuration text (any vendor). Only what is written in the text is reported."""
+    t = text.lower()
+    enc = set()
+    if re.search(r"3des|des3|triple[- ]des|des-ede3|three key triple", t):
+        enc.add("3DES")
+    if re.search(r"(?<![\w-])des(?!-ede|\w)|data encryption standard \(56", t):
+        enc.add("DES")
+    for bits in sorted(set(re.findall(r"aes[-_ ]?(?:cbc[-_ ]?)?(128|192|256)(?![-_]?gcm)|advanced encryption standard \((128|192|256)", t)), key=str):
+        b = next(x for x in bits if x)
+        enc.add(f"AES-{b}")
+    for b in set(re.findall(r"aes[-_]?(128|256)[-_]?gcm|gcm[-_]?(?:16[-_]?)?(128|256)", t)):
+        enc.add(f"AES-GCM-{next(x for x in b if x)}")
+    if "chacha20" in t:
+        enc.add("ChaCha20")
+    integ = set()
+    if re.search(r"(?<![\w])md5|message digest 5", t):
+        integ.add("MD5")
+    if re.search(r"sha-?1(?!\d)|hmac-sha1|(?<![\w-])sha(?![\w-])|secure hash standard(?! 2)", t):
+        integ.add("SHA-1")
+    for b in set(re.findall(r"sha-?2?-?(256|384|512)|secure hash standard 2 \((256|384|512)", t)):
+        integ.add(f"SHA-{next(x for x in b if x)}")
+    dh = set()
+    for nums in re.findall(r"(?:dh-?group|dhgrp|pfs-?group|diffie-hellman group:?\s*#?|(?<![\w-])group)\s*[:=]?\s*\[?\s*((?:\d{1,2}(?:[\s,\]]+|$))+)", t):
+        dh.update(int(n) for n in re.findall(r"\d{1,2}", nums))
+    for name, g in _DH_NAME_TO_GROUP.items():
+        if name in t:
+            dh.add(g)
+    dh &= set(IKE_DH_NAMES)
+    ikev1 = bool(re.search(r"protection suite of priority|crypto ikev1 enable|set ike-version 1\b|"
+                           r"protocol version (ikev1|ikev2-preferred)|version v1-only|exchange-mode=(main|aggressive)|"
+                           r"keyexchange\s*=\s*ikev1", t))
+    gateways = set(re.findall(r"set security ike gateway (\S+)", t))
+    if gateways and gateways - set(re.findall(r"set security ike gateway (\S+) version v2-only", t)):
+        ikev1 = True  # Junos gateways are IKEv1 unless set to v2-only
+    aggressive = bool(re.search(r"(?<!no )(?<!disable )aggressive(?!-mode disable)", t))
+    pqc = bool(re.search(r"ml-?kem|kyber|(?<![\w-])ppk(?![\w])|post-?quantum|additional-key-exchange|addke\d", t))
+    return {"encryption": sorted(enc), "integrity": sorted(integ), "dh_groups": sorted(dh), "ikev1": ikev1,
+            "aggressive": aggressive, "pqc": pqc}
+
+
+def _vpn_crypto_items(title: str, cfg: dict, source: str) -> list[dict]:
+    items = []
+    weak = [e for e in cfg["encryption"] if e in ("DES", "3DES")] + [h for h in cfg["integrity"] if h in ("MD5", "SHA-1")]
+    weak += [f"DH {g} ({IKE_DH_NAMES[g]})" for g in cfg["dh_groups"] if g in IKE_WEAK_DH]
+    parts = []
+    if cfg["encryption"]:
+        parts.append("encryption " + ", ".join(cfg["encryption"]))
+    if cfg["integrity"]:
+        parts.append("integrity " + ", ".join(cfg["integrity"]))
+    if cfg["dh_groups"]:
+        parts.append("DH " + ", ".join(f"{g}" for g in cfg["dh_groups"]))
+    summary = ("Configured: " + "; ".join(parts) + ".") if parts else "No algorithms found in the configuration."
+    if weak:
+        summary += f" Weak: {', '.join(weak)}."
+    it = {"check": "vpn_config", "title": title, "status": "risk" if weak else "ok", "summary": summary, "source": source}
+    if weak:
+        it.update({"rule_id": "VPN-CONFIG-WEAK-ALGORITHMS", "channel": "Classical", "likelihood": 4})
+    items.append(it)
+    if cfg["ikev1"]:
+        items.append({"check": "vpn_config", "title": f"{title} · IKE version", "status": "risk", "source": source,
+                      "summary": "IKEv1 is configured" + (" with Aggressive Mode (exposes the PSK hash)" if cfg["aggressive"] else "")
+                                 + ". Move tunnels to IKEv2.",
+                      "rule_id": "VPN-CONFIG-IKEV1", "channel": "Classical", "likelihood": 4 if cfg["aggressive"] else 3})
+    pq = {"check": "vpn_config", "title": f"{title} · post-quantum", "status": "ok" if cfg["pqc"] else "risk", "source": source,
+          "summary": "ML-KEM / PPK is configured: quantum-safe key exchange." if cfg["pqc"]
+          else "No ML-KEM additional key exchange or PPK configured: tunnels are not quantum-safe."}
+    if not cfg["pqc"]:
+        pq.update({"rule_id": "VPN-CONFIG-NO-PQC", "channel": "Quantum", "likelihood": 3})
+    items.append(pq)
+    return items
+
+
+def run_device_inventory(host: str, cred: dict, cred_name: str, device_os: str) -> dict:
+    vendor = DEVICE_VENDORS[device_os]
+    sess = _device_session(host, cred, cred_name, vendor)
+    if sess.get("status") != "ok":
+        return {"status": sess.get("status"), "error": sess.get("error"), "device_os": device_os}
+    by = {}
+    for o in sess["outputs"]:
+        by.setdefault(o["section"], []).append(o["text"])
+    joined = {k: "\n".join(v) for k, v in by.items()}
+    m = re.search(vendor["version"], joined.get("version", ""))
+    inv = {"status": "ok", "device_os": device_os, "username": cred["username"], "port": sess["port"],
+           "firmware": m.group(1).strip()[:80] if m else None, "denied": sess["denied"]}
+    vpn_text = joined.get("ike", "") + "\n" + joined.get("ipsec", "")
+    inv["vpn_present"] = bool(vpn_text.strip())
+    inv["vpn"] = analyze_vpn_crypto(vpn_text) if vpn_text.strip() else None
+    snmp = joined.get("snmp", "")
+    sl = snmp.lower()
+    inv["snmp"] = {
+        "v3_weak": sorted({x for x, pat in (("MD5", r"md5"), ("SHA-1", r"(?<![\w-])sha(?:-?1)?(?![\w\d-])"), ("DES", r"(?<![\w-])des(?![\w-])|3des"))
+                           if re.search(pat, sl)}),
+        "v1_v2c": bool(re.search(r"(?m)^\s*snmp-server community|^set snmp community|\bv2c\b|config system snmp community\s*\n\s*edit|"
+                                 r"^\s*\d+\s+[\w*]*\s*name=", sl)) and "enabled: no" not in sl,
+    } if snmp.strip() else None
+    # Keep only redacted lines that name algorithms, so the scan record holds no secrets and no full configs.
+    keep = re.compile(r"(?i)aes|des|sha|md5|group|dh|ike|version|encryption|hash|integrity|prf|pfs|lifetime|mode|proposal|snmp|ppk|ml-?kem")
+    inv["evidence"] = [redact_secrets(ln.strip())[:200] for ln in vpn_text.splitlines() + snmp.splitlines() if keep.search(ln)][:60]
+    return inv
+
+
+def _device_inventory_items(inv: dict, cred_name: str) -> list[dict]:
+    title = f"Device login · {inv.get('device_os')} · {cred_name}"
+    if inv.get("status") != "ok":
+        return [{"check": "device_login", "title": title, "status": "unknown", "summary": inv.get("error") or "Login failed."}]
+    items = [{"check": "device_login", "title": title, "status": "info",
+              "summary": f"Logged in read-only. Firmware {inv.get('firmware') or 'not reported'}."
+                         + (f" {len(inv['denied'])} command(s) were not allowed for this account." if inv.get("denied") else ""),
+              "details": [f"not allowed: {c}" for c in inv.get("denied") or []]}]
+    if inv.get("vpn"):
+        vitems = _vpn_crypto_items("IKE / IPsec configuration", inv["vpn"], "device configuration")
+        vitems[0]["details"] = inv.get("evidence") or []
+        items += vitems
+    else:
+        items.append({"check": "vpn_config", "title": "IKE / IPsec configuration", "status": "info",
+                      "summary": "No IKE / IPsec configuration was returned (none configured, or the commands were not allowed)."})
+    sn = inv.get("snmp")
+    if sn is not None:
+        weak = (["SNMP v1/v2c (community strings in clear text)"] if sn["v1_v2c"] else []) + \
+               ([f"SNMPv3 with {', '.join(sn['v3_weak'])}"] if sn["v3_weak"] else [])
+        it = {"check": "snmp", "title": "SNMP", "status": "risk" if weak else "ok",
+              "summary": ("Weak: " + "; ".join(weak) + ".") if weak else "No SNMP v1/v2c and no MD5 / SHA-1 / DES in SNMPv3 users."}
+        if weak:
+            it.update({"rule_id": "DEVICE-SNMP-WEAK", "channel": "Classical", "likelihood": 3})
+        items.append(it)
+    return items
+
+
+# ---------------------------------------------------------------------------
+# Windows hosts with a read-only login over Windows' own OpenSSH Server. A PowerShell script is sent on stdin
+# ("-Command -" mode, one statement per line) and only reads: registry values, the certificate store (public part),
+# TLS cipher suite / curve lists. It writes nothing and never touches private keys.
+# ---------------------------------------------------------------------------
+WINDOWS_INVENTORY_SCRIPT = r"""$ErrorActionPreference = 'SilentlyContinue'
+$ProgressPreference = 'SilentlyContinue'
+Write-Output '=== zq:begin'
+Write-Output '=== zq:os'
+$o = Get-CimInstance Win32_OperatingSystem; Write-Output ($o.Caption + '|' + $o.Version + '|' + $o.BuildNumber)
+Write-Output '=== zq:schannel'
+foreach ($p in 'SSL 2.0','SSL 3.0','TLS 1.0','TLS 1.1','TLS 1.2','TLS 1.3') { foreach ($r in 'Server','Client') { $v = Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\Protocols\$p\$r"; if ($v) { Write-Output ($p + '|' + $r + '|' + $v.Enabled + '|' + $v.DisabledByDefault) } } }
+Write-Output '=== zq:ciphersuites'
+$cs = Get-TlsCipherSuite; if ($cs) { $cs | ForEach-Object { Write-Output $_.Name } } else { $f = (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Cryptography\Configuration\SSL\00010002').Functions; if ($f) { ($f -split ',') | ForEach-Object { Write-Output $_ } } }
+Write-Output '=== zq:curves'
+Get-TlsEccCurve | ForEach-Object { Write-Output $_ }
+Write-Output '=== zq:certs'
+Get-ChildItem Cert:\LocalMachine\My | ForEach-Object { $c = $_; $b = ''; try { $b = [Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($c).KeySize } catch {}; if (-not $b) { try { $b = [Security.Cryptography.X509Certificates.ECDsaCertificateExtensions]::GetECDsaPublicKey($c).KeySize } catch {} }; Write-Output ($c.Subject + '|' + $c.PublicKey.Oid.FriendlyName + '|' + $b + '|' + $c.SignatureAlgorithm.FriendlyName + '|' + $c.NotAfter.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') + '|' + $c.Thumbprint) }
+Write-Output '=== zq:iis'
+Import-Module WebAdministration; Get-ChildItem IIS:\SslBindings | ForEach-Object { Write-Output ($_.IPAddress.ToString() + '|' + $_.Port + '|' + $_.Host + '|' + $_.Thumbprint) }
+Write-Output '=== zq:dotnet'
+foreach ($k in 'HKLM:\SOFTWARE\Microsoft\.NETFramework\v4.0.30319','HKLM:\SOFTWARE\WOW6432Node\Microsoft\.NETFramework\v4.0.30319') { $v = Get-ItemProperty -Path $k; Write-Output ($k + '|' + $v.SchUseStrongCrypto + '|' + $v.SystemDefaultTlsVersions) }
+Write-Output '=== zq:rdp'
+$v = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp'; if ($v) { Write-Output ('' + $v.SecurityLayer + '|' + $v.MinEncryptionLevel + '|' + $v.UserAuthentication) }
+Write-Output '=== zq:mssql'
+$n = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL'; if ($n) { $n.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | ForEach-Object { $id = $_.Value; $b = "HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\$id"; $s = Get-ItemProperty "$b\MSSQLServer\SuperSocketNetLib"; $v = (Get-ItemProperty "$b\Setup").Version; Write-Output ($_.Name + '|' + $id + '|' + $v + '|' + $s.ForceEncryption + '|' + $s.ForceStrict + '|' + $s.Certificate) } }
+Write-Output '=== zq:sqlnet'
+$homes = @(); Get-ChildItem 'HKLM:\SOFTWARE\ORACLE' | Where-Object { $_.PSChildName -like 'KEY_*' } | ForEach-Object { $homes += (Get-ItemProperty $_.PSPath).ORACLE_HOME }; if ($env:TNS_ADMIN) { $homes += $env:TNS_ADMIN }; foreach ($h in ($homes | Where-Object { $_ } | Select-Object -Unique)) { foreach ($f in @("$h\network\admin\sqlnet.ora", "$h\sqlnet.ora")) { if (Test-Path $f) { Write-Output ($f + '|#file'); Select-String -Path $f -Pattern '^\s*(SQLNET\.(ENCRYPTION|CRYPTO_CHECKSUM)\w*|SQLNET\.ALLOW_WEAK_CRYPTO\w*|SSL_VERSION|SSL_CIPHER_SUITES)\s*=' | ForEach-Object { Write-Output ($f + '|' + $_.Line) } } } }
+Write-Output '=== zq:end'
+
+"""
+
+# NULL suites are left out: Windows lists them, but uses them only if an application asks for no encryption.
+_WIN_WEAK_SUITE = re.compile(r"(?i)rc4|3des|_des_|export|_md5")
+
+
+def run_windows_inventory(host: str, cred: dict, cred_name: str, timeout: int = 90) -> dict:
+    login = _ssh_login_command(cred, cred_name, host, ["-T"])
+    if "cmd" not in login:
+        return login
+    try:
+        proc = subprocess.run(login["cmd"] + ["powershell -NoProfile -NonInteractive -NoLogo -Command -"],
+                              input=WINDOWS_INVENTORY_SCRIPT, capture_output=True, text=True, errors="replace",
+                              timeout=timeout, env=login["env"])
+    except subprocess.TimeoutExpired:
+        return {"status": "error", "error": f"Windows inventory did not finish within {timeout}s."}
+    finally:
+        if login.get("tmp_key"):
+            try:
+                os.remove(login["tmp_key"])
+            except OSError:
+                pass
+    if "=== zq:begin" not in proc.stdout:
+        kind, msg = _ssh_error_kind(proc.stderr)
+        if kind == "error" and not proc.stderr.strip():
+            msg = "Logged in, but PowerShell did not run. Check that the host is Windows with OpenSSH Server."
+        return {"status": kind, "error": msg}
+    sections: dict[str, list[str]] = {}
+    current = None
+    for line in proc.stdout.replace("\r", "").splitlines():
+        if line.startswith("=== zq:"):
+            current = line[7:].strip()
+            sections[current] = []
+        elif current and line.strip():
+            sections[current].append(line.strip())
+    inv: dict = {"status": "ok", "username": cred["username"], "port": login["port"], "platform": "windows"}
+    osl = (sections.get("os") or [""])[0].split("|")
+    inv["os"] = osl[0] or None
+    inv["build"] = osl[2] if len(osl) > 2 else None
+    proto = {}
+    for line in sections.get("schannel", []):
+        p = line.split("|")
+        if len(p) >= 4:
+            proto.setdefault(p[0], {})[p[1].lower()] = {"enabled": p[2] or None, "disabled_by_default": p[3] or None}
+    inv["schannel"] = proto
+    inv["cipher_suites"] = sections.get("ciphersuites", [])[:120]
+    inv["curves"] = sections.get("curves", [])[:40]
+    certs = []
+    for line in sections.get("certs", []):
+        p = line.split("|")
+        if len(p) >= 6:
+            expired = None
+            try:
+                expired = datetime.strptime(p[4], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) < datetime.now(timezone.utc)
+            except ValueError:
+                pass
+            certs.append({"path": p[0][:120], "key_algorithm": p[1], "bits": int(p[2]) if p[2].isdigit() else None,
+                          "signature": p[3], "not_after": p[4], "expired": expired, "thumbprint": p[5][:40]})
+    inv["certificates"] = certs
+    inv["iis_bindings"] = sections.get("iis", [])[:30]
+    inv["dotnet"] = sections.get("dotnet", [])
+    rdp = (sections.get("rdp") or [""])[0].split("|")
+    inv["rdp"] = {"security_layer": rdp[0] or None, "min_encryption": rdp[1] if len(rdp) > 1 else None} if rdp[0] else None
+    inv["sqlnet"] = sections.get("sqlnet", [])[:40]
+    inv["mssql_config"] = sections.get("mssql", [])[:20]
+    return inv
+
+
+def _windows_inventory_items(inv: dict, cred_name: str) -> list[dict]:
+    title = f"Windows login · {cred_name}"
+    if inv.get("status") != "ok":
+        return [{"check": "ssh_login", "title": title, "status": "unknown", "summary": inv.get("error") or "Login failed."}]
+    items = [{"check": "ssh_login", "title": title, "status": "ok",
+              "summary": f"Logged in as {inv.get('username')} and read {inv.get('os') or 'Windows'}" + (f" (build {inv['build']})" if inv.get("build") else "") + "."}]
+
+    # SChannel: explicit registry settings only. A missing key means the Windows default for this version applies;
+    # what the server really offers is in the TLS results of the network scan.
+    old_on, explicit = [], []
+    for p, roles in sorted((inv.get("schannel") or {}).items()):
+        srv = roles.get("server") or {}
+        if srv.get("enabled") is not None or srv.get("disabled_by_default") is not None:
+            on = srv.get("enabled") not in ("0", None) and srv.get("disabled_by_default") != "1"
+            explicit.append(f"{p} {'on' if on else 'off'}")
+            if on and p in ("SSL 2.0", "SSL 3.0", "TLS 1.0", "TLS 1.1"):
+                old_on.append(p)
+    it = {"check": "win_schannel", "title": "SChannel protocols (registry)", "status": "risk" if old_on else "info",
+          "summary": ("Server side set to: " + ", ".join(explicit) + "." if explicit else
+                      "No protocol is set in the registry, so the Windows default applies. The TLS results of the network scan show what is actually offered.")
+                     + (f" Old protocols switched on: {', '.join(old_on)}." if old_on else "")}
+    if old_on:
+        it.update({"rule_id": "WIN-SCHANNEL-OLD-PROTOCOL", "channel": "Classical", "likelihood": 4})
+    items.append(it)
+
+    suites = inv.get("cipher_suites") or []
+    if suites:
+        weak = [s for s in suites if _WIN_WEAK_SUITE.search(s)]
+        it = {"check": "win_ciphers", "title": "TLS cipher suites (order)", "status": "risk" if weak else "ok",
+              "summary": f"{len(suites)} cipher suites enabled." + (f" Weak: {', '.join(weak[:6])}." if weak else " No RC4, DES, 3DES, EXPORT or MD5 suites.")
+                         + (" NULL suites are listed but only used if an application asks for no encryption." if any("_NULL_" in x.upper() for x in suites) else ""),
+              "details": suites[:25]}
+        if weak:
+            it.update({"rule_id": "WIN-WEAK-CIPHER-SUITES", "channel": "Classical", "likelihood": 4})
+        items.append(it)
+    curves = inv.get("curves") or []
+    if curves:
+        pq = [c for c in curves if re.search(r"(?i)ml-?kem|kyber", c)]
+        it = {"check": "win_curves", "title": "TLS key-exchange groups", "status": "ok" if pq else "risk",
+              "summary": f"Enabled: {', '.join(curves[:8])}." + (" Includes ML-KEM (post-quantum)." if pq else " No ML-KEM group: TLS key exchange is not quantum-safe."),
+              "details": curves}
+        if not pq:
+            it.update({"rule_id": "WIN-TLS-NO-PQC", "channel": "Quantum", "likelihood": 3})
+        items.append(it)
+
+    certs = inv.get("certificates") or []
+    if certs:
+        expired = [c for c in certs if c.get("expired")]
+        weak_c = [c for c in certs if ("rsa" in str(c.get("key_algorithm")).lower() and (c.get("bits") or 4096) < 2048)
+                  or re.search(r"(?i)sha1|md5", str(c.get("signature")))]
+        counts: dict[str, int] = {}
+        for c in certs:
+            counts[_cert_key_label(c)] = counts.get(_cert_key_label(c), 0) + 1
+        summary = f"{len(certs)} certificate(s) in LocalMachine\\My: " + ", ".join(f"{n}× {a}" for a, n in sorted(counts.items())) + "."
+        if expired:
+            summary += f" {len(expired)} expired."
+        if weak_c:
+            summary += f" {len(weak_c)} with a weak key or SHA-1 / MD5 signature."
+        it = {"check": "host_certs", "title": "Certificates in the Windows store", "status": "risk" if (expired or weak_c) else "info",
+              "summary": summary, "details": [f"{c['path']} · {_cert_key_label(c)} · {c.get('signature')} · expires {c.get('not_after')}" for c in certs[:15]]}
+        if expired or weak_c:
+            it.update({"rule_id": "HOST-CERT-WEAK-OR-EXPIRED", "channel": "Classical", "likelihood": 4})
+        items.append(it)
+    if inv.get("iis_bindings"):
+        items.append({"check": "win_iis", "title": "IIS HTTPS bindings", "status": "info",
+                      "summary": f"{len(inv['iis_bindings'])} HTTPS binding(s) (address | port | host name | certificate thumbprint).",
+                      "details": inv["iis_bindings"]})
+
+    dn = inv.get("dotnet") or []
+    if dn:
+        # A line is "path|SchUseStrongCrypto|SystemDefaultTlsVersions"; either value 1 means .NET uses strong TLS.
+        weak_dn = [ln for ln in dn if ln.split("|")[1:2] != ["1"] and ln.split("|")[2:3] != ["1"]]
+        it = {"check": "win_dotnet", "title": ".NET Framework TLS", "status": "risk" if weak_dn else "ok",
+              "summary": "SchUseStrongCrypto / SystemDefaultTlsVersions not set: older .NET apps may still use TLS 1.0." if weak_dn
+              else ".NET apps use the system TLS settings (strong crypto on)."}
+        if weak_dn:
+            it.update({"rule_id": "WIN-DOTNET-WEAK-TLS", "channel": "Classical", "likelihood": 2})
+        items.append(it)
+    rdp = inv.get("rdp")
+    if rdp and rdp.get("security_layer") is not None:
+        layer = {"0": "RDP security (no TLS)", "1": "Negotiate", "2": "TLS"}.get(str(rdp["security_layer"]), str(rdp["security_layer"]))
+        it = {"check": "win_rdp", "title": "Remote Desktop security layer", "status": "risk" if str(rdp["security_layer"]) == "0" else "ok",
+              "summary": f"Security layer: {layer}."}
+        if str(rdp["security_layer"]) == "0":
+            it.update({"rule_id": "WIN-RDP-NO-TLS", "channel": "Classical", "likelihood": 4})
+        items.append(it)
+    return items
+
+
+# ---------------------------------------------------------------------------
+# Databases. SQL Server: TDS PRELOGIN tells whether the server supports / requires encryption, then a TLS handshake
+# carried inside TDS packets gives the TLS version, cipher and certificate (no login). Oracle: sqlnet.ora (read over
+# the host login) gives Native Network Encryption settings. Nothing is sent that logs in to the database.
+# ---------------------------------------------------------------------------
+MSSQL_ENCRYPT = {0: "off", 1: "on", 2: "not supported", 3: "required"}
+
+
+def _tds_packet(ptype: int, payload: bytes, packet_id: int = 1) -> bytes:
+    return struct.pack("!BBHHBB", ptype, 0x01, 8 + len(payload), 0, packet_id, 0) + payload
+
+
+def _tds_read(sock: socket.socket) -> tuple[int, bytes]:
+    """One TDS message (all packets up to end-of-message)."""
+    data, ptype = b"", 0
+    while True:
+        hdr = b""
+        while len(hdr) < 8:
+            chunk = sock.recv(8 - len(hdr))
+            if not chunk:
+                raise ConnectionError("closed")
+            hdr += chunk
+        ptype, status, length = hdr[0], hdr[1], struct.unpack("!H", hdr[2:4])[0]
+        body = b""
+        while len(body) < length - 8:
+            chunk = sock.recv(length - 8 - len(body))
+            if not chunk:
+                raise ConnectionError("closed")
+            body += chunk
+        data += body
+        if status & 0x01:
+            return ptype, data
+
+
+def _prelogin_payload(encrypt: int) -> bytes:
+    opts = [(0x00, b"\x00" * 6), (0x01, bytes([encrypt])), (0x02, b"\x00"), (0x03, b"\x00" * 4), (0x04, b"\x00")]
+    head_len = 5 * len(opts) + 1
+    head, data = b"", b""
+    for token, value in opts:
+        head += struct.pack("!BHH", token, head_len + len(data), len(value))
+        data += value
+    return head + b"\xff" + data
+
+
+def _prelogin_parse(body: bytes) -> dict:
+    out, pos = {}, 0
+    while pos < len(body) and body[pos] != 0xFF and pos + 5 <= len(body):
+        token, off, ln = struct.unpack("!BHH", body[pos:pos + 5])
+        val = body[off:off + ln]
+        if token == 0x00 and len(val) >= 4:
+            out["version"] = f"{val[0]}.{val[1]}.{struct.unpack('!H', val[2:4])[0]}"
+        elif token == 0x01 and val:
+            out["encryption"] = MSSQL_ENCRYPT.get(val[0], str(val[0]))
+        pos += 5
+    return out
+
+
+def _tls_ctx(version=None):
+    import ssl
+
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    try:
+        ctx.set_ciphers("ALL:@SECLEVEL=0")
+    except ssl.SSLError:
+        pass
+    if version is not None:
+        ctx.minimum_version = version
+        ctx.maximum_version = version
+    return ctx
+
+
+def _tds_tls_handshake(host: str, port: int, version=None, timeout: float = 6.0) -> dict | None:
+    """PRELOGIN, then a TLS handshake wrapped in TDS PRELOGIN packets (TDS 7.x). Returns TLS facts or None."""
+    import ssl
+
+    with socket.create_connection((host, port), timeout=timeout) as sock:
+        sock.settimeout(timeout)
+        sock.sendall(_tds_packet(0x12, _prelogin_payload(1)))
+        _, body = _tds_read(sock)
+        pre = _prelogin_parse(body)
+        if pre.get("encryption") == "not supported":
+            return {"prelogin": pre, "tls": None}
+        inc, out = ssl.MemoryBIO(), ssl.MemoryBIO()
+        tls = _tls_ctx(version).wrap_bio(inc, out, server_hostname=None)
+        pid = 1
+        for _ in range(12):
+            try:
+                tls.do_handshake()
+                break
+            except ssl.SSLWantReadError:
+                pass
+            pending = out.read()
+            if pending:
+                pid += 1
+                sock.sendall(_tds_packet(0x12, pending, pid & 0xFF))
+            _, data = _tds_read(sock)
+            inc.write(data)
+        else:
+            return None
+        pending = out.read()
+        if pending:  # client Finished etc.
+            sock.sendall(_tds_packet(0x12, pending, (pid + 1) & 0xFF))
+        return {"prelogin": pre, "tls": {"version": tls.version(), "cipher": (tls.cipher() or [None])[0],
+                                         "cert_der": tls.getpeercert(binary_form=True)}}
+
+
+def _cert_facts_from_der(der: bytes | None) -> dict | None:
+    if not der:
+        return None
+    try:
+        txt = subprocess.run(["openssl", "x509", "-inform", "DER", "-noout", "-subject", "-issuer", "-enddate", "-text"],
+                             input=der, capture_output=True, timeout=15).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    get = lambda pat: (re.search(pat, txt, re.M).group(1).strip() if re.search(pat, txt, re.M) else None)
+    end = get(r"^notAfter=(.+)$")
+    expired = None
+    try:
+        expired = datetime.strptime(end, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc) < datetime.now(timezone.utc) if end else None
+    except ValueError:
+        pass
+    bits = get(r"Public-Key:\s*\((\d+) bit\)")
+    subject, issuer = get(r"^subject=(.+)$"), get(r"^issuer=(.+)$")
+    return {"subject": subject, "issuer": issuer, "key_algorithm": get(r"Public Key Algorithm:\s*(\S+)"),
+            "bits": int(bits) if bits else None, "signature": get(r"Signature Algorithm:\s*(\S+)"), "not_after": end,
+            "expired": expired, "self_signed": bool(subject and subject == issuer),
+            "sql_fallback": bool(subject and "SSL_Self_Signed_Fallback" in subject)}
+
+
+def sql_browser_instances(host: str, timeout: float = 2.0) -> list[dict]:
+    """SQL Server Browser (UDP 1434): instance names, versions and TCP ports."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(timeout)
+            s.sendto(b"\x02", (socket.gethostbyname(host), 1434))
+            data, _ = s.recvfrom(65535)
+    except OSError:
+        return []
+    text = data[3:].decode("ascii", "replace")
+    out = []
+    for block in text.split(";;"):
+        f = block.split(";")
+        kv = {f[i].lower(): f[i + 1] for i in range(0, len(f) - 1, 2)}
+        if kv.get("instancename"):
+            out.append({"instance": kv["instancename"], "version": kv.get("version"),
+                        "port": int(kv["tcp"]) if str(kv.get("tcp", "")).isdigit() else None})
+    return out
+
+
+def probe_mssql(host: str, port: int) -> dict:
+    import ssl
+
+    res: dict = {"port": port, "status": "no_answer"}
+    try:
+        with socket.create_connection((host, port), timeout=5) as sock:
+            sock.settimeout(5)
+            sock.sendall(_tds_packet(0x12, _prelogin_payload(0)))  # client says "off": the answer shows what the server enforces
+            _, body = _tds_read(sock)
+        res.update(status="answered", **_prelogin_parse(body))
+    except (OSError, ConnectionError, struct.error):
+        # SQL Server 2022 strict mode (TDS 8): TLS comes first, before any TDS packet.
+        try:
+            ctx = _tls_ctx()
+            ctx.set_alpn_protocols(["tds/8.0"])
+            with socket.create_connection((host, port), timeout=5) as raw, ctx.wrap_socket(raw) as tls:
+                res.update(status="answered", strict=True, encryption="strict (TDS 8)",
+                           tls_versions_accepted=[tls.version()], cipher=(tls.cipher() or [None])[0],
+                           certificate=_cert_facts_from_der(tls.getpeercert(binary_form=True)))
+        except (OSError, ssl.SSLError):
+            pass
+        return res
+    if res.get("encryption") == "not supported":
+        return res
+    accepted, first = [], None
+    for name, ver in (("TLS 1.0", ssl.TLSVersion.TLSv1), ("TLS 1.1", ssl.TLSVersion.TLSv1_1), ("TLS 1.2", ssl.TLSVersion.TLSv1_2)):
+        try:
+            hs = _tds_tls_handshake(host, port, ver)
+        except (OSError, ConnectionError, ssl.SSLError, struct.error, ValueError):
+            hs = None
+        if hs and hs.get("tls"):
+            accepted.append(name)
+            first = first or hs["tls"]
+    res["tls_versions_accepted"] = accepted
+    if first:
+        res["cipher"] = first.get("cipher")
+        res["certificate"] = _cert_facts_from_der(first.get("cert_der"))
+    return res
+
+
+def _mssql_items(res: dict) -> list[dict]:
+    port = res.get("port")
+    title = f"SQL Server encryption · port {port}" + (f" ({res['instance']})" if res.get("instance") else "")
+    if res.get("status") != "answered":
+        return [{"check": "mssql", "title": title, "status": "unknown", "summary": "No TDS answer on this port."}]
+    items = []
+    enc = res.get("encryption")
+    ver = f"SQL Server {res['version']}. " if res.get("version") else ""
+    if enc == "not supported":
+        items.append({"check": "mssql", "title": title, "status": "risk", "summary": ver + "Encryption is not supported: logins and data travel in clear text.",
+                      "rule_id": "MSSQL-NO-ENCRYPTION", "channel": "Classical", "likelihood": 5})
+        return items
+    if enc == "off":
+        items.append({"check": "mssql", "title": title, "status": "risk",
+                      "summary": ver + "Encryption is available but not forced: only the login is encrypted unless the client asks for more.",
+                      "rule_id": "MSSQL-ENCRYPTION-NOT-FORCED", "channel": "Classical", "likelihood": 3})
+    else:
+        items.append({"check": "mssql", "title": title, "status": "ok", "summary": ver + f"Encryption {enc}."})
+    acc = res.get("tls_versions_accepted") or []
+    if acc:
+        old = [v for v in acc if v in ("TLS 1.0", "TLS 1.1")]
+        it = {"check": "mssql_tls", "title": f"SQL Server TLS · port {port}", "status": "risk" if old else "ok",
+              "summary": f"Accepts {', '.join(acc)}" + (f"; cipher {res['cipher']}" if res.get("cipher") else "") + "."
+                         + (" Old TLS versions should be switched off." if old else "")}
+        if old:
+            it.update({"rule_id": "MSSQL-OLD-TLS", "channel": "Classical", "likelihood": 4})
+        items.append(it)
+    c = res.get("certificate")
+    if c:
+        weak = (("rsa" in str(c.get("key_algorithm")).lower() and (c.get("bits") or 4096) < 2048)
+                or re.search(r"(?i)sha1|md5", str(c.get("signature"))) or c.get("expired"))
+        notes = []
+        if c.get("sql_fallback"):
+            notes.append("SQL Server's own self-signed fallback certificate (no certificate was installed)")
+        elif c.get("self_signed"):
+            notes.append("Self-signed")
+        if c.get("expired"):
+            notes.append("Expired")
+        it = {"check": "mssql_cert", "title": f"SQL Server certificate · port {port}",
+              "status": "risk" if (weak or c.get("sql_fallback")) else "info",
+              "summary": f"{_cert_key_label(c)}, {c.get('signature')}, expires {c.get('not_after')}." + (f" {'; '.join(notes)}." if notes else "")}
+        if weak or c.get("sql_fallback"):
+            it.update({"rule_id": "MSSQL-WEAK-CERT", "channel": "Classical", "likelihood": 3})
+        items.append(it)
+    return items
+
+
+_ORA_WEAK = re.compile(r"(?i)\b(des40|des|3des112|3des168|rc4_\d+|md5|sha1)\b")
+
+
+def analyze_sqlnet(lines: list[str]) -> dict:
+    """lines: 'path|PARAMETER = value' from sqlnet.ora files. Oracle defaults apply when a parameter is not set."""
+    cfg: dict = {"files": sorted({ln.split("|", 1)[0] for ln in lines if "|" in ln})}
+    for ln in lines:
+        m = re.match(r"[^|]*\|\s*([A-Z_.]+)\s*=\s*\(?\s*([^)#]*)", ln.strip(), re.I)
+        if m:
+            cfg[m.group(1).upper()] = m.group(2).strip().strip("()").strip()
+    return cfg
+
+
+def _oracle_items(cfg: dict) -> list[dict]:
+    files = ", ".join(cfg.get("files") or []) or "sqlnet.ora"
+    enc = (cfg.get("SQLNET.ENCRYPTION_SERVER") or "ACCEPTED").upper()
+    chk = (cfg.get("SQLNET.CRYPTO_CHECKSUM_SERVER") or "ACCEPTED").upper()
+    types = cfg.get("SQLNET.ENCRYPTION_TYPES_SERVER") or ""
+    ctypes = cfg.get("SQLNET.CRYPTO_CHECKSUM_TYPES_SERVER") or ""
+    tcps = cfg.get("SSL_VERSION") or ""
+    items = []
+    it = {"check": "oracle_nne", "title": "Oracle network encryption (sqlnet.ora)", "status": "ok" if enc == "REQUIRED" else "risk", "source": files,
+          "summary": f"SQLNET.ENCRYPTION_SERVER = {enc}" + ("" if cfg.get("SQLNET.ENCRYPTION_SERVER") else " (not set, Oracle default)") + ". "
+                     + ("Every connection must be encrypted." if enc == "REQUIRED" else
+                        "Connections are encrypted only if the client asks; set it to REQUIRED (or use TCPS).")}
+    if enc != "REQUIRED":
+        it.update({"rule_id": "ORACLE-NNE-NOT-REQUIRED", "channel": "Classical", "likelihood": 4 if enc == "REJECTED" else 3})
+    items.append(it)
+    weak = sorted(set(m.upper() for m in _ORA_WEAK.findall(types + " " + ctypes)))
+    weak_allowed = str(cfg.get("SQLNET.ALLOW_WEAK_CRYPTO") or "").upper() == "TRUE" or str(cfg.get("SQLNET.ALLOW_WEAK_CRYPTO_CLIENTS") or "").upper() == "TRUE"
+    if types or ctypes or weak_allowed:
+        desc = "; ".join(x for x in [types and f"encryption {types}", ctypes and f"checksum {ctypes}", f"checksum server {chk}"] if x)
+        it = {"check": "oracle_nne", "title": "Oracle network encryption algorithms", "status": "risk" if (weak or weak_allowed) else "ok", "source": files,
+              "summary": f"{desc}." + (f" Weak: {', '.join(weak)}." if weak else "") + (" Weak crypto is allowed (ALLOW_WEAK_CRYPTO = TRUE)." if weak_allowed else "")}
+        if weak or weak_allowed:
+            it.update({"rule_id": "ORACLE-NNE-WEAK-ALGORITHMS", "channel": "Classical", "likelihood": 4})
+        items.append(it)
+    if tcps:
+        old = re.search(r"1\.0|1\.1|\b3\.0", tcps)
+        it = {"check": "oracle_tcps", "title": "Oracle TCPS (TLS)", "status": "risk" if old else "ok", "source": files,
+              "summary": f"SSL_VERSION = {tcps}." + (" Allows old TLS versions." if old else "")}
+        if old:
+            it.update({"rule_id": "ORACLE-TCPS-OLD-TLS", "channel": "Classical", "likelihood": 4})
+        items.append(it)
+    return items
+
+
+def _mssql_config_items(lines: list[str], certs: list[dict]) -> list[dict]:
+    """lines: 'instance|id|version|ForceEncryption|ForceStrict|thumbprint' (Windows registry) or 'mssql.conf|key = value' (Linux)."""
+    items = []
+    by_thumb = {str(c.get("thumbprint") or "").upper(): c for c in certs or []}
+    for ln in lines:
+        p = ln.split("|")
+        if p[0] == "mssql.conf":
+            continue
+        if len(p) < 6:
+            continue
+        inst, _, ver, force, strict, thumb = p[:6]
+        c = by_thumb.get(thumb.strip().upper())
+        on = force.strip() == "1" or strict.strip() == "1"
+        cert_txt = (f" Certificate: {_cert_key_label(c)}, expires {c.get('not_after')}." if c else
+                    " No certificate is set, so SQL Server uses its self-signed fallback." if not thumb.strip() else
+                    f" Certificate thumbprint {thumb[:12]}…")
+        it = {"check": "mssql_config", "title": f"SQL Server instance {inst} (registry)", "status": "ok" if on else "risk",
+              "summary": (f"Version {ver}. " if ver else "") + ("Force Strict Encryption on." if strict.strip() == "1" else
+                         "Force Encryption on." if on else "Force Encryption is off: clients may connect without encryption.") + cert_txt}
+        if not on:
+            it.update({"rule_id": "MSSQL-ENCRYPTION-NOT-FORCED", "channel": "Classical", "likelihood": 3})
+        items.append(it)
+    conf = {}
+    for ln in lines:
+        if ln.startswith("mssql.conf|"):
+            m = re.match(r"mssql\.conf\|\s*(\w+)\s*=\s*(.+)", ln)
+            if m:
+                conf[m.group(1).lower()] = m.group(2).strip()
+    if conf or any(ln.startswith("mssql.conf|") for ln in lines):
+        on = conf.get("forceencryption") == "1"
+        protos = conf.get("tlsprotocols", "")
+        old = re.search(r"1\.0|1\.1", protos)
+        it = {"check": "mssql_config", "title": "SQL Server on Linux (mssql.conf)", "status": "ok" if on and not old else "risk",
+              "summary": ("forceencryption = 1." if on else "forceencryption is not set to 1: clients may connect without encryption.")
+                         + (f" tlsprotocols = {protos}." if protos else "") + (f" tlscert = {conf['tlscert']}." if conf.get("tlscert") else "")}
+        if not on:
+            it.update({"rule_id": "MSSQL-ENCRYPTION-NOT-FORCED", "channel": "Classical", "likelihood": 3})
+        elif old:
+            it.update({"rule_id": "MSSQL-OLD-TLS", "channel": "Classical", "likelihood": 4})
+        items.append(it)
+    return items
+
+
+def _database_config_items(inv: dict) -> list[dict]:
+    if inv.get("status") != "ok":
+        return []
+    items = _mssql_config_items(inv.get("mssql_config") or [], inv.get("certificates") or [])
+    if inv.get("sqlnet"):
+        items += _oracle_items(analyze_sqlnet(inv["sqlnet"]))
+    return items
+
+
+def run_type_checks(host: str, asset_type: str, parsed: dict, request: dict, worker_id: str) -> dict:
+    """Checks that depend on what the host is (its asset type), on top of the TLS/SSH scan every host gets."""
+    params = request.get("type_params") if isinstance(request.get("type_params"), dict) else {}
+    open_ports = {int(p) for p in (parsed.get("discovered_open_ports") or []) if str(p).isdigit()}
+    t = (asset_type or "").lower()
+    items: list[dict] = []
+    findings = parsed.setdefault("findings", [])
+
+    for port, st in sorted((parsed.get("starttls") or {}).items(), key=lambda kv: int(kv[0])):
+        proto = str(st.get("protocol") or "").upper()
+        if st.get("status") == "tls":
+            versions = sorted({pr.get("version") for pr in ((parsed.get("per_port") or {}).get(port, {}).get("protocols") or []) if pr.get("enabled") and pr.get("version")})
+            summary = f"STARTTLS offered" + (f" ({', '.join(versions)})" if versions else "")
+            items.append({"check": "starttls", "title": f"{proto} STARTTLS · port {port}", "status": "ok", "summary": summary})
+        elif st.get("status") == "not_offered":
+            items.append({"check": "starttls", "title": f"{proto} STARTTLS · port {port}", "status": "risk",
+                          "summary": "No STARTTLS: this service only talks in plain text."})
+            findings.append({"severity": "high", "message": f"{proto} on port {port} does not offer STARTTLS; data is sent in plain text."})
+        else:
+            items.append({"check": "starttls", "title": f"{proto} STARTTLS · port {port}", "status": "unknown",
+                          "summary": f"STARTTLS handshake did not complete. {st.get('error') or ''}".strip()})
+
+    if "api gateway" in t or params.get("jwks_url"):
+        log_worker(worker_id, "TYPE_CHECK", f"JWKS lookup for {host}")
+        jw = fetch_jwks(host, params.get("jwks_url"))
+        if jw["status"] == "found":
+            keys = jw["keys"]
+            desc = ", ".join(sorted({f"{k.get('alg') or k.get('kty')}{f' {k['bits']}-bit' if k.get('bits') else ''}" for k in keys}))
+            vulnerable = [k for k in keys if k.get("quantum_vulnerable")]
+            exposed = [k for k in keys if k.get("secret_exposed")]
+            status = "risk" if (vulnerable or exposed) else "ok"
+            summary = f"{len(keys)} JWT signing key(s): {desc}."
+            if vulnerable:
+                summary += " Classical signatures, not quantum-safe."
+            if exposed:
+                summary += " A symmetric secret key is published in the JWKS."
+                findings.append({"severity": "critical", "message": f"JWKS at {jw['source']} publishes a symmetric (oct) signing secret."})
+            if vulnerable:
+                findings.append({"severity": "medium", "message": f"JWT signing keys at {jw['source']} use {desc}; these signatures are not quantum-safe."})
+            items.append({"check": "jwks", "title": "JWT signing keys (JWKS)", "status": status, "summary": summary,
+                          "source": jw["source"], "keys": keys, "signing_algs": jw.get("signing_algs") or []})
+        else:
+            items.append({"check": "jwks", "title": "JWT signing keys (JWKS)", "status": "unknown",
+                          "summary": "No JWKS found" + (f" at {', '.join(jw.get('tried') or [])}" if jw.get("tried") else "") + ". Add the JWKS URL to the host to check it."})
+
+    if "dns" in t:
+        zone = str(params.get("dns_zone") or "").strip()
+        if zone:
+            log_worker(worker_id, "TYPE_CHECK", f"DNSSEC DNSKEY query for {zone} at {host}")
+            dk = query_dnskey(host, zone)
+            if dk["status"] == "signed":
+                desc = ", ".join(sorted({f"{k['role']} {k['algorithm']}{f' {k['bits']}-bit' if k.get('bits') else ''}" for k in dk["keys"]}))
+                items.append({"check": "dnssec", "title": f"DNSSEC · {zone}", "status": "risk", "keys": dk["keys"],
+                              "summary": f"Signed with {desc}. Classical signatures, not quantum-safe."})
+                findings.append({"severity": "medium", "message": f"DNSSEC keys for {zone} ({desc}) are not quantum-safe."})
+            elif dk["status"] == "unsigned":
+                items.append({"check": "dnssec", "title": f"DNSSEC · {zone}", "status": "risk",
+                              "summary": "Zone is not DNSSEC-signed: answers can be forged."})
+                findings.append({"severity": "low", "message": f"Zone {zone} is not DNSSEC-signed on {host}."})
+            else:
+                items.append({"check": "dnssec", "title": f"DNSSEC · {zone}", "status": "unknown", "summary": dk.get("error") or "No answer."})
+        else:
+            items.append({"check": "dnssec", "title": "DNSSEC", "status": "not_checked", "summary": "Add the DNS zone (e.g. example.com) to the host to check its DNSSEC keys."})
+
+    engine = str(params.get("db_engine") or "")
+    if 1433 in open_ports or 1434 in open_ports or "sql server" in engine.lower() or ("database" in t and not engine):
+        instances = sql_browser_instances(host)
+        ports = {p for p in (1433,) if p in open_ports} | {i["port"] for i in instances if i.get("port")}
+        if "sql server" in engine.lower():
+            ports.add(1433)
+        names = {i["port"]: i["instance"] for i in instances if i.get("port")}
+        for port in sorted(ports):
+            log_worker(worker_id, "TYPE_CHECK", f"SQL Server TDS probe of {host}:{port}")
+            try:
+                res = probe_mssql(host, port)
+            except Exception as exc:  # a probe problem must not fail the scan
+                res = {"port": port, "status": "error", "error": str(exc)}
+            if names.get(port):
+                res["instance"] = names[port]
+            parsed.setdefault("mssql_probe", []).append({k: v for k, v in res.items() if k != "cert_der"})
+            if res.get("status") == "answered" or port in open_ports:
+                items.extend(_mssql_items(res))
+    if 1521 in open_ports or "oracle" in engine.lower():
+        items.append({"check": "limitation", "title": "Oracle Net · port 1521", "status": "not_checked",
+                      "summary": "Oracle Native Network Encryption is negotiated inside TNS and is not probed from the network. "
+                                 "Add a login to the database server to read sqlnet.ora. TLS (TCPS, often port 2484) is scanned like any TLS port."})
+    network_device = any(k in t for k in ("vpn", "firewall", "router"))
+    if network_device:
+        log_worker(worker_id, "TYPE_CHECK", f"IKE probe of {host} on UDP 500")
+        try:
+            ike = probe_ike(host)
+        except Exception as exc:  # a probe problem must not fail the scan
+            ike = {"status": "error", "error": str(exc)}
+        parsed["ike_probe"] = ike
+        items.extend(_ike_probe_items(host, ike))
+    if 4840 in open_ports or "ot / ics" in t:
+        items.append({"check": "limitation", "title": "OPC UA security policy", "status": "not_checked",
+                      "summary": "The OPC UA security policy (e.g. None, Basic256Sha256) is not probed yet."})
+
+    cred_name = str(params.get("ssh_credential") or "").strip()
+    form_cred = None
+    if isinstance(params.get("ssh_login_enc"), dict):
+        cred_name = f"{params.get('ssh_login_user') or 'login'} (saved in scope)"
+        try:
+            form_cred = decrypt_form_login(params["ssh_login_enc"])
+        except ValueError as exc:
+            items.append({"check": "ssh_login", "title": f"SSH login · {cred_name}", "status": "unknown", "summary": str(exc)})
+            cred_name = ""
+    device_os = str(params.get("device_os") or "").strip()
+    if cred_name and network_device and device_os in DEVICE_VENDORS:
+        cred = form_cred or load_ssh_credentials().get(cred_name)
+        if not cred:
+            items.append({"check": "device_login", "title": f"Device login · {cred_name}", "status": "unknown",
+                          "summary": f"No SSH login named '{cred_name}' is set up on this scanner."})
+        else:
+            log_worker(worker_id, "DEVICE_INVENTORY_START", f"Read-only {device_os} inventory of {host} with login '{cred_name}'")
+            inv = run_device_inventory(host, cred, cred_name, device_os)
+            log_worker(worker_id, "DEVICE_INVENTORY_DONE", f"{host}: {inv.get('status')}" + (f" ({inv.get('error')})" if inv.get("error") else ""))
+            parsed["device_inventory"] = inv
+            items.extend(_device_inventory_items(inv, cred_name))
+    elif cred_name and network_device and device_os != "Linux":
+        items.append({"check": "device_login", "title": f"Device login · {cred_name}", "status": "not_checked",
+                      "summary": "Choose the Device OS on this host (for example FortiGate or Cisco IOS) so the scanner knows which read-only commands to run."})
+    elif cred_name and str(params.get("host_os") or "").lower() == "windows":
+        cred = form_cred or load_ssh_credentials().get(cred_name)
+        if not cred:
+            items.append({"check": "ssh_login", "title": f"Windows login · {cred_name}", "status": "unknown",
+                          "summary": f"No SSH login named '{cred_name}' is set up on this scanner."})
+        else:
+            log_worker(worker_id, "WINDOWS_INVENTORY_START", f"Read-only Windows inventory of {host} with login '{cred_name}'")
+            inv = run_windows_inventory(host, cred, cred_name)
+            log_worker(worker_id, "WINDOWS_INVENTORY_DONE", f"{host}: {inv.get('status')}" + (f" ({inv.get('error')})" if inv.get("error") else ""))
+            parsed["host_inventory"] = inv
+            items.extend(_windows_inventory_items(inv, cred_name))
+            items.extend(_database_config_items(inv))
+    elif cred_name:
+        log_worker(worker_id, "SSH_INVENTORY_START", f"Read-only SSH inventory of {host} with login '{cred_name}'")
+        inv = run_ssh_inventory(host, cred_name, cred=form_cred)
+        log_worker(worker_id, "SSH_INVENTORY_DONE", f"{host}: {inv.get('status')}" + (f" ({inv.get('error')})" if inv.get("error") else ""))
+        parsed["host_inventory"] = inv
+        items.extend(_ssh_inventory_items(inv, cred_name))
+        items.extend(_database_config_items(inv))
+        if inv.get("vpn"):
+            vitems = _vpn_crypto_items("VPN configuration on the host", inv["vpn"], "strongSwan / Libreswan / OpenVPN files")
+            vitems[0]["details"] = inv.get("vpn_evidence") or []
+            items.extend(vitems)
+
+    return {"asset_type": asset_type, "items": items}
+
+
 def run_non_tls_service_scan(scan_id: str, request: dict, worker_id: str = "worker") -> tuple[dict, str, int, float]:
     """Explicit SSH (22/2222) or cleartext HTTP (80) target: sslscan cannot assess these, so probe the service directly."""
     host = str(request["host"])
@@ -1352,7 +3286,7 @@ def run_non_tls_service_scan(scan_id: str, request: dict, worker_id: str = "work
     return parsed, "", 0, round(time.monotonic() - started, 2)
 
 
-SUBNET_PROBE_PORTS = [443, 8443, 9443, 80, 8080, 22, 3389, 3306, 5432, 445, 465, 587, 993, 995]
+SUBNET_PROBE_PORTS = [443, 8443, 9443, 10443, 80, 8080, 22, 3389, 3306, 5432, 445, 465, 587, 993, 995, 636, 1194, 1723]
 
 
 def detect_asset_type(
@@ -1365,28 +3299,55 @@ def detect_asset_type(
     name_l = str(hostname or "").lower()
     issuer_l = " ".join(str(c.get("issuer") or "").lower() for c in (certs or []))
 
+    subject_l = " ".join(str(c.get("subject") or "").lower() for c in (certs or []))
+    cert_l = issuer_l + " " + subject_l
+    vpn_words = ("vpn", "anyconnect", "globalprotect", "openvpn", "wireguard", "ipsec")
+
     if ports & {3306, 5432, 1433, 6379, 27017}:
         return "Database"
+    # VPN: OpenVPN (1194) / PPTP (1723) over TCP, or SSL-VPN named in host or certificate.
+    # IPsec/IKE uses UDP 500/4500, which a TCP connect probe cannot see.
+    if ports & {1194, 1723} or any(k in name_l or k in cert_l for k in vpn_words):
+        return "VPN Gateway"
+    if 5696 in ports or any(k in name_l for k in ("hsm", "kms", "pki", "vault")):
+        return "PKI / HSM / KMS"
     if 6443 in ports:
         return "Container / Kubernetes"
-    if 636 in ports:
-        return "Directory Server"
+    if ports & {902, 5989} or any(k in name_l for k in ("vcenter", "esxi", "vsphere", "hyperv", "hyper-v", "proxmox")):
+        return "Virtualization"
+    if ports & {9093, 5671, 8883} or any(k in name_l for k in ("kafka", "rabbit", "mqtt", "broker", "activemq")):
+        return "Message Broker"
+    if 4840 in ports or any(k in name_l for k in ("scada", "plc", "hmi", "opcua", "opc-ua")):
+        return "OT / ICS / SCADA"
+    if 5061 in ports or any(k in name_l for k in ("sip.", "sip-", "voip", "pbx", "cucm", "lync")):
+        return "VoIP / Unified Comms"
+    if 853 in ports or name_l.startswith(("ns1.", "ns2.", "dns")):
+        return "DNS Server"
+    if 990 in ports or any(k in name_l for k in ("sftp", "ftps", "mft", "filetransfer")):
+        return "File Transfer (SFTP / FTPS)"
+    if name_l.startswith(("atm", "pos.", "pos-")) or any(k in name_l for k in ("payment", "-atm", "-pos.", "-pos-")):
+        return "Payment / POS / ATM"
+    if 636 in ports or any(k in name_l for k in ("ldap", "adfs", "sso.", "idp.")):
+        return "Directory / Identity"
     if ports & {25, 465, 587, 993, 995}:
         return "Mail Server"
     if 3389 in ports and not (ports & {443, 80, 8443}):
-        return "Endpoint / Windows"
+        return "Endpoint / Workstation"
     if 445 in ports and not (ports & {443, 80, 8443}):
         return "Storage / File Server"
-    if any(k in name_l or k in issuer_l for k in ("cloudflare", "akamai", "fastly", "cloudfront", "elb", "gateway", "lb-", "proxy")):
-        return "Load Balancer"
-    if any(k in name_l for k in ("fw", "firewall", "paloalto", "forti", "cisco")):
+    # API gateways: named in the host or the certificate subject (api.example.com, apigw, Kong, Apigee, WSO2, Tyk, APIM).
+    if name_l.startswith(("api.", "api-")) or any(k in name_l or k in subject_l for k in ("apigw", "api-gw", "apigee", "kong", "wso2", "tyk", "apim", "cn=api.")):
+        return "API Gateway"
+    if any(k in name_l or k in issuer_l for k in ("cloudflare", "akamai", "fastly", "cloudfront", "elb", "lb-", "proxy", "haproxy")):
+        return "Load Balancer / Proxy"
+    if any(k in name_l for k in ("fw", "firewall", "paloalto", "forti")):
         return "Firewall"
-    if any(k in name_l for k in ("router", "switch", "gw", "gateway")):
-        return "Network"
+    if any(k in name_l for k in ("router", "switch", "gw", "gateway", "cisco", "juniper")):
+        return "Router / Switch"
+    if any(k in name_l for k in ("cctv", "nvr", "dvr", "camera", "ipcam", "iot", "printer")):
+        return "IoT / Camera"
     if ports & {443, 8443, 9443, 4443, 80, 8080, 8000}:
-        return "Web Server"
-    if 22 in ports:
-        return "Linux Server"
+        return "Web / App Server"
     return "Server"
 
 
@@ -1966,6 +3927,15 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
                 )
             )
 
+        if not is_subnet and scan_mode != "cbom-lens":
+            chosen_type = str((request.get("asset_metadata") or {}).get("asset_type") or request.get("asset_type") or "")
+            if not chosen_type or chosen_type == "Auto-detect":
+                chosen_type = str(parsed.get("detected_asset_type") or "")
+            try:
+                parsed["type_checks"] = run_type_checks(req_host, chosen_type, parsed, request, worker_id)
+            except Exception as exc:
+                log_worker(worker_id, "TYPE_CHECK_ERROR", f"{req_host}: {exc}")
+
         open_ports = parsed.get("discovered_open_ports") or ([req_port] if req_port > 0 else [])
         live_assets = parsed.get("discovered_hosts") or [{
             "host": req_host,
@@ -2265,6 +4235,8 @@ def main() -> int:
                             "schema_version": SCHEMA_VERSION,
                             "tools": tools,
                             "spool_pending": len(list_spooled_requests(SPOOL_DIR)),
+                            "ssh_credentials": ssh_credential_names(),
+                            **({"cred_public_key": cred_public_key()[0], "cred_key_id": cred_public_key()[1]} if cred_public_key() else {}),
                         },
                     },
                 )
