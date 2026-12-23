@@ -221,7 +221,7 @@ export default function Sidebar({ tab, activeKey, onSelect }) {
   return (
     <aside className="sidebar">
       <div className="brand" onClick={() => onSelect('overview', 'ov-exec')}>
-        <img src="/zeno-logo.png" alt="ZENO Quantum Clarity" className="brand-logo" />
+        <img src="/zeno-logo.png" alt="ZENO Post Quantum Clarity" className="brand-logo" />
       </div>
 
       <div className="sidebar-nav-scroll">

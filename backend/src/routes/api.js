@@ -10,7 +10,6 @@ import enterpriseRouter from './enterprise.js';
 import { bundleStatus } from '../services/workerBundle.js';
 import {
   buildRescanPayload,
-  cleanTypeParams,
   isValidIpv4Cidr,
   newRunGroup,
   parseRequestJson,
@@ -20,6 +19,16 @@ import {
   runGroupOf,
 } from '../services/scanQueue.js';
 import { sendServerError, sendError } from '../services/httpErrors.js';
+import {
+  createSavedLogin,
+  deleteSavedLogin,
+  listSavedLogins,
+  loginParamsFrom,
+  markSavedLoginUsed,
+  queueLoginScans,
+  queueRescanWithLogin,
+  resolveSavedLogin,
+} from '../services/loginScans.js';
 
 const router = express.Router();
 
@@ -341,80 +350,82 @@ router.post('/scans/:id/rescan', requireAdminAuth, requirePermission('write:scan
   }
 });
 
-function ipv4ToInt(ip) {
-  const m = String(ip || '').trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (!m) return null;
-  const o = m.slice(1).map(Number);
-  if (o.some((x) => x > 255)) return null;
-  return ((o[0] << 24) >>> 0) + (o[1] << 16) + (o[2] << 8) + o[3];
-}
-
-function ipInCidr(ip, cidr) {
-  const [base, bits] = String(cidr).split('/');
-  const a = ipv4ToInt(ip);
-  const b = ipv4ToInt(base);
-  const n = Number(bits);
-  if (a === null || b === null || !(n >= 0 && n <= 32)) return false;
-  const mask = n === 0 ? 0 : (0xffffffff << (32 - n)) >>> 0;
-  return ((a & mask) >>> 0) === ((b & mask) >>> 0);
-}
-
-const LOGIN_PARAM_KEYS = ['ssh_credential', 'ssh_login_enc', 'ssh_login_user', 'host_os', 'device_os'];
-const NETWORK_DEVICE_TYPES = ['VPN Gateway', 'Firewall', 'Router / Switch'];
-
 // Scan one host of an earlier scan again, this time with a read-only login, so the
 // host-side checks (config files, keys, certificates on disk, device crypto) run too.
-// The host must be the scanned host itself or a host inside the scanned subnet.
 router.post('/scans/:id/rescan-with-login', requireAdminAuth, requirePermission('write:scans'), async (req, res) => {
   try {
-    const [rows] = await pool.execute('SELECT id, host, port, request_json FROM scans WHERE id = ?', [req.params.id]);
-    if (!rows.length) return res.status(404).json({ error: 'Original scan not found.' });
-    const orig = rows[0];
-    const reqObj = parseRequestJson(orig.request_json);
-    const origHost = String(reqObj.host || orig.host || '');
-    const host = String(req.body?.host || origHost).trim();
-    const origIsSubnet = origHost.includes('/');
-    if (host.includes('/')) return res.status(400).json({ error: 'Choose one host; a login is used on one machine at a time.' });
-    if (origIsSubnet ? !ipInCidr(host, origHost) : host !== origHost) {
-      return res.status(400).json({ error: `${host} is not part of the original scan (${origHost}).` });
-    }
-
-    const login = req.body?.login && typeof req.body.login === 'object' ? req.body.login : {};
-    const loginParams = cleanTypeParams(login);
-    if (!loginParams.ssh_credential && !loginParams.ssh_login_enc) {
-      return res.status(400).json({ error: 'Add a login: a username with a password or private key, or the name of a login saved on the scanner.' });
-    }
-    const assetType = String(req.body?.asset_type || '').trim();
-    if (assetType && !/^[A-Za-z0-9 /&().-]{2,40}$/.test(assetType)) return res.status(400).json({ error: 'Invalid host type.' });
-    if (NETWORK_DEVICE_TYPES.includes(assetType) && !loginParams.device_os) {
-      return res.status(400).json({ error: 'Choose the Device OS so the scanner knows which read-only commands to run.' });
-    }
-
-    const base = Object.fromEntries(Object.entries(cleanTypeParams(reqObj.type_params)).filter(([k]) => !LOGIN_PARAM_KEYS.includes(k)));
-    const keep = Object.fromEntries(Object.entries(loginParams).filter(([k]) => LOGIN_PARAM_KEYS.includes(k)));
-    const meta = reqObj.asset_metadata || {};
-    const origType = String(meta.asset_type || '');
-    const payload = buildRescanPayload(orig, reqObj, {
-      host,
-      hostname: host,
-      ip_address: host,
-      asset_name: origIsSubnet ? host : (meta.asset_name || host),
-      asset_type: assetType || (origType && !['Subnet', 'Auto-detect'].includes(origType) ? origType : 'Server'),
-      discovery_method: 'individual',
-      port: origIsSubnet ? 0 : (reqObj.port || orig.port || 0),
-      assigned_scanner_id: req.body?.scanner_id || reqObj.assigned_scanner_id,
-      type_params: { ...base, ...keep },
-      run_group: newRunGroup({
-        kind: 'rescan',
-        label: meta.application_name || host,
-        scope_id: runGroupOf(reqObj)?.scope_id || null,
-        of_run: runGroupOf(reqObj)?.id || orig.id,
-      }),
+    const loginParams = loginParamsFrom({ login: req.body?.login });
+    const { created } = await queueRescanWithLogin({
+      scanId: req.params.id,
+      host: req.body?.host,
+      assetType: req.body?.asset_type,
+      loginParams,
+      scannerId: req.body?.scanner_id,
     });
-    const created = await queueAssetScan(payload);
     const who = loginParams.ssh_credential ? `saved login '${loginParams.ssh_credential}'` : `login '${loginParams.ssh_login_user || 'user'}'`;
-    await recordAudit(req.actor || 'dashboard-user', 'request_requeued_with_login', created.id, `Re-scan of ${host} from scan ${orig.id} with ${who}`);
+    await recordAudit(req.actor || 'dashboard-user', 'request_requeued_with_login', created.id, `Re-scan of ${created.host} from scan ${req.params.id} with ${who}`);
     res.status(202).json(created);
+  } catch (err) {
+    sendError(res, err, 400);
+  }
+});
+
+// Many discovered hosts, one login: a typed login (encrypted in the browser), a login saved in the
+// app (saved_login_id) or a login in the scanner's credentials.json (login.ssh_credential).
+router.post('/scans/login-scan', requireAdminAuth, requirePermission('write:scans'), async (req, res) => {
+  try {
+    const b = req.body || {};
+    let loginParams;
+    let scannerId = b.scanner_id ? String(b.scanner_id) : null;
+    let saved = null;
+    if (b.saved_login_id) {
+      saved = await resolveSavedLogin(b.saved_login_id);
+      if (scannerId && scannerId !== saved.scannerId) {
+        return res.status(400).json({ error: `Login "${saved.row.name}" is encrypted for scanner ${saved.scannerId}; it cannot be used by ${scannerId}.` });
+      }
+      scannerId = saved.scannerId;
+      loginParams = saved.params;
+    } else {
+      loginParams = loginParamsFrom({ login: b.login, system: b.system, deviceOs: b.device_os });
+    }
+    const result = await queueLoginScans({ targets: b.targets, loginParams, scannerId });
+    if (!result.queued.length) {
+      return res.status(400).json({ error: result.failed[0]?.error || 'No host could be queued.', failed: result.failed });
+    }
+    if (saved) await markSavedLoginUsed(saved.row.id, result.queued.length);
+    const who = saved ? `saved login '${saved.row.name}'` : loginParams.ssh_credential ? `scanner login '${loginParams.ssh_credential}'` : `login '${loginParams.ssh_login_user || 'user'}'`;
+    await recordAudit(req.actor || 'dashboard-user', 'login_scan_queued', result.run_group.id,
+      `${result.queued.length} host(s) queued with ${who}${result.failed.length ? `; ${result.failed.length} skipped` : ''}`);
+    res.status(202).json(result);
+  } catch (err) {
+    sendError(res, err, 400);
+  }
+});
+
+// Named logins (ciphertext only) that can be reused on many hosts.
+router.get('/saved-logins', requireAdminAuth, requirePermission('write:scans'), async (_req, res) => {
+  try {
+    res.json({ logins: await listSavedLogins() });
+  } catch (err) {
+    sendServerError(res, err);
+  }
+});
+
+router.post('/saved-logins', requireAdminAuth, requirePermission('write:scans'), async (req, res) => {
+  try {
+    const login = await createSavedLogin(req.body, req.actor);
+    await recordAudit(req.actor || 'dashboard-user', 'saved_login_created', login.id, `Saved login '${login.name}' for scanner ${login.scanner_id} (user ${login.username || '?'})`);
+    res.status(201).json(login);
+  } catch (err) {
+    sendError(res, err, 400);
+  }
+});
+
+router.delete('/saved-logins/:id', requireAdminAuth, requirePermission('write:scans'), async (req, res) => {
+  try {
+    const gone = await deleteSavedLogin(req.params.id);
+    await recordAudit(req.actor || 'dashboard-user', 'saved_login_deleted', gone.id, `Deleted saved login '${gone.name}'`);
+    res.json({ ok: true });
   } catch (err) {
     sendError(res, err, 400);
   }
@@ -1136,6 +1147,17 @@ router.get('/workers/download-installer', requireAdminAuth, async (req, res) => 
     '    volumes:',
     '      - ./scans:/app/scans',
     '      - ./config:/app/config:ro',
+    // Least privilege: the scanner only opens outgoing connections. DAC_OVERRIDE keeps a host-owned
+    // ./scans folder writable for root in the container.
+    '    security_opt:',
+    '      - no-new-privileges:true',
+    '    cap_drop:',
+    '      - ALL',
+    '    cap_add:',
+    '      - DAC_OVERRIDE',
+    '    mem_limit: 1g',
+    '    cpus: 2',
+    '    pids_limit: 256',
   ];
 
   if (osType === 'linux') {

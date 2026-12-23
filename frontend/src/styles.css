@@ -6658,28 +6658,25 @@ body {
 .rsx-grid .arx-table td { padding: 7px 10px; }
 .rsx-grid .arx-table th { padding: 8px 10px; }
 .rsx-hosts-head .csx-sub { margin: 0; }
-.rsx-grid .arx-table td:nth-child(5) { min-width: 0; white-space: nowrap; }
-.rsx-grid .arx-table td:nth-child(2) { white-space: normal; }
+.rsx-grid .arx-table td:nth-child(5), .rsx-grid .arx-table td:nth-child(6) { min-width: 0; white-space: nowrap; }
+.rsx-grid .arx-table td:nth-child(3) { white-space: normal; }
 .rsx-host { border: 0; background: none; padding: 0; font: 650 12px ui-monospace, Consolas, monospace; color: #1e40af; cursor: pointer; }
 .rsx-host:hover { text-decoration: underline; }
 .rsx-grid .arx-table table { table-layout: fixed; }
-.rsx-grid .arx-table th:nth-child(1) { width: 34%; }
-.rsx-grid .arx-table th:nth-child(2) { width: 15%; }
-.rsx-grid .arx-table th:nth-child(3) { width: 21%; }
-.rsx-grid .arx-table th:nth-child(4) { width: 12%; }
-.rsx-grid .arx-table th:nth-child(5) { width: 18%; }
+.rsx-grid .arx-table th:nth-child(1) { width: 36px; }
+.rsx-grid .arx-table th:nth-child(2) { width: 25%; }
+.rsx-grid .arx-table th:nth-child(3) { width: 14%; }
+.rsx-grid .arx-table th:nth-child(4) { width: 17%; }
+.rsx-grid .arx-table th:nth-child(5) { width: 14%; }
+.rsx-grid .arx-table th:nth-child(6) { width: 23%; }
+.rsx-grid .arx-table th, .rsx-grid .arx-table td { padding-left: 6px; padding-right: 6px; }
+.rsx-grid .arx-table th.rsx-check, .rsx-grid .arx-table td.rsx-check { padding-left: 12px; padding-right: 0; }
+.rsx-grid .arx-table th:last-child, .rsx-grid .arx-table td:last-child { padding-right: 10px; }
 .rsx-grid .arx-table td { white-space: normal; overflow: hidden; text-overflow: ellipsis; }
 .rsx-grid .rsx-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rsx-grid .arx-pill { white-space: nowrap; }
-.rsx-grid .arx-table th:nth-child(1) { width: 31%; }
-.rsx-grid .arx-table th:nth-child(2) { width: 14%; }
-.rsx-grid .arx-table th:nth-child(3) { width: 23%; }
-.rsx-grid .arx-table th:nth-child(4) { width: 14%; }
 .rsx-grid .arx-pill { font-size: 11px; padding: 2px 7px; }
 .rsx-login { white-space: nowrap; }
-.rsx-grid .arx-table th:nth-child(1) { width: 30%; }
-.rsx-grid .arx-table th:nth-child(2) { width: 16%; }
-.rsx-grid .arx-table th:nth-child(3) { width: 22%; }
 
 /* ================================================================== */
 /* Scan History: single-screen layout (.hsx-*)                         */
@@ -6997,3 +6994,27 @@ body {
 .hsx-run-row.is-open td { background: #f5f7ff; }
 .hsx-child td { background: #fbfcfe; border-top: 1px dashed #e5e9f2; }
 .hsx-child td:first-child { padding-left: 34px; }
+
+/* Start Scans: pick many hosts, one login */
+.rsx-hosts-head { flex-wrap: wrap; }
+.rsx-hosts-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; flex: 1 1 360px; }
+.rsx-hosts-tools input { flex: 1 1 140px; min-width: 120px; }
+.rsx-filter { padding: 6px 8px; border: 1px solid var(--esx-line); border-radius: 8px; font: inherit; font-size: 12.5px; background: #fff; }
+.rsx-bulk { padding: 6px 12px; font-size: 12.5px; white-space: nowrap; }
+.rsx-check { text-align: left; }
+.rsx-chips { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.rsx-chips code { font-size: 12px; font-weight: 700; color: var(--esx-ink); }
+.rsx-chips em { font-style: normal; font-size: 11.5px; }
+.rsx-save { display: flex !important; flex-direction: row !important; align-items: center; gap: 8px; font-size: 12.5px; color: #334155; }
+.rsx-save input[type='text'], .rsx-save input:not([type]) { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--esx-line); border-radius: 8px; font: inherit; font-size: 12.5px; }
+.rsx-saved { list-style: none; padding-left: 0 !important; }
+.rsx-saved li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.esx-seg button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* Scan History → Inspect: the scan results as a page of their own */
+.isx-page { display: flex; flex-direction: column; background: #f7f8fb; border: 1px solid #e2e5ef; border-radius: 14px; overflow: hidden; }
+.isx-page .isx-head { border-radius: 14px 14px 0 0; }
+.isx-page .isx-body { overflow: visible; }
+.isx-back { flex: none; white-space: nowrap; }
+.isx-page-wait { padding: 28px; color: var(--esx-muted); font-size: 13px; }
+.isx-page-wait a { margin-left: 8px; }

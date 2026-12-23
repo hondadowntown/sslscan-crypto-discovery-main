@@ -101,63 +101,6 @@ function buildRuns(scans) {
   return runs.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
 }
 
-function defaultFirstRun() {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  d.setHours(2, 0, 0, 0);
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-// Small dialog: how often to repeat a run, and when the first repeat starts.
-function ScheduleDialog({ run, onSave, onClose }) {
-  const [frequency, setFrequency] = useState('weekly');
-  const [when, setWhen] = useState(defaultFirstRun);
-  const [busy, setBusy] = useState(false);
-  const save = async () => {
-    const at = new Date(when);
-    if (Number.isNaN(at.getTime())) return;
-    setBusy(true);
-    const ok = await onSave(run, { frequency, firstRunAt: at.toISOString() });
-    setBusy(false);
-    if (ok) onClose();
-  };
-  return (
-    <div className="six-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="spx-dialog" role="dialog" aria-modal="true" aria-label="Schedule this run">
-        <header className="six-head">
-          <div>
-            <h3>Repeat {run.app} {run.label}</h3>
-            <p className="esx-muted">{run.scanIds.length} target{run.scanIds.length === 1 ? '' : 's'} will be scanned again on this schedule. Every run is kept in the history.</p>
-          </div>
-          <button type="button" className="six-x" onClick={onClose} aria-label="Close">×</button>
-        </header>
-        <div className="hsx-sched-form">
-          <label>
-            <span>How often</span>
-            <select value={frequency} onChange={(e) => setFrequency(e.target.value)}>
-              <option value="daily">Every day</option>
-              <option value="weekly">Every week</option>
-              <option value="monthly">Every month</option>
-            </select>
-          </label>
-          <label>
-            <span>First run</span>
-            <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
-          </label>
-        </div>
-        <footer className="six-foot">
-          <span className="esx-muted esx-note">A scheduled run is skipped if the previous one is still running.</span>
-          <div className="six-foot-btns">
-            <button type="button" className="esx-btn-ghost" onClick={onClose}>Cancel</button>
-            <button type="button" className="esx-btn-primary" disabled={busy || !when} onClick={save}>{busy ? 'Saving…' : 'Save schedule'}</button>
-          </div>
-        </footer>
-      </div>
-    </div>
-  );
-}
-
 const FREQ_TEXT = { daily: 'daily', weekly: 'weekly', monthly: 'monthly' };
 
 export default function ScanHistoryPage({
@@ -166,21 +109,16 @@ export default function ScanHistoryPage({
   setHistorySearch,
   historyStatusFilter,
   setHistoryStatusFilter,
-  rescanningId,
   inspectScan,
-  handleRescan,
-  handleRescanRun,
   handleStopScans,
   stoppingKey,
   schedules = [],
-  handleCreateSchedule,
   handleStopSchedule,
   hasOlderScans,
   loadingOlder,
   loadOlderScans,
 }) {
   const [appFilter, setAppFilter] = useState('');
-  const [schedFor, setSchedFor] = useState(null);
   const scheduleByRun = useMemo(() => {
     const m = new Map();
     for (const sc of schedules) if (sc.is_active && sc.source_run_key) m.set(sc.source_run_key, sc);
@@ -195,7 +133,7 @@ export default function ScanHistoryPage({
     return () => clearInterval(t);
   }, [anyActive]);
 
-  // One run = the targets started together (one scope start, or one "Scan again").
+  // One run = the targets started together (one scope start, one rescan or one scheduled run).
   const runs = useMemo(() => buildRuns(scans), [scans]);
 
   const counts = useMemo(() => {
@@ -260,12 +198,6 @@ export default function ScanHistoryPage({
               {isStopping(s) || stoppingKey === s.id ? 'Stopping…' : 'Stop'}
             </button>
           )}
-          {!active && (
-            <button type="button" className="arx-link" disabled={rescanningId === s.id} onClick={() => handleRescan(s.id)}
-              title="Scan this target again as a new run; this one is kept">
-              {rescanningId === s.id ? 'Queuing…' : 'Scan again'}
-            </button>
-          )}
         </>
       ),
     };
@@ -288,17 +220,14 @@ export default function ScanHistoryPage({
     );
   };
 
-  // Schedule / stop schedule, for runs that are not running.
+  // A run that already repeats on a schedule can still be stopped here.
   const scheduleAction = (r) => {
-    if (r.group === 'ACTIVE' || !handleCreateSchedule) return null;
+    if (r.group === 'ACTIVE' || !handleStopSchedule) return null;
     const sched = scheduleByRun.get(r.key);
     return sched ? (
       <button type="button" className="arx-link hsx-stop" onClick={() => handleStopSchedule(sched, `${r.app} ${r.label}`)}
         title="Stop repeating this run. Runs already made are kept.">Stop schedule</button>
-    ) : (
-      <button type="button" className="arx-link" onClick={() => setSchedFor({ key: r.key, app: r.app, label: r.label, scanIds: r.scans.map((x) => x.id) })}
-        title="Scan these targets again automatically, daily, weekly or monthly">Schedule</button>
-    );
+    ) : null;
   };
 
   return (
@@ -351,7 +280,7 @@ export default function ScanHistoryPage({
           <div className="esx-head">
             <h3>Scan runs</h3>
             <span className="esx-num">{rows.length}</span>
-            <span className="hsx-hint esx-head-action">Every run is kept as evidence. Scan again adds a new run.</span>
+            <span className="hsx-hint esx-head-action">Every run is kept as evidence. Inspect opens the results.</span>
           </div>
           <div className="arx-table">
             <table className="hsx-table">
@@ -435,13 +364,6 @@ export default function ScanHistoryPage({
                               {!r.activeIds.length || stoppingKey === r.key ? 'Stopping…' : 'Stop'}
                             </button>
                           )}
-                          {!active && handleRescanRun && (
-                            <button type="button" className="arx-link" disabled={rescanningId === r.key}
-                              onClick={() => handleRescanRun(r.key, r.scans.map((s) => s.id), r.app)}
-                              title="Scan all targets of this run again as a new run; this one is kept">
-                              {rescanningId === r.key ? 'Queuing…' : 'Scan again'}
-                            </button>
-                          )}
                           {scheduleAction(r)}
                         </td>
                       </tr>
@@ -482,7 +404,6 @@ export default function ScanHistoryPage({
           </div>
         </section>
       </div>
-      {schedFor && <ScheduleDialog run={schedFor} onSave={handleCreateSchedule} onClose={() => setSchedFor(null)} />}
     </div>
   );
 }

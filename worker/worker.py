@@ -279,6 +279,23 @@ def parse_scan_xml(xml_path: Path, scan_id: str) -> dict:
     findings = []
     if any(item["enabled"] and item["version"] in ("2.0", "3.0", "1.0", "1.1") for item in protocols):
         findings.append({"severity": "high", "message": "Deprecated SSL/TLS protocol version is enabled."})
+    # Heartbleed, renegotiation and compression results that sslscan reports in the same XML.
+    weak: dict = {}
+    hb = sorted({n.get("sslversion") or "?" for n in root.findall(".//heartbleed") if n.get("vulnerable") == "1"})
+    if root.find(".//heartbleed") is not None:
+        weak["heartbleed_vulnerable"] = hb
+    reneg = root.find(".//renegotiation")
+    if reneg is not None:
+        weak["renegotiation"] = {"supported": reneg.get("supported") == "1", "secure": reneg.get("secure") == "1"}
+    comp = root.find(".//compression")
+    if comp is not None:
+        weak["compression"] = comp.get("supported") == "1"
+    if hb:
+        findings.append({"severity": "critical", "message": f"Heartbleed (CVE-2014-0160): the server leaks memory ({', '.join(hb)})."})
+    if weak.get("renegotiation", {}).get("supported") and not weak["renegotiation"]["secure"]:
+        findings.append({"severity": "high", "message": "Insecure TLS renegotiation is supported (CVE-2009-3555)."})
+    if weak.get("compression"):
+        findings.append({"severity": "medium", "message": "TLS compression is enabled (CRIME, CVE-2012-4929)."})
     if any((item.get("strength") or "").lower() in WEAK_CIPHER_STRENGTHS for item in ciphers):
         findings.append({"severity": "medium", "message": "SSLScan reported NULL, anonymous, weak or medium-strength cipher suites."})
 
@@ -293,6 +310,7 @@ def parse_scan_xml(xml_path: Path, scan_id: str) -> dict:
         "ciphers": ciphers,
         "groups": groups,
         "signature_algorithms": signatures,
+        "tls_weaknesses": {str(int(test.get("port", "443"))): weak} if weak else {},
         "certificates": certificates,
         "findings": findings,
         "hybrid_groups": [item["name"] for item in groups if item["classification"] == "hybrid"],
@@ -429,7 +447,7 @@ SSH_WEAK_MARKERS = {
     "kex": ("sha1", "group1-", "group-exchange-sha1", "rsa1024"),
     "host_key": ("ssh-dss", "ssh-rsa", "(1024-bit)"),  # "ssh-rsa" = RSA with SHA-1 signatures (rsa-sha2-* are fine)
     "encryption": ("cbc", "3des", "arcfour", "blowfish", "cast128", "none"),
-    "mac": ("md5", "-96", "umac-64", "none"),
+    "mac": ("md5", "-96", "umac-64", "hmac-sha1", "none"),  # hmac-sha1 also covers -96 and -etm variants
 }
 
 
@@ -555,6 +573,28 @@ def evaluate_risks(parsed: dict, context: dict | None, context_revision: int) ->
             "likelihood": likelihood,
             "title": "TLS 1.3 is not enabled on this endpoint.",
         })
+
+    # Heartbleed / insecure renegotiation / compression, per port ("port" or "host:port" in subnet results).
+    weak_by_port = parsed.get("tls_weaknesses") if isinstance(parsed.get("tls_weaknesses"), dict) else {}
+    hb_ports = sorted(p for p, w in weak_by_port.items() if (w or {}).get("heartbleed_vulnerable"))
+    reneg_ports = sorted(p for p, w in weak_by_port.items()
+                         if ((w or {}).get("renegotiation") or {}).get("supported") and not ((w or {}).get("renegotiation") or {}).get("secure"))
+    comp_ports = sorted(p for p, w in weak_by_port.items() if (w or {}).get("compression"))
+    for rule_id, ports, likelihood, title in (
+        ("TLS-HEARTBLEED", hb_ports, 5, "Heartbleed (CVE-2014-0160): the TLS server leaks process memory, including private keys."),
+        ("TLS-INSECURE-RENEGOTIATION", reneg_ports, 3, "Insecure TLS renegotiation is supported (CVE-2009-3555)."),
+        ("TLS-COMPRESSION", comp_ports, 3, "TLS compression is enabled, which allows the CRIME attack (CVE-2012-4929)."),
+    ):
+        if ports:
+            risks.append({
+                "rule_id": rule_id,
+                "component": "port " + ", ".join(ports),
+                "severity": _severity_from_score(impact, likelihood),
+                "channel": "Classical",
+                "impact": impact,
+                "likelihood": likelihood,
+                "title": title,
+            })
 
     # sslscan strength values: null / anonymous / weak / medium / acceptable / strong (NULL and anonymous suites are the worst).
     weak_ciphers = [
@@ -1354,6 +1394,7 @@ def new_port_accumulator() -> dict:
     return {
         "protocols": [], "ciphers": [], "groups": [], "hybrid": [], "certs": [], "findings": [],
         "xml": [], "tls_ports": [], "per_port": {}, "ssh_banners": {}, "ssh_algorithms": {}, "http_banners": {}, "starttls": {},
+        "tls_weaknesses": {},
     }
 
 
@@ -1436,6 +1477,8 @@ def collect_port_evidence(acc: dict, host: str, port: int, request: dict, scan_k
         acc["hybrid"].extend(p_parsed.get("hybrid_groups") or [])
         acc["certs"].extend(p_parsed.get("certificates") or [])
         acc["findings"].extend(p_parsed.get("findings") or [])
+        if (p_parsed.get("tls_weaknesses") or {}).get(str(port)):
+            acc.setdefault("tls_weaknesses", {})[str(port)] = p_parsed["tls_weaknesses"][str(port)]
         acc["per_port"][str(port)] = {
             **({"starttls": starttls} if starttls else {}),
             "protocols": p_parsed.get("protocols") or [],
@@ -1470,6 +1513,7 @@ def port_evidence_fields(acc: dict) -> dict:
         "http_banners": acc["http_banners"],
         "port_probes": acc.get("port_probes", {}),
         "starttls": acc.get("starttls", {}),
+        "tls_weaknesses": acc.get("tls_weaknesses", {}),
     }
 
 
@@ -2162,6 +2206,7 @@ def _ike_chosen_label(chosen: list) -> dict:
             out["integrity"] = rev(IKE_INTEG, tid)
         elif ttype == 4:
             out["dh"] = tid
+            out["dh_name"] = IKE_DH_NAMES.get(tid, f"DH group {tid}")
         elif ttype == 6:
             out["addke"] = IKE_MLKEM.get(tid, f"KE {tid}")
     return out
@@ -2242,6 +2287,8 @@ def probe_ike(host: str) -> dict:
 
     pq = _ike_exchange(host, offer([{**ref, "addke": [36, 37, 35]}, ref], ref["dh"][0]))
     out["pqc"] = bool(pq and any(t == 6 for t, _, _ in (pq.get("chosen") or [])))
+    if out["pqc"]:
+        out["pqc_kem"] = next((IKE_MLKEM.get(tid, f"KE {tid}") for t, tid, _ in pq["chosen"] if t == 6), None)
     out["pqc_tested"] = pq is not None
     v1 = _ike_exchange(host, _ikev1_main_mode)
     out["ikev1"] = bool(v1 and v1.get("version") == 1)
@@ -2533,7 +2580,8 @@ def analyze_vpn_crypto(text: str) -> dict:
         ikev1 = True  # Junos gateways are IKEv1 unless set to v2-only
     aggressive = bool(re.search(r"(?<!no )(?<!disable )aggressive(?!-mode disable)", t))
     pqc = bool(re.search(r"ml-?kem|kyber|(?<![\w-])ppk(?![\w])|post-?quantum|additional-key-exchange|addke\d", t))
-    return {"encryption": sorted(enc), "integrity": sorted(integ), "dh_groups": sorted(dh), "ikev1": ikev1,
+    return {"encryption": sorted(enc), "integrity": sorted(integ), "dh_groups": sorted(dh),
+            "dh_names": [IKE_DH_NAMES[g] for g in sorted(dh)], "ikev1": ikev1,
             "aggressive": aggressive, "pqc": pqc}
 
 
@@ -3201,7 +3249,7 @@ def run_type_checks(host: str, asset_type: str, parsed: dict, request: dict, wor
             dk = query_dnskey(host, zone)
             if dk["status"] == "signed":
                 desc = ", ".join(sorted({f"{k['role']} {k['algorithm']}{f' {k['bits']}-bit' if k.get('bits') else ''}" for k in dk["keys"]}))
-                items.append({"check": "dnssec", "title": f"DNSSEC · {zone}", "status": "risk", "keys": dk["keys"],
+                items.append({"check": "dnssec", "title": f"DNSSEC · {zone}", "status": "risk", "keys": dk["keys"], "zone": zone,
                               "summary": f"Signed with {desc}. Classical signatures, not quantum-safe."})
                 findings.append({"severity": "medium", "message": f"DNSSEC keys for {zone} ({desc}) are not quantum-safe."})
             elif dk["status"] == "unsigned":
@@ -3300,25 +3348,29 @@ def run_type_checks(host: str, asset_type: str, parsed: dict, request: dict, wor
 
 
 def run_non_tls_service_scan(scan_id: str, request: dict, worker_id: str = "worker") -> tuple[dict, str, int, float]:
-    """Explicit SSH (22/2222) or cleartext HTTP (80) target: sslscan cannot assess these, so probe the service directly."""
+    """Explicit SSH (22/2222), cleartext HTTP (80) or STARTTLS (25, 587, 143, 3306, 5432 ...) target. Plain sslscan
+    cannot assess these, so the port is probed the way port discovery probes it (KEXINIT, HTTP banner, openssl -starttls)."""
     host = str(request["host"])
     port = int(request["port"])
     started = time.monotonic()
     acc = new_port_accumulator()
     collect_port_evidence(acc, host, port, request, f"{scan_id}_{port}", worker_id)
-    if not (acc["ssh_banners"] or acc["http_banners"]):
-        raise RuntimeError(f"No SSH or HTTP service responded on {host}:{port}.")
+    starttls = acc["starttls"].get(str(port)) or {}
+    if not (acc["ssh_banners"] or acc["http_banners"] or acc["tls_ports"] or starttls.get("status") == "not_offered"):
+        if starttls.get("status") == "failed":
+            raise RuntimeError(starttls.get("error") or f"STARTTLS probe of {host}:{port} failed.")
+        raise RuntimeError(f"No SSH, HTTP or STARTTLS service responded on {host}:{port}.")
     parsed = {
         "scan_id": scan_id,
         "target": {"host": host, "port": port},
         "discovered_open_ports": [port],
-        "tls_ports": [],
-        "protocols": [],
-        "ciphers": [],
-        "groups": [],
-        "hybrid_groups": [],
-        "certificates": [],
-        "findings": [],
+        "tls_ports": acc["tls_ports"],
+        "protocols": acc["protocols"],
+        "ciphers": acc["ciphers"],
+        "groups": acc["groups"],
+        "hybrid_groups": sorted(set(acc["hybrid"])),
+        "certificates": acc["certs"],
+        "findings": acc["findings"],
         **port_evidence_fields(acc),
     }
     if acc["http_banners"]:
@@ -3463,6 +3515,7 @@ def run_subnet_scan(scan_id: str, request: dict, worker_id: str = "worker") -> t
     merged_groups = []
     merged_hybrid = []
     merged_certs = []
+    merged_weak: dict = {}
     merged_findings = [
         {
             "severity": "info",
@@ -3489,6 +3542,7 @@ def run_subnet_scan(scan_id: str, request: dict, worker_id: str = "worker") -> t
         merged_groups.extend(acc["groups"])
         merged_hybrid.extend(acc["hybrid"])
         merged_certs.extend(host_certs)
+        merged_weak.update({f"{ip_str}:{p}": w for p, w in (acc.get("tls_weaknesses") or {}).items()})
         merged_findings.extend(acc["findings"][1:])
         raw_xml_parts.extend(acc["xml"])
 
@@ -3533,6 +3587,7 @@ def run_subnet_scan(scan_id: str, request: dict, worker_id: str = "worker") -> t
         "hybrid_groups": sorted(set(merged_hybrid)),
         "certificates": merged_certs,
         "findings": merged_findings,
+        "tls_weaknesses": merged_weak,
     }
     parsed["crypto_summary"] = build_crypto_summary(parsed)
     duration = round(time.monotonic() - started, 2)
@@ -3963,7 +4018,7 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
             parsed, raw_xml, exit_code, duration = run_subnet_scan(scan_id, request, worker_id=worker_id)
         elif req_port == 0:
             parsed, raw_xml, exit_code, duration = run_auto_port_scan(scan_id, request, worker_id=worker_id)
-        elif req_port in SSH_PORTS or req_port in HTTP_PLAIN_PORTS:
+        elif req_port in SSH_PORTS or req_port in HTTP_PLAIN_PORTS or req_port in STARTTLS_PORTS:
             sync_job_stage_and_control(base_url, token, worker_id, scan_id, "services", ["scope_validation", "asset_discovery_identification"])
             parsed, raw_xml, exit_code, duration = run_non_tls_service_scan(scan_id, request, worker_id=worker_id)
         else:
@@ -4284,10 +4339,14 @@ def main() -> int:
                 payload={
                     "worker_id": args.worker_id,
                     "hostname": socket.gethostname(),
+                    # Kept for backward compatibility: true when the scan engine (sslscan) can run,
+                    # locally or through Docker. The two fields below say which.
                     "docker_available": docker_ok,
                     "scanner_version": version,
                     "metadata": {
                         "schema_version": SCHEMA_VERSION,
+                        "scan_engine_available": docker_ok,
+                        "docker_cli_available": bool(shutil.which("docker")),
                         "tools": tools,
                         "spool_pending": len(list_spooled_requests(SPOOL_DIR)),
                         "ssh_credentials": ssh_credential_names(),

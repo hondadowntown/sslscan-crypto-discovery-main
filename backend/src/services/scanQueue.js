@@ -205,6 +205,11 @@ export function runGroupOf(reqObj) {
 }
 
 export async function queueAssetScan(body, conn = pool) {
+  // File / container CBOM scans need the cbom-lens tool, which no scanner image ships. Without this check
+  // the request was silently turned into a network scan of the file path.
+  if (String(body.scan_mode || body.discovery_method || '').toLowerCase() === 'cbom-lens') {
+    throw Object.assign(new Error('CBOM-Lens (file / container) scans are not available: the scanner image does not include cbom-lens.'), { status: 400 });
+  }
   const metadata = normalizeAssetMetadata(body);
   const rawHost = body.host || metadata.hostname || metadata.ip_address;
   const { host, port } = parseTarget(rawHost, body.port ?? 0);

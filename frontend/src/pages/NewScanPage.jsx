@@ -562,7 +562,9 @@ export default function NewScanPage({
             <p className="esx-login-note">
               Optional: click <b>+ Add read-only SSH login</b> under a Linux host. Use a <b>read-only</b> account
               (no sudo / admin). The password or key is encrypted in your browser for the scanner; the app cannot read it.
-              Logins can also be kept only on the scanner. <a href="#/user_guide/ssh-logins">How it works →</a>
+              Logins can also be kept only on the scanner. You can skip this now: after the first scan, open
+              <b> Start Scans</b>, tick the hosts it found (for example all Linux servers) and add one login to all of them.
+              {' '}<a href="#/user_guide/ssh-logins">How it works →</a>
             </p>
             <p className="esx-muted esx-note">
               Without a login these stay unknown: the scan only sees what the host shows on the network.

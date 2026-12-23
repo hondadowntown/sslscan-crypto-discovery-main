@@ -138,5 +138,7 @@ dist
 # Scanner logins and keys: never commit
 worker/config/credentials.json
 worker/config/keys/
+# Scanner output (raw scans of real networks, run bundles, spool, logs): local evidence, never committed
+worker/scans/
 worker/scans/ssh_known_hosts
 worker/scans/scanner_cred_key.pem

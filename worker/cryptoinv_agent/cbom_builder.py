@@ -195,6 +195,11 @@ class EndpointInput:
     ciphers: list[dict[str, Any]] = field(default_factory=list)
     groups: list[dict[str, Any]] = field(default_factory=list)
     certificates: list[dict[str, Any]] = field(default_factory=list)
+    # SSH: {"kex": [...], "host_key": [...], "encryption": [...], "mac": [...]} as read from SSH_MSG_KEXINIT
+    ssh_algorithms: dict[str, Any] = field(default_factory=dict)
+    # Other algorithms and keys, one dict each: name ("algorithm"), primitive, function, claim_type, locator,
+    # params, key_size. Used for IKE, SQL Server TDS, JWKS, DNSSEC and read-only login inventories.
+    extra_algorithms: list[dict[str, Any]] = field(default_factory=list)
     tool_name: str = "sslscan"
     tool_version: str = "unknown"
     raw_evidence_file: str | None = None
@@ -668,6 +673,44 @@ def build_canonical_cbom(
                 f"group:{gname}",
                 {"bits": g_bits, "hybrid_pqc": is_kem},
             )
+
+        # --- SSH algorithms offered by the server (SSH_MSG_KEXINIT) ---
+        ssh = ep.ssh_algorithms or {}
+        for field_name, function in (("kex", "ssh_key_exchange"), ("host_key", "ssh_host_key"),
+                                     ("encryption", "ssh_cipher"), ("mac", "ssh_mac")):
+            for aname in ssh.get(field_name) or []:
+                aname = str(aname).strip()
+                if not aname or aname.lower() == "none" or aname.startswith("ext-info-") or aname.startswith("kex-strict-"):
+                    continue
+                low = aname.lower()
+                if field_name == "kex":
+                    primitive = "kem" if any(k in low for k in ("mlkem", "sntrup", "kyber")) else "key-agree"
+                elif field_name == "host_key":
+                    primitive = "signature"
+                elif field_name == "mac":
+                    primitive = "mac"
+                elif "gcm" in low or "chacha20-poly1305" in low:
+                    primitive = "ae"
+                elif "arcfour" in low or "rc4" in low:
+                    primitive = "stream-cipher"
+                else:
+                    primitive = "block-cipher"
+                a_ref = _ensure_primitive_alg(aname, primitive, loc, evidence_kind="offered_by_server")
+                svc_deps.add(a_ref)
+                _add_observation(ep, loc, a_ref, "offered", function, aname, f"ssh:{field_name}:{aname}",
+                                 {"hybrid_pqc": primitive == "kem"} if field_name == "kex" else {})
+
+        # --- Algorithms and keys from asset-type checks and logins ---
+        for rec in ep.extra_algorithms or []:
+            aname = str(rec.get("algorithm") or "").strip()
+            if not aname:
+                continue
+            claim = str(rec.get("claim_type") or "observed")
+            a_ref = _ensure_primitive_alg(aname, str(rec.get("primitive") or "unknown"), loc, evidence_kind=claim,
+                                          key_size=rec.get("key_size"))
+            svc_deps.add(a_ref)
+            _add_observation(ep, loc, a_ref, claim, str(rec.get("function") or "algorithm"), aname,
+                             str(rec.get("locator") or aname), rec.get("params") or {})
 
     # Finalize sorted occurrences on every component
     components: list[dict[str, Any]] = []

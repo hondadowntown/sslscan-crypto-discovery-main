@@ -42,16 +42,20 @@ SCAN_MATRIX: dict[str, list[dict[str, Any]]] = {
         {"check": "testssl_deep", "tool": "testssl.sh", "required": False},
         {"check": "pqc_tls_probe", "tool": "pqcscan", "required": False},
     ],
+    # STARTTLS ports are probed with openssl s_client -starttls (one handshake per TLS version), not sslscan.
     "starttls_service": [
-        {"check": "starttls_cipher_and_cert", "tool": "sslscan", "required": True},
-        {"check": "openssl_starttls", "tool": "openssl", "required": False},
+        {"check": "openssl_starttls", "tool": "openssl", "required": True},
         {"check": "testssl_starttls", "tool": "testssl.sh", "required": False},
     ],
     "database_tls": [
-        {"check": "db_tls_probe", "tool": "sslscan", "required": True},
-        {"check": "openssl_db_starttls", "tool": "openssl", "required": False},
+        {"check": "openssl_db_starttls", "tool": "openssl", "required": True},
+    ],
+    # SQL Server: TDS PRELOGIN and TLS wrapped in TDS, read by the worker itself.
+    "mssql_service": [
+        {"check": "tds_prelogin_tls", "tool": "built-in", "required": True},
     ],
     "ssh_server": [
+        {"check": "ssh_kexinit_algorithms", "tool": "built-in", "required": True},
         {"check": "ssh_audit_kex_hostkey", "tool": "ssh-audit", "required": False},
         {"check": "pqc_ssh_probe", "tool": "pqcscan", "required": False},
         {"check": "nmap_ssh_algos", "tool": "nmap", "required": False},
@@ -88,7 +92,7 @@ PORT_TO_SERVICE_TYPE: dict[int, str] = {
     995: "tls_endpoint",
     5432: "database_tls",
     3306: "database_tls",
-    1433: "database_tls",
+    1433: "mssql_service",
     22: "ssh_server",
     2222: "ssh_server",
     3389: "rdp_service",
@@ -136,17 +140,29 @@ def sanitize_payload(obj: Any) -> tuple[Any, bool]:
     return json.loads(redacted), hit_key
 
 
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_VERSION_RE = re.compile(r"\d+\.\d+")
+
+
 def _probe_tool_version(binary: str, args: list[str]) -> str | None:
     path = shutil.which(binary)
     if not path:
         return None
     try:
         proc = subprocess.run([path, *args], capture_output=True, text=True, errors="replace", timeout=8)
-        out = (proc.stdout or proc.stderr or "").strip()
-        first_line = next((ln.strip() for ln in out.splitlines() if ln.strip()), "installed")
-        return first_line[:120]
+        out = _ANSI_ESCAPE_RE.sub("", proc.stdout or proc.stderr or "")
+        lines = [ln.strip(" \t#") for ln in out.splitlines() if ln.strip(" \t#")]
+        # Banners (testssl.sh, ssh-audit) start with decoration: take the first line that names a version.
+        first_line = next((ln for ln in lines if _VERSION_RE.search(ln)), lines[0] if lines else "installed")
+        return " ".join(first_line.split())[:120]
     except Exception:
         return "installed"
+
+
+# Tools worker.py actually runs during a scan. The others may be installed (and are reported),
+# but no check is executed with them, so the scan plan must not say they were queued.
+WORKER_EXECUTED_TOOLS = {"sslscan", "openssl"}
+WORKER_FALLBACK_TOOLS = {"ssh-audit"}  # only when the built-in SSH KEXINIT read fails
 
 
 def detect_tools() -> dict[str, dict[str, Any]]:
@@ -167,6 +183,7 @@ def detect_tools() -> dict[str, dict[str, Any]]:
             "status": "available" if ver is not None else "unsupported",
             "version": ver,
             "path": shutil.which(name),
+            "used_by_worker": "yes" if name in WORKER_EXECUTED_TOOLS else ("fallback" if name in WORKER_FALLBACK_TOOLS else "no"),
         }
     return tools
 
@@ -180,13 +197,21 @@ def plan_checks_for_port(port: int, tools: dict[str, dict[str, Any]]) -> list[di
     planned = []
     for row in SCAN_MATRIX.get(svc_type, []):
         tool_name = row["tool"]
-        avail = bool(tools.get(tool_name, {}).get("available"))
+        avail = tool_name == "built-in" or bool(tools.get(tool_name, {}).get("available"))
+        if not avail:
+            status = "unsupported"
+        elif tool_name == "built-in" or tool_name in WORKER_EXECUTED_TOOLS:
+            status = "queued"
+        elif tool_name in WORKER_FALLBACK_TOOLS:
+            status = "fallback_only"
+        else:
+            status = "not_run"  # installed, but this worker has no check that runs it
         planned.append({
             "service_type": svc_type,
             "check": row["check"],
             "tool": tool_name,
             "tool_version": tools.get(tool_name, {}).get("version"),
-            "status": "queued" if avail else "unsupported",
+            "status": status,
         })
     return planned
 
@@ -198,8 +223,181 @@ def distinct_certificates(certs: list[dict[str, Any]] | None) -> list[dict[str, 
     return full or certs
 
 
+def tls_port_views(entry: dict[str, Any], fallback_port: int) -> list[dict[str, Any]]:
+    """One view per TLS port: {port, ciphers, groups, certificates}. Uses the worker's per-port evidence, so each
+    port keeps its own crypto; results without per_port (an explicit single-port scan) give one view at fallback_port."""
+    per_port = entry.get("per_port") if isinstance(entry.get("per_port"), dict) else {}
+    views: list[dict[str, Any]] = []
+    for p, pp in sorted(per_port.items(), key=lambda kv: int(kv[0]) if str(kv[0]).isdigit() else 0):
+        if not str(p).isdigit() or not isinstance(pp, dict):
+            continue
+        if pp.get("ciphers") or pp.get("groups") or pp.get("certificates") or any(x.get("enabled") for x in pp.get("protocols") or []):
+            views.append({"port": int(p), "ciphers": pp.get("ciphers") or [], "groups": pp.get("groups") or [],
+                          "certificates": pp.get("certificates") or []})
+    if views:
+        return views
+    if entry.get("ciphers") or entry.get("groups") or entry.get("certificates"):
+        return [{"port": int(fallback_port), "ciphers": entry.get("ciphers") or [], "groups": entry.get("groups") or [],
+                 "certificates": entry.get("certificates") or []}]
+    return []
+
+
+def _subnet_hosts(parsed: dict[str, Any]) -> list[dict[str, Any]]:
+    return [h for h in parsed.get("discovered_hosts") or []
+            if isinstance(h, dict) and str(h.get("host") or h.get("ip") or "") and "/" not in str(h.get("host") or h.get("ip"))]
+
+
+def _key_alg_name(raw: Any) -> str:
+    name = str(raw or "").strip()
+    low = name.lower()
+    if low in ("rsaencryption", "rsassapss", "rsa"):
+        return "RSA"
+    if low in ("id-ecpublickey", "ec", "ecc", "ecdsa"):
+        return "EC"
+    if low in ("dsaencryption", "dsa"):
+        return "DSA"
+    return name
+
+
+def _cipher_primitive(name: str) -> str:
+    low = name.lower()
+    if "gcm" in low or "chacha20" in low or "ccm" in low:
+        return "ae"
+    if "rc4" in low or "arcfour" in low:
+        return "stream-cipher"
+    return "block-cipher"
+
+
+_CONFIG_LIMITATION = "Read from configuration over a read-only login: shows what is configured, not what a client negotiated."
+
+
+def crypto_records(parsed: dict[str, Any]) -> list[dict[str, Any]]:
+    """Algorithms and keys found by the asset-type checks (JWKS, DNSSEC, IKE, SQL Server) and by the read-only
+    logins (Linux, Windows, network device), as flat records for the observations and the CBOM."""
+    from urllib.parse import urlparse
+
+    host = str((parsed.get("target") or {}).get("host") or "")
+    if not host or "/" in host:
+        return []
+    recs: list[dict[str, Any]] = []
+
+    def add(port: Any, protocol: str, function: str, algorithm: Any, primitive: str, claim: str, locator: str, tool: str,
+            params: dict[str, Any] | None = None, key_size: Any = None, limitation: str | None = None) -> None:
+        algorithm = str(algorithm or "").strip()
+        if not algorithm:
+            return
+        recs.append({"address": host, "port": int(port or 0), "protocol": protocol, "function": function, "algorithm": algorithm,
+                     "primitive": primitive, "claim_type": claim, "locator": locator, "tool": tool,
+                     "params": {k: v for k, v in (params or {}).items() if v is not None},
+                     "key_size": int(key_size) if str(key_size or "").isdigit() else None, "limitation": limitation})
+
+    def vpn_records(vpn: dict[str, Any], port: Any, protocol: str, tool: str) -> None:
+        for name in vpn.get("encryption") or []:
+            add(port, protocol, "ike_encryption", name, _cipher_primitive(name), "configured", f"vpn:encr:{name}", tool, limitation=_CONFIG_LIMITATION)
+        for name in vpn.get("integrity") or []:
+            add(port, protocol, "ike_integrity", name, "mac", "configured", f"vpn:integ:{name}", tool, limitation=_CONFIG_LIMITATION)
+        for g, name in zip(vpn.get("dh_groups") or [], vpn.get("dh_names") or [f"DH group {g}" for g in vpn.get("dh_groups") or []]):
+            add(port, protocol, "ike_key_exchange", name, "key-agree", "configured", f"vpn:dh:{g}", tool, {"dh_group": g}, limitation=_CONFIG_LIMITATION)
+
+    for it in (parsed.get("type_checks") or {}).get("items") or []:
+        if it.get("check") == "jwks":
+            src = str(it.get("source") or "")
+            u = urlparse(src)
+            jport = u.port or (80 if u.scheme == "http" else 443)
+            for k in it.get("keys") or []:
+                kty = str(k.get("kty") or "")
+                alg = k.get("alg") or kty
+                prim = "mac" if kty.lower() == "oct" or str(alg).upper().startswith("HS") else "signature"
+                add(jport, "https", "jwt_signing_key", alg, prim, "published", f"jwks:{k.get('kid') or alg}", "jwks",
+                    {"kty": kty or None, "key_bits": k.get("bits"), "curve": k.get("curve"), "kid": k.get("kid"),
+                     "quantum_vulnerable": k.get("quantum_vulnerable"), "source": src}, key_size=k.get("bits"),
+                    limitation="Public signing key published by the endpoint; does not show where the private key is kept.")
+        elif it.get("check") == "dnssec" and it.get("keys"):
+            zone = str(it.get("zone") or "")
+            for k in it["keys"]:
+                add(53, "dns", "dnssec_signing_key", k.get("algorithm"), "signature", "published", f"dnssec:{zone}:{k.get('role')}",
+                    "dnskey-query", {"zone": zone, "role": k.get("role"), "key_bits": k.get("bits"),
+                                     "quantum_vulnerable": k.get("quantum_vulnerable")}, key_size=k.get("bits"))
+
+    ike = parsed.get("ike_probe") if isinstance(parsed.get("ike_probe"), dict) else {}
+    if ike.get("status") == "answered":
+        pref = ike.get("preferred") or {}
+        enc = pref.get("encryption")
+        if enc:
+            add(500, "ike", "ike_encryption", enc, _cipher_primitive(enc), "negotiated", f"ike:encr:{enc}", "ike-probe")
+        if pref.get("prf"):
+            add(500, "ike", "ike_prf", f"PRF-HMAC-{pref['prf']}", "kdf", "negotiated", f"ike:prf:{pref['prf']}", "ike-probe")
+        if pref.get("integrity"):
+            add(500, "ike", "ike_integrity", f"HMAC-{pref['integrity']}", "mac", "negotiated", f"ike:integ:{pref['integrity']}", "ike-probe")
+        if pref.get("dh"):
+            add(500, "ike", "ike_key_exchange", pref.get("dh_name") or f"DH group {pref['dh']}", "key-agree", "negotiated",
+                f"ike:dh:{pref['dh']}", "ike-probe", {"dh_group": pref.get("dh")})
+        if ike.get("pqc"):
+            add(500, "ike", "ike_key_exchange", ike.get("pqc_kem") or "ML-KEM", "kem", "negotiated", "ike:addke", "ike-probe",
+                {"hybrid_pqc": True, "rfc": "9370"})
+        for label in ike.get("accepted_weak") or []:
+            m = re.match(r"DH group (\d+) \(([^)]+)\)", label)
+            if m:
+                add(500, "ike", "ike_key_exchange", m.group(2), "key-agree", "accepted", f"ike:weak:dh:{m.group(1)}", "ike-probe",
+                    {"dh_group": int(m.group(1)), "weak": True})
+            elif label in ("3DES", "DES"):
+                add(500, "ike", "ike_encryption", label, "block-cipher", "accepted", f"ike:weak:{label}", "ike-probe", {"weak": True})
+            elif label.endswith("integrity / PRF"):
+                h = label.split()[0]
+                add(500, "ike", "ike_integrity", f"HMAC-{h}", "mac", "accepted", f"ike:weak:{h}", "ike-probe", {"weak": True})
+
+    for m in parsed.get("mssql_probe") or []:
+        if not isinstance(m, dict) or m.get("status") != "answered":
+            continue
+        mport = m.get("port") or 1433
+        if m.get("cipher"):
+            add(mport, "tds", "cipher", m["cipher"], _cipher_primitive(m["cipher"]), "negotiated", f"tds:cipher:{m['cipher']}",
+                "tds-probe", {"tls_versions": m.get("tls_versions_accepted"), "encryption": m.get("encryption")})
+        cert = m.get("certificate") or {}
+        if cert.get("key_algorithm"):
+            add(mport, "tds", "certificate_public_key", _key_alg_name(cert["key_algorithm"]), "signature", "present_in_certificate",
+                "tds:certificate.public_key", "tds-probe", {"key_bits": cert.get("bits"), "subject": cert.get("subject")}, key_size=cert.get("bits"))
+        if cert.get("signature"):
+            add(mport, "tds", "certificate_signature", cert["signature"], "signature", "present_in_certificate",
+                "tds:certificate.signature", "tds-probe", {"issuer": cert.get("issuer"), "not_valid_after": cert.get("not_after")})
+
+    inv = parsed.get("host_inventory") if isinstance(parsed.get("host_inventory"), dict) else {}
+    if inv.get("status") == "ok":
+        lport = inv.get("port") or 22
+        tool = "windows-inventory" if inv.get("platform") == "windows" else "ssh-inventory"
+        for k in inv.get("host_keys") or []:
+            add(lport, "host-config", "ssh_host_key", k.get("type"), "signature", "configured", f"hostkey:{k.get('fingerprint')}", tool,
+                {"key_bits": k.get("bits")}, key_size=k.get("bits"), limitation=_CONFIG_LIMITATION)
+        for c in inv.get("certificates") or []:
+            path = c.get("path") or c.get("thumbprint") or "certificate"
+            add(lport, "host-config", "certificate_public_key", _key_alg_name(c.get("key_algorithm")), "signature", "present_in_certificate",
+                f"file:{path}", tool, {"key_bits": c.get("bits"), "not_valid_after": c.get("not_after")}, key_size=c.get("bits"),
+                limitation=_CONFIG_LIMITATION)
+            if c.get("signature"):
+                add(lport, "host-config", "certificate_signature", c["signature"], "signature", "present_in_certificate",
+                    f"file:{path}:signature", tool, limitation=_CONFIG_LIMITATION)
+        for name in inv.get("cipher_suites") or []:
+            add(lport, "host-config", "cipher", name, _cipher_primitive(name), "configured", f"schannel:cipher:{name}", tool,
+                limitation=_CONFIG_LIMITATION)
+        for name in inv.get("curves") or []:
+            prim = "kem" if "mlkem" in name.lower().replace("-", "") else "key-agree"
+            add(lport, "host-config", "key_exchange", name, prim, "configured", f"schannel:curve:{name}", tool, limitation=_CONFIG_LIMITATION)
+        if isinstance(inv.get("vpn"), dict):
+            vpn_records(inv["vpn"], lport, "host-config", tool)
+
+    dev = parsed.get("device_inventory") if isinstance(parsed.get("device_inventory"), dict) else {}
+    if dev.get("status") == "ok":
+        dport = dev.get("port") or 22
+        if isinstance(dev.get("vpn"), dict):
+            vpn_records(dev["vpn"], dport, "device-config", "device-inventory")
+        for name in (dev.get("snmp") or {}).get("v3_weak") or []:
+            add(dport, "device-config", "snmp_security", name, "block-cipher" if "DES" in name else "mac", "configured",
+                f"snmp:v3:{name}", "device-inventory", {"weak": True}, limitation=_CONFIG_LIMITATION)
+    return recs
+
+
 def build_observations(scan_id: str, parsed: dict[str, Any], tools: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    """Build typed Observation records per Scanner Spec v2.0."""
+    """Build typed Observation records per Scanner Spec v2.0. Each TLS port keeps its own evidence."""
     target = parsed.get("target") or {}
     host = target.get("host", "")
     port = int(target.get("port") or 0)
@@ -207,68 +405,78 @@ def build_observations(scan_id: str, parsed: dict[str, Any], tools: dict[str, di
     sslscan_ver = (tools.get("sslscan") or {}).get("version") or "unknown"
     obs: list[dict[str, Any]] = []
 
-    def add_obs(fn: str, claim_type: str, alg: str, params: dict[str, Any], locator: str) -> None:
-        oid = sha256_bytes(f"{scan_id}:{host}:{port}:{fn}:{claim_type}:{alg}:{locator}".encode())[:16]
+    def add_obs(fn: str, claim_type: str, alg: str, params: dict[str, Any], locator: str, *, ep_port: int | None = None,
+                protocol: str = "tls", tool: str = "sslscan", tool_version: str | None = None, ep_host: str | None = None,
+                limitation: str | None = None) -> None:
+        p = port if ep_port is None else ep_port
+        h = host if ep_host is None else ep_host
+        oid = sha256_bytes(f"{scan_id}:{h}:{p}:{protocol}:{fn}:{claim_type}:{alg}:{locator}".encode())[:16]
         obs.append({
             "observation_id": f"OBS-{oid}",
-            "source_asset_id": parsed.get("actual_asset_name") or host,
-            "endpoint": {"address": host, "port": port, "protocol": "tls"},
+            "source_asset_id": parsed.get("actual_asset_name") or h,
+            "endpoint": {"address": h, "port": p, "protocol": protocol},
             "function": fn,
             "claim_type": claim_type,
             "algorithm": alg,
             "parameters": params,
             "evidence": {
-                "tool": "sslscan",
-                "version": sslscan_ver,
+                "tool": tool,
+                "version": sslscan_ver if tool_version is None else tool_version,
                 "locator": locator,
                 "source_timestamp": ts,
             },
-            "limitations": "Network TLS observation; does not establish backend or at-rest encryption.",
+            "limitations": limitation or f"Network {protocol.upper()} observation; does not establish backend or at-rest encryption.",
         })
 
-    for g in parsed.get("groups") or []:
-        name = g.get("name")
-        if name:
-            is_hybrid = any(k in name.upper() for k in ("MLKEM", "ML-KEM", "KYBER", "HYBRID"))
-            add_obs(
-                "key_exchange",
-                "advertised",
-                name,
-                {"bits": g.get("bits"), "hybrid_pqc": is_hybrid},
-                f"group:{name}",
-            )
+    hosts = _subnet_hosts(parsed)
+    sources = [(str(h.get("host") or h.get("ip")), h, int((h.get("tls_ports") or [0])[0] or 0)) for h in hosts] if hosts else \
+        [(host, parsed, port if port > 0 else int((parsed.get("tls_ports") or [port])[0] or 0))]
 
-    for c in parsed.get("ciphers") or []:
-        cname = c.get("cipher")
-        if cname:
-            add_obs(
-                "cipher",
-                "advertised",
-                cname,
-                {"tls_version": c.get("sslversion"), "bits": c.get("bits"), "strength": c.get("strength")},
-                f"cipher:{c.get('sslversion')}:{cname}",
-            )
+    ssh_fields = (("kex", "ssh_key_exchange"), ("host_key", "ssh_host_key"), ("encryption", "ssh_cipher"), ("mac", "ssh_mac"))
+    for src_host, entry, fallback in sources:
+        for view in tls_port_views(entry, fallback):
+            vp = view["port"]
+            for g in view["groups"]:
+                name = g.get("name")
+                if name:
+                    is_hybrid = any(k in name.upper() for k in ("MLKEM", "ML-KEM", "KYBER", "HYBRID"))
+                    add_obs("key_exchange", "advertised", name, {"bits": g.get("bits"), "hybrid_pqc": is_hybrid},
+                            f"group:{name}", ep_port=vp, ep_host=src_host)
+            for c in view["ciphers"]:
+                cname = c.get("cipher")
+                if cname:
+                    add_obs("cipher", "advertised", cname,
+                            {"tls_version": c.get("sslversion"), "bits": c.get("bits"), "strength": c.get("strength")},
+                            f"cipher:{c.get('sslversion')}:{cname}", ep_port=vp, ep_host=src_host)
+            for cert in distinct_certificates(view["certificates"]):
+                # parse_scan_xml emits public_key_algorithm / public_key_bits; older payloads used pk_algorithm / pk_bits.
+                pk_alg = cert.get("public_key_algorithm") or cert.get("pk_algorithm")
+                pk_bits = cert.get("public_key_bits") or cert.get("pk_bits")
+                if pk_alg:
+                    add_obs("certificate_public_key", "present_in_certificate", str(pk_alg),
+                            {"key_bits": pk_bits, "subject": cert.get("subject")}, "certificate.public_key", ep_port=vp, ep_host=src_host)
+                if cert.get("signature_algorithm"):
+                    add_obs("certificate_signature", "present_in_certificate", str(cert.get("signature_algorithm")),
+                            {"issuer": cert.get("issuer"), "not_valid_after": cert.get("not_valid_after")},
+                            "certificate.signature", ep_port=vp, ep_host=src_host)
 
-    for cert in distinct_certificates(parsed.get("certificates")):
-        # parse_scan_xml emits public_key_algorithm / public_key_bits; older payloads used pk_algorithm / pk_bits.
-        pk_alg = cert.get("public_key_algorithm") or cert.get("pk_algorithm")
-        pk_bits = cert.get("public_key_bits") or cert.get("pk_bits")
-        if pk_alg:
-            add_obs(
-                "certificate_public_key",
-                "present_in_certificate",
-                str(pk_alg),
-                {"key_bits": pk_bits, "subject": cert.get("subject")},
-                "certificate.public_key",
-            )
-        if cert.get("signature_algorithm"):
-            add_obs(
-                "certificate_signature",
-                "present_in_certificate",
-                str(cert.get("signature_algorithm")),
-                {"issuer": cert.get("issuer"), "not_valid_after": cert.get("not_valid_after")},
-                "certificate.signature",
-            )
+        # SSH algorithms the server offered in SSH_MSG_KEXINIT, per SSH port.
+        for sport, algos in sorted((entry.get("ssh_algorithms") or {}).items()):
+            if not isinstance(algos, dict):
+                continue
+            ssh_tool = str(algos.get("tool") or "ssh-kexinit")
+            ssh_ver = (tools.get(ssh_tool) or {}).get("version") or "built-in"
+            for field_name, fn in ssh_fields:
+                for name in algos.get(field_name) or []:
+                    if not name or str(name).lower() == "none":
+                        continue
+                    params = {"hybrid_pqc": any(k in str(name).lower() for k in ("mlkem", "sntrup", "kyber"))} if field_name == "kex" else {}
+                    add_obs(fn, "advertised", str(name), params, f"ssh:{field_name}:{name}",
+                            ep_port=int(sport), protocol="ssh", tool=ssh_tool, tool_version=ssh_ver, ep_host=src_host)
+
+    for r in crypto_records(parsed):
+        add_obs(r["function"], r["claim_type"], r["algorithm"], r["params"], r["locator"], ep_port=r["port"], protocol=r["protocol"],
+                tool=r["tool"], tool_version="built-in", ep_host=r["address"], limitation=r.get("limitation"))
 
     return obs
 
@@ -299,38 +507,49 @@ def build_cbom_17(scan_id: str, parsed: dict[str, Any], *, tools: dict[str, dict
             ip = str(h.get("host") or h.get("ip") or "")
             if not ip or "/" in ip:
                 continue
-            tls_ports = h.get("tls_ports") or []
+            tls_ports = [int(p.get("port") if isinstance(p, dict) else p) for p in h.get("tls_ports") or []]
             open_ports = h.get("open_ports") or []
-            ports_to_emit = tls_ports if tls_ports else (open_ports[:1] if open_ports else [0])
-            for idx, p in enumerate(ports_to_emit):
-                port_num = int(p.get("port") if isinstance(p, dict) else p)
-                endpoints.append(
-                    EndpointInput(
-                        address=ip,
-                        port=port_num,
-                        protocol="tls" if port_num in tls_ports else ("http" if port_num in (80, 8080) else "unknown"),
-                        hostname=h.get("hostname") or ip,
-                        ciphers=(h.get("ciphers") or []) if idx == 0 else [],
-                        groups=(h.get("groups") or []) if idx == 0 else [],
-                        certificates=(h.get("certificates") or []) if idx == 0 else [],
-                        tool_name="sslscan",
-                        tool_version=sslscan_ver,
-                    )
-                )
+            host_ssh = h.get("ssh_algorithms") or {}
+            for sport, salgos in sorted(host_ssh.items()):
+                endpoints.append(EndpointInput(address=ip, port=int(sport), protocol="ssh", hostname=h.get("hostname") or ip,
+                                               ssh_algorithms=salgos if isinstance(salgos, dict) else {},
+                                               tool_name=str((salgos or {}).get("tool") or "ssh-kexinit"), tool_version="built-in"))
+            views = tls_port_views(h, tls_ports[0] if tls_ports else 0)
+            for v in views:
+                endpoints.append(EndpointInput(address=ip, port=v["port"], protocol="tls", hostname=h.get("hostname") or ip,
+                                               ciphers=v["ciphers"], groups=v["groups"], certificates=v["certificates"],
+                                               tool_name="sslscan", tool_version=sslscan_ver))
+            seen = {v["port"] for v in views}
+            for p in tls_ports:
+                if p not in seen:
+                    endpoints.append(EndpointInput(address=ip, port=p, protocol="tls", hostname=h.get("hostname") or ip,
+                                                   tool_name="sslscan", tool_version=sslscan_ver))
+            if not tls_ports and not host_ssh:
+                port_num = int(open_ports[0]) if open_ports else 0
+                endpoints.append(EndpointInput(address=ip, port=port_num, protocol="http" if port_num in (80, 8080) else "unknown",
+                                               hostname=h.get("hostname") or ip, tool_name="sslscan", tool_version=sslscan_ver))
     elif "/" not in raw_host:
-        endpoints.append(
-            EndpointInput(
-                address=raw_host,
-                port=raw_port if raw_port > 0 else 443,
-                protocol="tls",
-                hostname=raw_host,
-                ciphers=parsed.get("ciphers") or [],
-                groups=parsed.get("groups") or [],
-                certificates=parsed.get("certificates") or [],
-                tool_name="sslscan",
-                tool_version=sslscan_ver,
-            )
-        )
+        ssh_by_port = {int(p): a for p, a in (parsed.get("ssh_algorithms") or {}).items() if isinstance(a, dict)}
+        default_port = raw_port if raw_port > 0 and raw_port not in ssh_by_port else next(iter(parsed.get("tls_ports") or []), 443)
+        views = tls_port_views(parsed, int(default_port))
+        for v in views:
+            endpoints.append(EndpointInput(address=raw_host, port=v["port"], protocol="tls", hostname=raw_host,
+                                           ciphers=v["ciphers"], groups=v["groups"], certificates=v["certificates"],
+                                           tool_name="sslscan", tool_version=sslscan_ver))
+        if not views and not ssh_by_port:
+            endpoints.append(EndpointInput(address=raw_host, port=int(default_port), protocol="tls", hostname=raw_host,
+                                           tool_name="sslscan", tool_version=sslscan_ver))
+        for sport, salgos in sorted(ssh_by_port.items()):
+            endpoints.append(EndpointInput(address=raw_host, port=sport, protocol="ssh", hostname=raw_host, ssh_algorithms=salgos,
+                                           tool_name=str(salgos.get("tool") or "ssh-kexinit"), tool_version="built-in"))
+
+    # Algorithms and keys from the asset-type checks and logins, one CBOM service per address / port / protocol.
+    grouped: dict[tuple[str, int, str], list[dict[str, Any]]] = {}
+    for r in crypto_records(parsed):
+        grouped.setdefault((r["address"], r["port"], r["protocol"]), []).append(r)
+    for (addr, rport, proto), recs in sorted(grouped.items()):
+        endpoints.append(EndpointInput(address=addr, port=rport, protocol=proto, hostname=addr, extra_algorithms=recs,
+                                       tool_name=recs[0]["tool"], tool_version="built-in"))
 
     built = build_canonical_cbom(
         job_id=scan_id,

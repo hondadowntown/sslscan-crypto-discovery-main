@@ -153,6 +153,12 @@ function terminalScanMap(scanList) {
   return m;
 }
 
+// Inspect page of one scan: #/history/scan/<id>
+function getInspectIdFromHash() {
+  const parts = window.location.hash.replace(/^#\/?/, '').split('/');
+  return parts[0] === 'history' && parts[1] === 'scan' && parts[2] ? decodeURIComponent(parts[2]) : '';
+}
+
 function getTabFromHash() {
   const hash = window.location.hash.replace(/^#\/?/, '').trim().split('/')[0];
   return ALL_TABS.some((t) => t.id === hash) ? hash : 'overview';
@@ -294,7 +300,8 @@ export default function App() {
   const [historyStatusFilter, setHistoryStatusFilter] = useState('ALL');
   const [historyPage, setHistoryPage] = useState(1);
   const [historyPageSize, setHistoryPageSize] = useState(10);
-  const [rescanningId, setRescanningId] = useState('');
+  const [inspectId, setInspectId] = useState(getInspectIdFromHash);
+  const [pageScan, setPageScan] = useState(null);
   const [stoppingKey, setStoppingKey] = useState('');
   const [schedules, setSchedules] = useState([]);
   const [olderScans, setOlderScans] = useState([]);
@@ -308,6 +315,7 @@ export default function App() {
   const [assets, setAssets] = useState([]);
   const [risks, setRisks] = useState([]);
   const [workers, setWorkers] = useState([]);
+  const [savedLogins, setSavedLogins] = useState([]); // named logins (ciphertext only), see /api/saved-logins
   const [enterpriseDashboard, setEnterpriseDashboard] = useState(null);
 
   const [scopeForm, setScopeForm] = useState(INITIAL_SCOPE_FORM);
@@ -428,7 +436,7 @@ export default function App() {
       setIsAuthenticated(false);
       setAutoLogin('pending'); // try an automatic session again before showing the login form
     };
-    const onHash = () => setTab(getTabFromHash());
+    const onHash = () => { setTab(getTabFromHash()); setInspectId(getInspectIdFromHash()); };
     window.addEventListener('zeno:unauthorized', onUnauth);
     window.addEventListener('hashchange', onHash);
     return () => {
@@ -436,6 +444,30 @@ export default function App() {
       window.removeEventListener('hashchange', onHash);
     };
   }, []);
+
+  async function loadSavedLogins() {
+    try {
+      const data = await apiFetch('/api/saved-logins');
+      setSavedLogins(Array.isArray(data?.logins) ? data.logins : []);
+    } catch (err) {
+      setSavedLogins([]);
+      setMessage({ type: 'error', text: `Saved logins could not be loaded: ${err.message}` });
+    }
+  }
+  useEffect(() => {
+    if (isAuthenticated && tab === 'start') loadSavedLogins();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, tab]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !inspectId) return undefined;
+    let cancelled = false;
+    apiFetch(`/api/scans/${encodeURIComponent(inspectId)}`)
+      .then((detail) => { if (!cancelled) setPageScan(detail); })
+      .catch((err) => { if (!cancelled) { setPageScan({ error: inspectId }); setMessage({ type: 'error', text: err.message }); } });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, inspectId]);
 
   // When a scan finishes, refresh the heavy analytics immediately (instead of waiting for the
   // 30s cycle) so every dashboard shows the new results, and refresh an open Inspect drawer.
@@ -1010,6 +1042,17 @@ export default function App() {
     }
   }
 
+  // Scan History opens the results as a page of their own (#/history/scan/<id>), so the page
+  // can be bookmarked, opened in a new browser tab, and left with the browser's Back button.
+  function openScanPage(id) {
+    const s = (scans || []).find((x) => x.id === id);
+    if (s && isActiveScan(s)) {
+      setMessage({ type: 'info', text: `Scan ${id} is still ${String(s.status).toLowerCase()}. Results open when it finishes.` });
+      return;
+    }
+    window.location.hash = `#/history/scan/${encodeURIComponent(id)}`;
+  }
+
   async function inspectScan(id) {
     const running = (scans || []).find((s) => s.id === id);
     if (running && isActiveScan(running)) {
@@ -1022,28 +1065,6 @@ export default function App() {
       setSelectedScan(detail);
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
-    }
-  }
-
-  async function handleRescan(id) {
-    setMessage(null);
-    const scannerId = await chooseScanner({ title: `Which scanner should scan ${id} again?` });
-    if (scannerId === false) return;
-    setRescanningId(id);
-    try {
-      const created = await apiFetch(`/api/scans/${id}/rescan`, {
-        method: 'POST',
-        body: JSON.stringify(scannerId ? { scanner_id: scannerId } : {}),
-      });
-      setMessage({
-        type: 'ok',
-        text: `Request Created (${created.id}) from scan ${id} for ${created.host}:${created.port}.`,
-      });
-      await loadAll();
-    } catch (err) {
-      setMessage({ type: 'error', text: err.message });
-    } finally {
-      setRescanningId('');
     }
   }
 
@@ -1068,24 +1089,6 @@ export default function App() {
     }
   }
 
-  // Repeat a run daily / weekly / monthly. The server's scheduler queues it (services/scheduleRunner.js).
-  async function handleCreateSchedule(run, { frequency, firstRunAt }) {
-    const scannerId = await chooseScanner({ title: `Which scanner should run ${run.app} ${run.label} on schedule?`, detail: `${run.scanIds.length} target(s) will be scanned ${frequency}.` });
-    if (scannerId === false) return false;
-    try {
-      const created = await apiFetch('/api/enterprise/schedules', {
-        method: 'POST',
-        body: JSON.stringify({ run_key: run.key, scan_ids: run.scanIds, frequency, first_run_at: firstRunAt, ...(scannerId ? { scanner_id: scannerId } : {}) }),
-      });
-      setSchedules((prev) => [created, ...prev]);
-      setMessage({ type: 'ok', text: `${run.app} ${run.label} will be scanned ${frequency}. First run: ${new Date(created.next_run_at).toLocaleString()}.` });
-      return true;
-    } catch (err) {
-      setMessage({ type: 'error', text: err.message });
-      return false;
-    }
-  }
-
   async function handleStopSchedule(schedule, label) {
     if (!window.confirm(`Stop the ${schedule.frequency} schedule for ${label}? Runs already made are kept.`)) return;
     try {
@@ -1097,62 +1100,75 @@ export default function App() {
     }
   }
 
-  // Scan every target of a run again, as one new run that points back to this one.
-  async function handleRescanRun(runKey, scanIds, label) {
-    setMessage(null);
-    const scannerId = await chooseScanner({ title: `Which scanner should scan ${label} again?`, detail: `${scanIds.length} target(s) will be scanned again as one new run. Pick the scanner inside the network of the targets.` });
-    if (scannerId === false) return;
-    setRescanningId(runKey);
-    try {
-      const res = await apiFetch('/api/scans/rescan-run', {
-        method: 'POST',
-        body: JSON.stringify({ scan_ids: scanIds, ...(scannerId ? { scanner_id: scannerId } : {}) }),
-      });
-      setMessage({ type: 'ok', text: `${label}: ${res.queued?.length || scanIds.length} target(s) queued again as a new run. The earlier run is kept in the history.` });
-      await loadAll();
-    } catch (err) {
-      setMessage({ type: 'error', text: err.message });
-    } finally {
-      setRescanningId('');
-    }
-  }
-
-  // Scan one host again with a read-only login. A typed password / key is encrypted here,
-  // in the browser, for the online scanner; only the ciphertext and the username are sent.
-  async function handleRescanWithLogin(scanId, f) {
+  // Scan discovered hosts again with one read-only login. A typed password / key is encrypted here,
+  // in the browser, for the scanner; only the ciphertext and the username are sent (and saved, when
+  // the user names the login). targets: [{ scanId, host, asset_type }].
+  async function handleLoginScan(targets, f) {
     setMessage(null);
     try {
-      if (!scanId) throw new Error('No earlier scan found for this host.');
-      const typed = f.method !== 'scanner';
-      const scannerId = await chooseScanner({
-        title: `Which scanner should log in to ${f.host}?`,
-        detail: typed ? 'The login is encrypted for the scanner you pick; only that scanner can open it.' : `The login "${f.savedName}" must be saved on the scanner you pick.`,
-        requireKey: typed,
-      });
-      if (scannerId === false) return false;
-      const login = {};
-      if (f.system === 'windows') login.host_os = 'windows';
-      if (f.system === 'device') login.device_os = f.deviceOs;
-      if (f.method === 'scanner') {
-        login.ssh_credential = f.savedName;
-      } else {
-        const key = getLoginKey(scannerId);
-        if (!key) throw new Error(scannerId ? `Scanner ${scannerId} cannot take a typed login (it is offline or too old).` : 'No scanner is online to encrypt the login for. Start the scanner and try again.');
-        const secret = { username: f.username, port: f.port || 22, ...(f.method === 'key' ? { private_key: f.secret } : { password: f.secret }) };
-        login.ssh_login_enc = await encryptForScanner(key.pem, key.keyId, secret);
-        login.ssh_login_user = f.username;
+      const list = (targets || []).filter((t) => t.scanId && t.host);
+      if (!list.length) throw new Error('Choose at least one host that has an earlier scan.');
+      const typed = f.method === 'password' || f.method === 'key';
+      const savedApp = f.method === 'saved' ? savedLogins.find((l) => l.id === f.savedLoginId) : null;
+      if (f.method === 'saved' && !savedApp) throw new Error('Choose a saved login.');
+      if (savedApp && !savedApp.usable) throw new Error(`Login "${savedApp.name}" cannot be used: scanner ${savedApp.scanner_id} has a new key or is unknown. Delete it and save it again.`);
+      const hostLabel = list.length === 1 ? list[0].host : `${list.length} hosts`;
+      let scannerId = savedApp ? savedApp.scanner_id : null;
+      if (!savedApp) {
+        scannerId = await chooseScanner({
+          title: `Which scanner should log in to ${hostLabel}?`,
+          detail: typed ? 'The login is encrypted for the scanner you pick; only that scanner can open it.' : `The login "${f.scannerLogin}" must be set up on the scanner you pick.`,
+          requireKey: typed,
+        });
+        if (scannerId === false) return false;
       }
-      const created = await apiFetch(`/api/scans/${scanId}/rescan-with-login`, {
-        method: 'POST',
-        body: JSON.stringify({ host: f.host, asset_type: f.asset_type, login, ...(scannerId ? { scanner_id: scannerId } : {}) }),
-      });
-      setMessage({ type: 'ok', text: `Scan ${created.id} queued for ${created.host} with the login. Results appear here when it finishes.` });
+      const body = {
+        targets: list.map((t) => ({ scan_id: t.scanId, host: t.host, asset_type: t.asset_type })),
+        ...(scannerId ? { scanner_id: scannerId } : {}),
+      };
+      if (savedApp) {
+        body.saved_login_id = savedApp.id;
+      } else {
+        body.system = f.system;
+        if (f.system === 'device') body.device_os = f.deviceOs;
+        if (f.method === 'scanner') {
+          body.login = { ssh_credential: f.scannerLogin };
+        } else {
+          const key = getLoginKey(scannerId);
+          if (!key) throw new Error(scannerId ? `Scanner ${scannerId} cannot take a typed login (it is offline or too old).` : 'No scanner is online to encrypt the login for. Start the scanner and try again.');
+          const secret = { username: f.username, port: f.port || 22, ...(f.method === 'key' ? { private_key: f.secret } : { password: f.secret }) };
+          const enc = await encryptForScanner(key.pem, key.keyId, secret);
+          body.login = { ssh_login_enc: enc, ssh_login_user: f.username };
+          if (f.saveAs) {
+            await apiFetch('/api/saved-logins', {
+              method: 'POST',
+              body: JSON.stringify({ name: f.saveAs, scanner_id: key.scanner, system: f.system, device_os: f.system === 'device' ? f.deviceOs : undefined, ssh_login_enc: enc, ssh_login_user: f.username }),
+            });
+            await loadSavedLogins();
+          }
+        }
+      }
+      const res = await apiFetch('/api/scans/login-scan', { method: 'POST', body: JSON.stringify(body) });
+      const skipped = res.failed?.length ? ` ${res.failed.length} skipped: ${res.failed.slice(0, 3).map((x) => `${x.host} (${x.error})`).join('; ')}` : '';
+      setMessage({ type: res.failed?.length ? 'error' : 'ok', text: `${res.queued.length} host(s) queued with the login. Results appear here when the scans finish.${skipped}` });
       await loadAll();
+      if (savedApp) loadSavedLogins();
       return true;
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
       return false;
     }
+  }
+
+  async function handleDeleteSavedLogin(login) {
+    if (!window.confirm(`Delete the saved login "${login.name}"? Scans that already ran keep their results.`)) return;
+    try {
+      await apiFetch(`/api/saved-logins/${encodeURIComponent(login.id)}`, { method: 'DELETE' });
+      setMessage({ type: 'ok', text: `Saved login "${login.name}" deleted.` });
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    }
+    await loadSavedLogins();
   }
 
   function loadScanIntoForm(scan) {
@@ -1217,7 +1233,7 @@ export default function App() {
     return (
       <div className="login-shell">
         <div className="login-card">
-          <img src="/zeno-logo.png" alt="ZENO Quantum Clarity" className="login-logo" />
+          <img src="/zeno-logo.png" alt="ZENO Post Quantum Clarity" className="login-logo" />
           <h1 style={{ fontSize: 22, textAlign: 'center', marginBottom: 4 }}>Sign in</h1>
           <p className="muted" style={{ textAlign: 'center', marginBottom: 16 }}>
             Enter your administrator credentials to manage scans and risks.
@@ -1407,7 +1423,9 @@ export default function App() {
             startingScopes={startingScopes}
             onStartScopes={handleStartSavedScopes}
             onDeleteScope={handleDeleteScope}
-            onRescanWithLogin={handleRescanWithLogin}
+            onLoginScan={handleLoginScan}
+            savedLogins={savedLogins}
+            onDeleteSavedLogin={handleDeleteSavedLogin}
             scans={scans}
             assets={assets}
             workers={workers}
@@ -1417,14 +1435,27 @@ export default function App() {
           />
         )}
 
-        {tab === 'history' && (
+        {tab === 'history' && inspectId && (
+          pageScan?.id === inspectId ? (
+            <ScanInspectDrawer
+              asPage
+              selectedScan={pageScan}
+              onClose={() => { window.location.hash = '#/history'; }}
+              apiDownload={apiDownload}
+              setMessage={setMessage}
+            />
+          ) : (
+            <div className="isx-page-wait">{pageScan?.error === inspectId ? 'This scan could not be opened.' : 'Loading the scan…'} <a href="#/history">Back to Scan History</a></div>
+          )
+        )}
+
+        {tab === 'history' && !inspectId && (
           <ScanHistoryPage
             scans={historyScans}
             hasOlderScans={hasOlderScans}
             loadingOlder={loadingOlder}
             loadOlderScans={loadOlderScans}
             schedules={schedules}
-            handleCreateSchedule={handleCreateSchedule}
             handleStopSchedule={handleStopSchedule}
             historySearch={historySearch}
             setHistorySearch={setHistorySearch}
@@ -1434,10 +1465,7 @@ export default function App() {
             setHistoryPage={setHistoryPage}
             historyPageSize={historyPageSize}
             setHistoryPageSize={setHistoryPageSize}
-            rescanningId={rescanningId}
-            inspectScan={inspectScan}
-            handleRescan={handleRescan}
-            handleRescanRun={handleRescanRun}
+            inspectScan={openScanPage}
             handleStopScans={handleStopScans}
             stoppingKey={stoppingKey}
             loadScanIntoForm={loadScanIntoForm}

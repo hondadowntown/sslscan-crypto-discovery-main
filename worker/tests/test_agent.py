@@ -146,9 +146,14 @@ def test_cbom_and_secret_sanitization() -> None:
     from cryptoinv_agent.config import DEFAULT_PORT_PROTOCOL_MAP
 
     obs = build_observations("job-cbom", [ev], detect_external_tools())
-    assert len(obs) == 1
-    assert obs[0].claim_type == "negotiated"
-    assert obs[0].function == "cipher"
+    # One negotiated suite is recorded as the protocol version, the suite and its parts (cipher, hash).
+    assert {(o.function, o.algorithm) for o in obs} == {
+        ("protocol_version", "TLSv1.3"),
+        ("cipher", "TLS_AES_256_GCM_SHA384"),
+        ("symmetric", "AES-256-GCM"),
+        ("hash", "SHA-384"),
+    }
+    assert all(o.claim_type == "negotiated" for o in obs)
 
     atype, conf, _ = classify_asset_type(22, DEFAULT_PORT_PROTOCOL_MAP)
     assert atype == "ssh_server"
@@ -630,8 +635,10 @@ def test_local_fixture_servers_integration(tmp_path: Path) -> None:
         assert validate_cbom_17(cbom) == []
         assert len(cbom["components"]) >= 1
         cov = json.loads((bundle / "context" / "coverage.json").read_text(encoding="utf-8"))
-        assert cov["live_assets"] == 2
-        assert cov["not_live"] == 1
+        # The closed port answers with a TCP RST, so its host counts as live with no crypto service.
+        assert cov["live_assets"] == 3
+        assert cov["not_live"] == 0
+        assert cov["assets_without_crypto_services"] >= 1
         log_lines = [ln for ln in (bundle / "logs" / "redacted-run.log").read_text(encoding="utf-8").splitlines() if ln.strip()]
         assert all(json.loads(ln)["run_id"] == "intjob1" for ln in log_lines)
     finally:

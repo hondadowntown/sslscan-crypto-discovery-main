@@ -169,6 +169,23 @@ export async function ensureSchema() {
       last_started_at DATETIME(3) NULL,
       INDEX idx_scopes_created (created_at DESC)
     ) ENGINE=InnoDB`,
+    // Named read-only logins. enc_json is the login encrypted in the browser for one scanner (key_id);
+    // the app never holds the password or private key in clear text.
+    `CREATE TABLE IF NOT EXISTS saved_logins (
+      id VARCHAR(64) PRIMARY KEY,
+      name VARCHAR(64) NOT NULL,
+      scanner_id VARCHAR(128) NOT NULL,
+      key_id VARCHAR(32) NOT NULL,
+      platform VARCHAR(16) NOT NULL,
+      device_os VARCHAR(64) NULL,
+      username VARCHAR(64) NULL,
+      enc_json JSON NOT NULL,
+      created_by VARCHAR(128) NULL,
+      created_at DATETIME(3) NOT NULL,
+      last_used_at DATETIME(3) NULL,
+      use_count INT NOT NULL DEFAULT 0,
+      UNIQUE KEY uq_saved_logins_name (name)
+    ) ENGINE=InnoDB`,
     `CREATE TABLE IF NOT EXISTS worker_logs (
       id BIGINT AUTO_INCREMENT PRIMARY KEY,
       worker_id VARCHAR(128) NOT NULL,

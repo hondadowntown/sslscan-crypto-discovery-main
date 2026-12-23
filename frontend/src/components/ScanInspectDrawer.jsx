@@ -381,7 +381,8 @@ function Summary({ v, scan, onTab }) {
   );
 }
 
-export default function ScanInspectDrawer({ selectedScan, onClose, apiDownload, setMessage }) {
+// asPage: shown as a page of its own (Scan History → Inspect) instead of a drawer over the page.
+export default function ScanInspectDrawer({ selectedScan, onClose, apiDownload, setMessage, asPage = false }) {
   const [workspace, setWorkspace] = useState(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('summary');
@@ -399,10 +400,11 @@ export default function ScanInspectDrawer({ selectedScan, onClose, apiDownload, 
   }, [selectedScan?.id]);
 
   useEffect(() => {
+    if (asPage) return undefined; // on a page, Escape must not leave the page
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, asPage]);
 
   const result = selectedScan?.result || null;
   const v = useMemo(() => buildView(workspace, result), [workspace, result]);
@@ -485,9 +487,8 @@ export default function ScanInspectDrawer({ selectedScan, onClose, apiDownload, 
     );
   }
 
-  return (
-    <div className="drawer-backdrop" onClick={onClose}>
-      <div className="drawer isx-drawer" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Scan ${scan.id}`}>
+  const content = (
+    <>
         <header className="isx-head">
           <div className="isx-head-main">
             <div className="isx-head-tags">
@@ -502,7 +503,11 @@ export default function ScanInspectDrawer({ selectedScan, onClose, apiDownload, 
               {scan.created_at ? ` · ${new Date(scan.created_at).toLocaleString()}` : ''}
             </p>
           </div>
-          <button type="button" className="isx-close" onClick={onClose} aria-label="Close">✕</button>
+          {asPage ? (
+            <button type="button" className="esx-btn-ghost isx-back" onClick={onClose}>← Scan History</button>
+          ) : (
+            <button type="button" className="isx-close" onClick={onClose} aria-label="Close">✕</button>
+          )}
         </header>
 
         <nav className="isx-tabs">
@@ -517,6 +522,16 @@ export default function ScanInspectDrawer({ selectedScan, onClose, apiDownload, 
         </nav>
 
         <div className="isx-body" key={tab}>{body}</div>
+    </>
+  );
+
+  if (asPage) {
+    return <section className="isx-page" aria-label={`Scan ${scan.id}`}>{content}</section>;
+  }
+  return (
+    <div className="drawer-backdrop" onClick={onClose}>
+      <div className="drawer isx-drawer" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Scan ${scan.id}`}>
+        {content}
       </div>
     </div>
   );

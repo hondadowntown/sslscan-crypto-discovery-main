@@ -55,7 +55,19 @@ const NEEDS = {
   },
 };
 
-const EMPTY_LOGIN = { system: 'linux', deviceType: 'Firewall', deviceOs: '', method: 'password', username: '', secret: '', port: 22, savedName: '' };
+const EMPTY_LOGIN = {
+  system: 'linux', deviceType: 'Firewall', deviceOs: '', method: 'password', username: '', secret: '', port: 22,
+  save: false, saveAs: '', savedLoginId: '', scannerLogin: '',
+};
+const SYSTEM_LABEL = { linux: 'Linux', windows: 'Windows', device: 'Network device' };
+const NO_TYPE = ['Subnet', 'Auto-detect', 'Unknown', 'Network', ''];
+
+// Host type to send with the login scan: the login's system decides, the discovered type is kept where it fits.
+function assetTypeFor(host, login) {
+  if (login.system === 'device') return login.deviceType;
+  if (login.system === 'windows') return 'Server';
+  return NO_TYPE.includes(String(host.type || '')) ? 'Server' : host.type;
+}
 
 function guessSystem(type) {
   const t = String(type || '').toLowerCase();
@@ -72,16 +84,20 @@ export default function StartScansPage({
   startingScopes,
   onStartScopes,
   onDeleteScope,
-  onRescanWithLogin,
+  onLoginScan,
+  savedLogins = [],
+  onDeleteSavedLogin,
   inspectScan,
   navigate,
 }) {
   const [activeId, setActiveId] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
-  const [target, setTarget] = useState(null); // host chosen for a login re-scan
+  const [picked, setPicked] = useState([]); // hosts chosen for a login scan
+  const [panelOpen, setPanelOpen] = useState(false);
   const [login, setLogin] = useState(EMPTY_LOGIN);
   const [sending, setSending] = useState(false);
   const [hostQuery, setHostQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
 
   const views = useMemo(
     () => (savedScopes || []).map((s) => buildScopeView(s, scans, assets)),
@@ -91,9 +107,10 @@ export default function StartScansPage({
   const scanned = (v) => Boolean(v?.latestScan) || String(v?.scope.status || '').toLowerCase() === 'started';
   const startable = views.filter((v) => !scanned(v));
 
-  useEffect(() => { setTarget(null); setHostQuery(''); }, [view?.scope.id]);
+  useEffect(() => { setPicked([]); setPanelOpen(false); setHostQuery(''); setTypeFilter(''); }, [view?.scope.id]);
 
-  const savedLogins = useMemo(() => {
+  // Logins kept in config/credentials.json on a scanner (names only; the secret stays on the scanner).
+  const scannerLogins = useMemo(() => {
     const names = new Set();
     for (const w of workers || []) for (const n of w.metadata?.ssh_credentials || []) names.add(n);
     return [...names];
@@ -110,14 +127,30 @@ export default function StartScansPage({
       .map((t) => ({ host: t.address, name: t.name, type: t.type, ports: [], posture: 'notls', login: { state: 'none' }, scanId: t.scan.id }));
   }, [view]);
   const q = hostQuery.trim().toLowerCase();
-  const shownHosts = hosts.filter((h) => !q || [h.host, h.name, h.type].some((v) => String(v).toLowerCase().includes(q)));
+  const hostTypes = useMemo(() => [...new Set(hosts.map((h) => h.type || 'Unknown'))].sort(), [hosts]);
+  const shownHosts = hosts.filter((h) => (!typeFilter || (h.type || 'Unknown') === typeFilter)
+    && (!q || [h.host, h.name, h.type].some((v) => String(v).toLowerCase().includes(q))));
   const withLogin = hosts.filter((h) => h.login?.state === 'ok').length;
+  const targets = hosts.filter((h) => picked.includes(h.host));
+  const allShownPicked = shownHosts.length > 0 && shownHosts.every((h) => picked.includes(h.host));
 
-  const pickHost = (h) => {
-    setTarget(h);
-    setLogin({ ...EMPTY_LOGIN, system: guessSystem(h.type), savedName: savedLogins[0] || '' });
+  const openPanel = (list) => {
+    const first = list[0];
+    setPicked(list.map((h) => h.host));
+    setLogin((l) => ({ ...EMPTY_LOGIN, system: first ? guessSystem(first.type) : l.system, scannerLogin: scannerLogins[0] || '' }));
+    setPanelOpen(true);
   };
+  const togglePick = (h) => setPicked((p) => (p.includes(h.host) ? p.filter((x) => x !== h.host) : [...p, h.host]));
+  const togglePickShown = () => setPicked((p) => (allShownPicked
+    ? p.filter((x) => !shownHosts.some((h) => h.host === x))
+    : [...new Set([...p, ...shownHosts.map((h) => h.host)])]));
+  const closePanel = () => { setPanelOpen(false); setLogin(EMPTY_LOGIN); };
   const set = (patch) => setLogin((l) => ({ ...l, ...patch }));
+  const chosenSaved = savedLogins.find((l) => l.id === login.savedLoginId) || null;
+  const pickSaved = (id) => {
+    const sl = savedLogins.find((l) => l.id === id);
+    set({ savedLoginId: id, ...(sl ? { system: sl.system, deviceOs: sl.device_os || '' } : {}) });
+  };
 
   // The scan the new one is based on: the host's own scan, or the scope scan that covered it.
   const baseScanId = (h) => {
@@ -126,30 +159,36 @@ export default function StartScansPage({
     return view?.latestScan?.id;
   };
 
-  const canSend = target && !sending && (
-    login.method === 'scanner'
-      ? Boolean(login.savedName.trim())
-      : Boolean(login.username.trim() && login.secret.trim() && (login.method === 'key' || login.secret.length > 0))
+  const saveNameOk = !login.save || /^[A-Za-z0-9._-]{2,64}$/.test(login.saveAs.trim());
+  const canSend = panelOpen && targets.length > 0 && !sending && (
+    login.method === 'saved'
+      ? Boolean(chosenSaved?.usable)
+      : login.method === 'scanner'
+        ? Boolean(login.scannerLogin.trim())
+        : Boolean(login.username.trim() && login.secret.trim() && saveNameOk)
   ) && (login.system !== 'device' || login.deviceOs);
 
   const send = async () => {
     if (!canSend) return;
     setSending(true);
     try {
-      const ok = await onRescanWithLogin(baseScanId(target), {
-        host: target.host,
-        asset_type: login.system === 'device' ? login.deviceType : login.system === 'windows' ? 'Server' : (['Subnet', 'Auto-detect', 'Unknown', 'Network'].includes(target.type) ? 'Server' : target.type),
-        system: login.system,
-        deviceOs: login.deviceOs,
-        method: login.method,
-        username: login.username.trim(),
-        secret: login.secret,
-        port: Number(login.port) || 22,
-        savedName: login.savedName.trim(),
-      });
+      const ok = await onLoginScan(
+        targets.map((h) => ({ scanId: baseScanId(h), host: h.host, asset_type: assetTypeFor(h, login) })),
+        {
+          system: login.system,
+          deviceOs: login.deviceOs,
+          method: login.method,
+          username: login.username.trim(),
+          secret: login.secret,
+          port: Number(login.port) || 22,
+          saveAs: login.save ? login.saveAs.trim() : '',
+          savedLoginId: login.savedLoginId,
+          scannerLogin: login.scannerLogin.trim(),
+        },
+      );
       if (ok) {
-        setTarget(null);
-        setLogin(EMPTY_LOGIN);
+        setPicked([]);
+        closePanel();
       }
     } finally {
       setSending(false);
@@ -295,18 +334,35 @@ export default function StartScansPage({
               <>
                 <div className="rsx-hosts-head">
                   <span className="csx-sub">Hosts found · {withLogin} of {hosts.length} scanned with a login</span>
-                  <input className="arx-search" type="search" placeholder="Search host…" value={hostQuery} onChange={(e) => setHostQuery(e.target.value)} />
+                  <div className="rsx-hosts-tools">
+                    <select className="rsx-filter" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} aria-label="Filter by type">
+                      <option value="">All types ({hosts.length})</option>
+                      {hostTypes.map((t) => <option key={t} value={t}>{t} ({hosts.filter((h) => (h.type || 'Unknown') === t).length})</option>)}
+                    </select>
+                    <input className="arx-search" type="search" placeholder="Search host…" value={hostQuery} onChange={(e) => setHostQuery(e.target.value)} />
+                    <button type="button" className="esx-btn-primary rsx-bulk" disabled={!targets.length} onClick={() => openPanel(targets)}>
+                      Add login to selected ({targets.length})
+                    </button>
+                  </div>
                 </div>
                 <div className="arx-table">
                   <table>
                     <thead>
-                      <tr><th>Host</th><th>Type</th><th>Key exchange</th><th>Login</th><th /></tr>
+                      <tr>
+                        <th className="rsx-check">
+                          <input type="checkbox" checked={allShownPicked} disabled={!shownHosts.length} onChange={togglePickShown} aria-label="Select all shown hosts" />
+                        </th>
+                        <th>Host</th><th>Type</th><th>Key exchange</th><th>Login</th><th />
+                      </tr>
                     </thead>
                     <tbody>
                       {shownHosts.length === 0 ? (
-                        <tr><td colSpan={5} className="arx-empty">{hosts.length ? 'No host matches.' : 'The scan found no hosts.'}</td></tr>
+                        <tr><td colSpan={6} className="arx-empty">{hosts.length ? 'No host matches.' : 'The scan found no hosts.'}</td></tr>
                       ) : shownHosts.map((h) => (
-                        <tr key={h.host} className={target?.host === h.host ? 'rsx-row-on' : ''}>
+                        <tr key={h.host} className={picked.includes(h.host) ? 'rsx-row-on' : ''}>
+                          <td className="rsx-check">
+                            <input type="checkbox" checked={picked.includes(h.host)} onChange={() => togglePick(h)} aria-label={`Select ${h.host}`} />
+                          </td>
                           <td><button type="button" className="rsx-host" title="Open the scan results" onClick={() => inspectScan(h.scanId)}>{h.host}</button><small className="rsx-name">{[h.name, h.ports.length ? `ports ${h.ports.join(', ')}` : ''].filter(Boolean).join(' · ')}</small></td>
                           <td>{h.type}</td>
                           <td><span className={`arx-pill ${POSTURE[h.posture].cls}`}>{h.posture === 'pqc' ? h.groups[0] : POSTURE[h.posture].label}</span></td>
@@ -316,7 +372,7 @@ export default function StartScansPage({
                             {(!h.login || h.login.state === 'none') && <span className="rsx-login">No login</span>}
                           </td>
                           <td className="rsx-actions">
-                            <button type="button" className="rsx-add" onClick={() => pickHost(h)}>
+                            <button type="button" className="rsx-add" onClick={() => openPanel([h])}>
                               {h.login?.state === 'ok' ? 'Scan again' : h.login?.state === 'failed' ? 'Fix login' : '+ Add login'}
                             </button>
                           </td>
@@ -333,15 +389,29 @@ export default function StartScansPage({
         {/* Login panel */}
         <section className="esx-card">
           <div className="esx-head">
-            <h3>{target ? 'Scan again with a login' : 'Read-only login'}</h3>
+            <h3>{panelOpen ? `Scan ${targets.length === 1 ? 'again' : `${targets.length} hosts`} with a login` : 'Read-only login'}</h3>
           </div>
           <div className="csx-body">
-            {!target ? (
+            {!panelOpen || !targets.length ? (
               <>
                 <p className="rsx-p">
                   A scan without a login sees only what the network shows. A <strong>read-only</strong> login lets the
-                  scanner also read the host&apos;s crypto settings. Pick a host and press <strong>+ Add login</strong>.
+                  scanner also read the host&apos;s crypto settings. Press <strong>+ Add login</strong> on a host, or tick
+                  several hosts (filter by type, e.g. all Linux servers) and press <strong>Add login to selected</strong>.
                 </p>
+                {savedLogins.length > 0 && (
+                  <div className="rsx-adds">
+                    <strong>Saved logins</strong>
+                    <ul className="rsx-saved">
+                      {savedLogins.map((l) => (
+                        <li key={l.id}>
+                          <span><b>{l.name}</b> · {SYSTEM_LABEL[l.system] || l.system}{l.device_os ? ` (${l.device_os})` : ''} · {l.username || 'user'} · scanner {l.scanner_id}{l.usable ? '' : ' · needs to be saved again'}</span>
+                          <button type="button" className="arx-link rsx-danger" onClick={() => onDeleteSavedLogin(l)}>Delete</button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 {SYSTEMS.map((s) => (
                   <div className="rsx-adds" key={s.id}>
                     <strong>{s.id === 'device' ? 'VPN, firewall or router' : s.label}: a login adds</strong>
@@ -352,15 +422,27 @@ export default function StartScansPage({
             ) : (
               <>
                 <div className="rsx-target-box">
-                  <code>{target.host}</code>
-                  <span>{target.type}{target.name ? ` · ${target.name}` : ''}</span>
-                  <button type="button" className="arx-link" onClick={() => setTarget(null)}>Cancel</button>
+                  {targets.length === 1 ? (
+                    <>
+                      <code>{targets[0].host}</code>
+                      <span>{targets[0].type}{targets[0].name ? ` · ${targets[0].name}` : ''}</span>
+                    </>
+                  ) : (
+                    <span className="rsx-chips">
+                      {targets.slice(0, 6).map((h) => <code key={h.host}>{h.host}</code>)}
+                      {targets.length > 6 && <em>+{targets.length - 6} more</em>}
+                    </span>
+                  )}
+                  <button type="button" className="arx-link" onClick={closePanel}>Cancel</button>
                 </div>
+                {targets.length > 1 && new Set(targets.map((h) => h.type || 'Unknown')).size > 1 && (
+                  <small className="rsx-hint">These hosts have different types. One login is used on all of them; filter by type to send the right login to each group.</small>
+                )}
 
-                <label className="rsx-label">System on this host</label>
+                <label className="rsx-label">System on {targets.length === 1 ? 'this host' : 'these hosts'}</label>
                 <div className="esx-seg esx-seg-sm">
                   {SYSTEMS.map((s) => (
-                    <button key={s.id} type="button" className={login.system === s.id ? 'is-on' : ''} onClick={() => set({ system: s.id })}>{s.label}</button>
+                    <button key={s.id} type="button" disabled={login.method === 'saved'} className={login.system === s.id ? 'is-on' : ''} onClick={() => set({ system: s.id })}>{s.label}</button>
                   ))}
                 </div>
 
@@ -372,7 +454,7 @@ export default function StartScansPage({
                       </select>
                     </label>
                     <label><span>Device OS *</span>
-                      <select value={login.deviceOs} onChange={(e) => set({ deviceOs: e.target.value })}>
+                      <select value={login.deviceOs} disabled={login.method === 'saved'} onChange={(e) => set({ deviceOs: e.target.value })}>
                         <option value="">Choose…</option>
                         {DEVICE_OS.map((d) => <option key={d}>{d}</option>)}
                       </select>
@@ -389,24 +471,48 @@ export default function StartScansPage({
 
                 <label className="rsx-label">Login</label>
                 <div className="esx-seg esx-seg-sm">
-                  {[['password', 'Password'], ['key', 'Private key'], ['scanner', 'Saved on scanner']].map(([id, lb]) => (
-                    <button key={id} type="button" className={login.method === id ? 'is-on' : ''} onClick={() => set({ method: id, secret: '' })}>{lb}</button>
+                  {[['password', 'Password'], ['key', 'Private key'], ['saved', `Saved login${savedLogins.length ? ` (${savedLogins.length})` : ''}`], ['scanner', 'On scanner']].map(([id, lb]) => (
+                    <button key={id} type="button" className={login.method === id ? 'is-on' : ''} onClick={() => (id === 'saved' && savedLogins[0] ? setLogin((l) => {
+                      const sl = savedLogins.find((x) => x.id === l.savedLoginId) || savedLogins[0];
+                      return { ...l, method: id, secret: '', savedLoginId: sl.id, system: sl.system, deviceOs: sl.device_os || '' };
+                    }) : set({ method: id, secret: '' }))}>{lb}</button>
                   ))}
                 </div>
 
-                {login.method === 'scanner' ? (
+                {login.method === 'saved' ? (
                   <div className="csx-fields">
-                    <label className="csx-wide"><span>Login name on the scanner</span>
+                    <label className="csx-wide"><span>Saved login</span>
                       {savedLogins.length ? (
-                        <select value={login.savedName} onChange={(e) => set({ savedName: e.target.value })}>
-                          {savedLogins.map((n) => <option key={n}>{n}</option>)}
+                        <select value={login.savedLoginId} onChange={(e) => pickSaved(e.target.value)}>
+                          {savedLogins.map((l) => (
+                            <option key={l.id} value={l.id} disabled={!l.usable}>
+                              {l.name} · {l.username || 'user'} · {SYSTEM_LABEL[l.system] || l.system}{l.usable ? '' : ' (save again)'}
+                            </option>
+                          ))}
                         </select>
                       ) : (
-                        <input value={login.savedName} onChange={(e) => set({ savedName: e.target.value })} placeholder="e.g. linux-ro" />
+                        <input disabled value="" placeholder="No saved logins yet" />
                       )}
                     </label>
                     <small className="rsx-hint csx-wide">
-                      {savedLogins.length ? 'Logins set up in config/credentials.json on the scanner.' : 'No saved logins reported by the scanner. Add one to config/credentials.json on the scanner machine (see credentials.json.example).'}
+                      {chosenSaved
+                        ? `Encrypted for scanner ${chosenSaved.scanner_id}; that scanner runs these scans. Used ${chosenSaved.use_count} time(s).`
+                        : 'Type a password or key once and tick "Save this login as" to reuse it on other hosts.'}
+                    </small>
+                  </div>
+                ) : login.method === 'scanner' ? (
+                  <div className="csx-fields">
+                    <label className="csx-wide"><span>Login name on the scanner</span>
+                      {scannerLogins.length ? (
+                        <select value={login.scannerLogin} onChange={(e) => set({ scannerLogin: e.target.value })}>
+                          {scannerLogins.map((n) => <option key={n}>{n}</option>)}
+                        </select>
+                      ) : (
+                        <input value={login.scannerLogin} onChange={(e) => set({ scannerLogin: e.target.value })} placeholder="e.g. linux-ro" />
+                      )}
+                    </label>
+                    <small className="rsx-hint csx-wide">
+                      {scannerLogins.length ? 'Logins set up in config/credentials.json on the scanner. The secret never leaves the scanner.' : 'No logins reported by the scanner. Add one to config/credentials.json on the scanner machine (see credentials.json.example).'}
                     </small>
                   </div>
                 ) : (
@@ -424,16 +530,22 @@ export default function StartScansPage({
                         <input type="password" value={login.secret} onChange={(e) => set({ secret: e.target.value })} autoComplete="new-password" />
                       )}
                     </label>
+                    <label className="csx-wide rsx-save">
+                      <input type="checkbox" checked={login.save} onChange={(e) => set({ save: e.target.checked, saveAs: login.saveAs || `${login.system}-readonly` })} />
+                      <span>Save this login as</span>
+                      <input value={login.saveAs} disabled={!login.save} onChange={(e) => set({ saveAs: e.target.value })} placeholder={`${login.system}-readonly`} />
+                    </label>
+                    {!saveNameOk && <small className="rsx-hint csx-wide rsx-danger">Name: 2–64 letters, digits, dots, dashes or underscores.</small>}
                     <small className="rsx-hint csx-wide">
                       {loginKey
-                        ? `Encrypted here in the browser for scanner ${loginKey.scanner}; only that scanner can read it.`
-                        : 'No scanner is online to encrypt the login for. Start the scanner first, or use a login saved on the scanner.'}
+                        ? `Encrypted here in the browser for scanner ${loginKey.scanner}; only that scanner can read it. A saved login keeps only this encrypted copy.`
+                        : 'No scanner is online to encrypt the login for. Start the scanner first, or use a saved login.'}
                     </small>
                   </div>
                 )}
 
-                <button type="button" className="esx-btn-primary rsx-send" disabled={!canSend || (login.method !== 'scanner' && !loginKey)} onClick={send}>
-                  {sending ? 'Sending…' : `Scan ${target.host} again with this login →`}
+                <button type="button" className="esx-btn-primary rsx-send" disabled={!canSend || ((login.method === 'password' || login.method === 'key') && !loginKey)} onClick={send}>
+                  {sending ? 'Sending…' : targets.length === 1 ? `Scan ${targets[0].host} again with this login →` : `Scan ${targets.length} hosts again with this login →`}
                 </button>
                 <small className="rsx-hint">All network checks run again, plus the login checks. The earlier scan is kept.</small>
               </>
