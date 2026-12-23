@@ -97,7 +97,7 @@ function buildAssetRow(asset) {
     }
   }
 
-  const assetType = latest?.detected_asset_type || ctx.asset_type || (discoveredHosts.length > 0 ? 'Subnet' : 'Auto-detect');
+  const assetType = asset.manual_overrides?.asset_type || latest?.detected_asset_type || ctx.asset_type || (discoveredHosts.length > 0 ? 'Subnet' : 'Auto-detect');
   const category = classifyCategory(assetType, openPortsArr);
 
   const cryptoType = hybridGroups.length

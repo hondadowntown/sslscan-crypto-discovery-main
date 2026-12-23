@@ -1164,6 +1164,21 @@ export default function App() {
     }
   }
 
+  // Correct the host type the scanner guessed ('' = back to the scanner's type).
+  async function handleSetHostType(hosts, assetType) {
+    setMessage(null);
+    try {
+      const res = await apiFetch('/api/assets/type', { method: 'PUT', body: JSON.stringify({ hosts, asset_type: assetType }) });
+      const who = res.updated.length === 1 ? res.updated[0] : `${res.updated.length} hosts`;
+      setMessage({ type: 'ok', text: assetType ? `${who}: type set to ${assetType}.` : `${who}: type back to what the scanner found.` });
+      await fetchInto('assets', '/api/assets', setAssets, []);
+      return true;
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+      return false;
+    }
+  }
+
   async function handleDeleteSavedLogin(login) {
     if (!window.confirm(`Delete the saved login "${login.name}"? Scans that already ran keep their results.`)) return;
     try {
@@ -1429,6 +1444,7 @@ export default function App() {
             onStartScopes={handleStartSavedScopes}
             onDeleteScope={handleDeleteScope}
             onLoginScan={handleLoginScan}
+            onSetHostType={handleSetHostType}
             savedLogins={savedLogins}
             onDeleteSavedLogin={handleDeleteSavedLogin}
             scans={scans}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { DEVICE_OS_OPTIONS } from '../utils/uiHelpers.js';
+import { ASSET_TYPE_PROFILES, DEVICE_OS_OPTIONS } from '../utils/uiHelpers.js';
 import { POSTURE, buildScopeView, fmtDate } from '../utils/scopeView.js';
 
 const SYSTEMS = [
@@ -69,6 +69,8 @@ function assetTypeFor(host, login) {
   return NO_TYPE.includes(String(host.type || '')) ? 'Server' : host.type;
 }
 
+const HOST_TYPES = Object.keys(ASSET_TYPE_PROFILES);
+
 function guessSystem(type) {
   const t = String(type || '').toLowerCase();
   if (/vpn|firewall|router|network/.test(t)) return 'device';
@@ -85,6 +87,7 @@ export default function StartScansPage({
   onStartScopes,
   onDeleteScope,
   onLoginScan,
+  onSetHostType,
   savedLogins = [],
   onDeleteSavedLogin,
   inspectScan,
@@ -98,6 +101,7 @@ export default function StartScansPage({
   const [sending, setSending] = useState(false);
   const [hostQuery, setHostQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
+  const [typeSaving, setTypeSaving] = useState(false);
 
   const views = useMemo(
     () => (savedScopes || []).map((s) => buildScopeView(s, scans, assets)),
@@ -133,6 +137,31 @@ export default function StartScansPage({
   const withLogin = hosts.filter((h) => h.login?.state === 'ok').length;
   const targets = hosts.filter((h) => picked.includes(h.host));
   const allShownPicked = shownHosts.length > 0 && shownHosts.every((h) => picked.includes(h.host));
+
+  // What the scan found, by host type: the summary above the host list.
+  const typeSummary = useMemo(() => {
+    const m = new Map();
+    for (const h of hosts) {
+      const t = h.type || 'Unknown';
+      if (!m.has(t)) m.set(t, { type: t, total: 0, withLogin: 0, pqc: 0, manual: 0 });
+      const g = m.get(t);
+      g.total += 1;
+      if (h.login?.state === 'ok') g.withLogin += 1;
+      if (h.posture === 'pqc') g.pqc += 1;
+      if (h.manualType) g.manual += 1;
+    }
+    return [...m.values()].sort((a, b) => b.total - a.total || a.type.localeCompare(b.type));
+  }, [hosts]);
+
+  const changeType = async (list, value) => {
+    if (!onSetHostType || !list.length) return;
+    setTypeSaving(true);
+    try {
+      await onSetHostType(list, value);
+    } finally {
+      setTypeSaving(false);
+    }
+  };
 
   const openPanel = (list) => {
     const first = list[0];
@@ -328,6 +357,19 @@ export default function StartScansPage({
               </div>
             ) : (
               <>
+                {typeSummary.length > 0 && (
+                  <div className="rsx-sum" aria-label="What the scan found">
+                    {typeSummary.map((g) => (
+                      <button type="button" key={g.type} className={`rsx-sum-card${typeFilter === g.type ? ' is-on' : ''}`}
+                        title={typeFilter === g.type ? 'Show all types' : `Show only ${g.type}`}
+                        onClick={() => setTypeFilter(typeFilter === g.type ? '' : g.type)}>
+                        <strong>{g.total}</strong>
+                        <span>{g.type}</span>
+                        <small>{g.withLogin} with login{g.pqc ? ` · ${g.pqc} PQC` : ''}{g.manual ? ` · ${g.manual} set by you` : ''}</small>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="rsx-hosts-head">
                   <span className="csx-sub">Hosts found · {withLogin} of {hosts.length} scanned with a login</span>
                   <div className="rsx-hosts-tools">
@@ -336,6 +378,14 @@ export default function StartScansPage({
                       {hostTypes.map((t) => <option key={t} value={t}>{t} ({hosts.filter((h) => (h.type || 'Unknown') === t).length})</option>)}
                     </select>
                     <input className="arx-search" type="search" placeholder="Search host…" value={hostQuery} onChange={(e) => setHostQuery(e.target.value)} />
+                    {onSetHostType && (
+                      <select className="rsx-filter" value="" disabled={!targets.length || typeSaving} aria-label="Set the type of the selected hosts"
+                        onChange={(e) => { if (e.target.value !== '-') changeType(targets.map((h) => h.host), e.target.value === '*' ? '' : e.target.value); }}>
+                        <option value="-">Set type of selected ({targets.length})…</option>
+                        <option value="*">Back to the scanner&apos;s type</option>
+                        {HOST_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                      </select>
+                    )}
                     <button type="button" className="esx-btn-primary rsx-bulk" disabled={!targets.length} onClick={() => openPanel(targets)}>
                       Add login to selected ({targets.length})
                     </button>
@@ -348,26 +398,33 @@ export default function StartScansPage({
                         <th className="rsx-check">
                           <input type="checkbox" checked={allShownPicked} disabled={!shownHosts.length} onChange={togglePickShown} aria-label="Select all shown hosts" />
                         </th>
-                        <th>Host</th><th>Type</th><th>Key exchange</th><th>Login</th><th />
+                        <th>Host</th><th>Type</th><th>Key exchange</th><th>Login</th>
                       </tr>
                     </thead>
                     <tbody>
                       {shownHosts.length === 0 ? (
-                        <tr><td colSpan={6} className="arx-empty">{hosts.length ? 'No host matches.' : 'The scan found no hosts.'}</td></tr>
+                        <tr><td colSpan={5} className="arx-empty">{hosts.length ? 'No host matches.' : 'The scan found no hosts.'}</td></tr>
                       ) : shownHosts.map((h) => (
                         <tr key={h.host} className={picked.includes(h.host) ? 'rsx-row-on' : ''}>
                           <td className="rsx-check">
                             <input type="checkbox" checked={picked.includes(h.host)} onChange={() => togglePick(h)} aria-label={`Select ${h.host}`} />
                           </td>
                           <td><button type="button" className="rsx-host" title="Open the scan results" onClick={() => inspectScan(h.scanId)}>{h.host}</button><small className="rsx-name">{[h.name, h.ports.length ? `ports ${h.ports.join(', ')}` : ''].filter(Boolean).join(' · ')}</small></td>
-                          <td>{h.type}</td>
-                          <td><span className={`arx-pill ${POSTURE[h.posture].cls}`}>{h.posture === 'pqc' ? h.groups[0] : POSTURE[h.posture].label}</span></td>
                           <td>
+                            {onSetHostType ? (
+                              <select className="rsx-type-sel" value={h.manualType || ''} disabled={typeSaving} aria-label={`Type of ${h.host}`} title={h.type}
+                                onChange={(e) => changeType([h.host], e.target.value)}>
+                                <option value="">{h.detectedType || h.type} (found by scan)</option>
+                                {HOST_TYPES.filter((t) => t !== (h.detectedType || h.type)).map((t) => <option key={t} value={t}>{t}</option>)}
+                              </select>
+                            ) : h.type}
+                            {h.manualType && <small className="rsx-type-note" title="Set by a person; later scans keep it">set by you · scan found {h.detectedType}</small>}
+                          </td>
+                          <td><span className={`arx-pill ${POSTURE[h.posture].cls}`}>{h.posture === 'pqc' ? h.groups[0] : POSTURE[h.posture].label}</span></td>
+                          <td className="rsx-actions">
                             {h.login?.state === 'ok' && <span className="rsx-login ok" title={h.login.summary}>✓ Used</span>}
                             {h.login?.state === 'failed' && <span className="rsx-login bad" title={h.login.summary}>✕ Failed</span>}
                             {(!h.login || h.login.state === 'none') && <span className="rsx-login">No login</span>}
-                          </td>
-                          <td className="rsx-actions">
                             <button type="button" className="rsx-add" onClick={() => openPanel([h])}>
                               {h.login?.state === 'ok' ? 'Scan again' : h.login?.state === 'failed' ? 'Fix login' : '+ Add login'}
                             </button>

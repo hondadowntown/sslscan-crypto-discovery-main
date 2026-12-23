@@ -33,6 +33,16 @@ export function fmtDate(v) {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+// Host types set by a person, by host address (see PUT /api/assets/type).
+export function manualTypesByHost(assets) {
+  const map = new Map();
+  for (const a of assets || []) {
+    const t = a.manual_overrides?.asset_type;
+    if (t && !map.has(a.host)) map.set(a.host, t);
+  }
+  return map;
+}
+
 export function buildScopeView(scope, scans, assets) {
   const items = scope.items || scope.items_json || [];
   const key = scanKey(scope.application_name);
@@ -59,10 +69,15 @@ export function buildScopeView(scope, scans, assets) {
     ]);
     const groups = new Set([...(prev?.groups || []), ...(latest.hybrid_groups || [])]);
     const posture = groups.size > 0 ? 'pqc' : prev?.posture === 'classical' ? 'classical' : hostPosture(latest);
+    // A type set by a person wins over the scanner's guess (kept on every asset row of the host).
+    const manualType = prev?.manualType || a.manual_overrides?.asset_type || '';
+    const detectedType = prev?.detectedType || latest.detected_asset_type || 'Unknown';
     hostMap.set(a.host, {
       host: a.host,
       name: prev?.name || readableName(latest.actual_asset_name, a.host),
-      type: prev?.type || latest.detected_asset_type || 'Unknown',
+      type: manualType || detectedType,
+      manualType,
+      detectedType,
       ports: [...ports].sort((x, y) => x - y),
       protocols: [...protos].sort(),
       groups: [...groups],
@@ -95,10 +110,12 @@ export function buildScopeView(scope, scans, assets) {
   // Discovered services grouped by detected type.
   const typeMap = new Map();
   for (const h of hosts) {
-    if (!typeMap.has(h.type)) typeMap.set(h.type, { type: h.type, total: 0, pqc: 0, classical: 0, notls: 0 });
+    if (!typeMap.has(h.type)) typeMap.set(h.type, { type: h.type, total: 0, pqc: 0, classical: 0, notls: 0, withLogin: 0, manual: 0 });
     const g = typeMap.get(h.type);
     g.total += 1;
     g[h.posture] += 1;
+    if (h.login?.state === 'ok') g.withLogin += 1;
+    if (h.manualType) g.manual += 1;
   }
   const types = [...typeMap.values()].sort((a, b) => b.total - a.total);
 

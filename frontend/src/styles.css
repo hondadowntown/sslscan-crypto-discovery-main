@@ -6665,10 +6665,9 @@ body {
 .rsx-grid .arx-table table { table-layout: fixed; }
 .rsx-grid .arx-table th:nth-child(1) { width: 36px; }
 .rsx-grid .arx-table th:nth-child(2) { width: 25%; }
-.rsx-grid .arx-table th:nth-child(3) { width: 14%; }
-.rsx-grid .arx-table th:nth-child(4) { width: 17%; }
-.rsx-grid .arx-table th:nth-child(5) { width: 14%; }
-.rsx-grid .arx-table th:nth-child(6) { width: 23%; }
+.rsx-grid .arx-table th:nth-child(3) { width: 29%; }
+.rsx-grid .arx-table th:nth-child(4) { width: 22%; }
+.rsx-grid .arx-table th:nth-child(5) { width: 24%; }
 .rsx-grid .arx-table th, .rsx-grid .arx-table td { padding-left: 6px; padding-right: 6px; }
 .rsx-grid .arx-table th.rsx-check, .rsx-grid .arx-table td.rsx-check { padding-left: 12px; padding-right: 0; }
 .rsx-grid .arx-table th:last-child, .rsx-grid .arx-table td:last-child { padding-right: 10px; }
@@ -7018,3 +7017,16 @@ body {
 .isx-back { flex: none; white-space: nowrap; }
 .isx-page-wait { padding: 28px; color: var(--esx-muted); font-size: 13px; }
 .isx-page-wait a { margin-left: 8px; }
+
+/* Run Scan / Start: what the scan found, by host type, and correcting a host's type */
+.rsx-sum { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px 2px; }
+.rsx-sum-card { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: baseline; min-width: 150px; padding: 8px 12px; border: 1px solid var(--esx-line); border-radius: 10px; background: #fff; text-align: left; cursor: pointer; font: inherit; }
+.rsx-sum-card strong { grid-row: span 2; font-size: 20px; font-weight: 800; color: #0f1f4a; line-height: 1.1; }
+.rsx-sum-card span { font-size: 12.5px; font-weight: 700; color: #1f2a44; }
+.rsx-sum-card small { font-size: 11px; color: var(--esx-muted); }
+.rsx-sum-card:hover { border-color: #93a4d6; }
+.rsx-sum-card.is-on { border-color: #1e3a8a; background: #f2f5ff; box-shadow: inset 0 0 0 1px #1e3a8a; }
+.rsx-type-sel { width: 100%; min-width: 0; text-overflow: ellipsis; padding: 4px 6px; border: 1px solid var(--esx-line); border-radius: 7px; font: inherit; font-size: 12px; background: #fff; }
+.rsx-type-note { display: block; margin-top: 2px; font-size: 10.5px; color: #1d4ed8; }
+.rsx-grid td.rsx-actions { display: table-cell; text-align: right; vertical-align: middle; }
+.rsx-grid td.rsx-actions .rsx-login { display: block; margin-bottom: 3px; }

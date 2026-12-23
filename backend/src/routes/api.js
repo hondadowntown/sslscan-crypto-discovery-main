@@ -20,6 +20,7 @@ import {
   runGroupOf,
 } from '../services/scanQueue.js';
 import { sendServerError, sendError } from '../services/httpErrors.js';
+import { cleanAssetType, cleanTypeHosts, setHostTypes } from '../services/assetType.js';
 import {
   createSavedLogin,
   deleteSavedLogin,
@@ -775,17 +776,31 @@ router.delete('/scopes/:id', requireAdminAuth, requirePermission('write:scans'),
 router.get('/assets', async (_req, res) => {
   try {
     const [rows] = await pool.query(
-      'SELECT id, host, port, first_observed, last_observed, latest_scan_id, latest_json, context_json, context_revision FROM assets ORDER BY last_observed DESC'
+      'SELECT id, host, port, first_observed, last_observed, latest_scan_id, latest_json, context_json, context_revision, manual_overrides_json, verified_by, verified_at FROM assets ORDER BY last_observed DESC'
     );
     res.json(
-      rows.map((r) => ({
+      rows.map(({ manual_overrides_json: mo, ...r }) => ({
         ...r,
         latest: r.latest_json ? JSON.parse(r.latest_json) : null,
         context: r.context_json ? (typeof r.context_json === 'string' ? JSON.parse(r.context_json) : r.context_json) : null,
+        manual_overrides: mo ? (typeof mo === 'string' ? JSON.parse(mo) : mo) : null,
       }))
     );
   } catch (err) {
     sendServerError(res, err);
+  }
+});
+
+// A person corrects the host type the scanner guessed (one host or several). asset_type '' = back to the scanner's.
+router.put('/assets/type', requirePermission('write:assets_verify'), async (req, res) => {
+  try {
+    const hosts = cleanTypeHosts(req.body?.hosts ?? req.body?.host);
+    const assetType = cleanAssetType(req.body?.asset_type);
+    const updated = await setHostTypes(pool, hosts, assetType, req.actor || 'dashboard-user');
+    if (!updated.length) return res.status(404).json({ error: 'No scanned host matches.' });
+    res.json({ ok: true, asset_type: assetType, updated, not_found: hosts.filter((h) => !updated.includes(h)) });
+  } catch (err) {
+    sendError(res, err);
   }
 });
 

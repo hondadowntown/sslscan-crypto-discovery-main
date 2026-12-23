@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import TablePagination, { usePagination } from '../components/TablePagination.jsx';
+import { manualTypesByHost } from '../utils/scopeView.js';
 
 function classifyCategory(assetType, openPorts = []) {
   const t = String(assetType || '').toLowerCase();
@@ -122,6 +123,7 @@ function buildInventoryData(assets) {
     if (appName) entry.apps.add(appName);
   };
 
+  const manualTypes = manualTypesByHost(assets);
   for (const asset of assets || []) {
     const ctx = asset.context || {};
     const latest = asset.latest || null;
@@ -160,8 +162,8 @@ function buildInventoryData(assets) {
           parentTarget: asset.id,
           hosting,
           environment: env,
-          category: classifyCategory(h.asset_type, openPorts),
-          assetType: h.asset_type || 'Host',
+          category: classifyCategory(manualTypes.get(ip) || h.asset_type, openPorts),
+          assetType: manualTypes.get(ip) || h.asset_type || 'Host',
           openPorts,
           tlsPorts,
           protocols,
@@ -218,8 +220,8 @@ function buildInventoryData(assets) {
           parentTarget: asset.id,
           hosting,
           environment: env,
-          category: classifyCategory(latest?.detected_asset_type || ctx.asset_type, openPorts),
-          assetType: latest?.detected_asset_type || ctx.asset_type || 'Endpoint',
+          category: classifyCategory(manualTypes.get(asset.host) || latest?.detected_asset_type || ctx.asset_type, openPorts),
+          assetType: manualTypes.get(asset.host) || latest?.detected_asset_type || ctx.asset_type || 'Endpoint',
           openPorts,
           tlsPorts: [],
           protocols,

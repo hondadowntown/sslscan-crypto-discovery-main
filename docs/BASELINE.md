@@ -191,3 +191,12 @@ A separate test scanner (`zz-lease-worker`, this code, local backend) got a job 
 | Stop | acknowledged, no results uploaded (65 s, see DEF-14) |
 
 DEF-13 does not happen with the current code. Test rows, the test scanner and its container were removed afterwards (0 left).
+
+### 8.4 Summary by host type, and correcting a host's type (23 Dec, not committed)
+
+- **Summary:** Run Scan / Start shows a card per host type above the host list (count, how many were scanned with a login, PQC hosts, types set by a person). A card filters the list to that type.
+- **Correcting the type:** each host's Type is a list. The first entry is the type the scan found; choosing another one saves it. "Set type of selected" does the same for every ticked host, and "Back to the scanner's type" undoes it.
+- **Storage:** `PUT /api/assets/type` (`hosts`, `asset_type`; `''` clears). Needs `write:assets_verify` (admin, architect, analyst; not auditor). Writes `assets.manual_overrides_json.asset_type` and `verified_by` / `verified_at` on every asset row of the host, and an audit entry (`asset_type_set` / `asset_type_cleared`). Later scans do not touch it. `GET /api/assets` now returns `manual_overrides`.
+- **Where the set type is used:** Run Scan / Start (and Architecture, through `scopeView.js`), Assets, Cryptographic Inventory, the backend evidence processor (it already preferred `manual_overrides.asset_type`), and login scans (the type sent with the login).
+- **Files:** `backend/src/services/assetType.js` (new), `backend/src/routes/api.js`, `frontend/src/App.jsx`, `frontend/src/pages/StartScansPage.jsx`, `frontend/src/utils/scopeView.js`, `frontend/src/pages/AssetsPage.jsx`, `frontend/src/pages/CryptoInventoryPage.jsx`, `frontend/src/styles.css`.
+- **Tests:** `backend/tests/asset_type.test.js` (3; includes "backend type list = frontend list"); `backend/tests-integration/asset_type.integration.test.mjs` (13 checks on TEST-NET rows, removed afterwards). Backend unit 49/49, integration 13/13 + 35/35 (DEF-01 TODO). In the browser: summary cards and filter on MyNetwork (24 Web / App Server, 5 Router / Switch, 2 Database); the type lists send the right requests (caught in the page, nothing sent to the server, no real host changed).
