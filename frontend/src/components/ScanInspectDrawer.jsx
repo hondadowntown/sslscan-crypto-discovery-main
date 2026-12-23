@@ -93,6 +93,7 @@ function buildView(ws, result) {
     quantum: a.quantum_status,
     priority: a.migration_priority,
     used: a.affected_services_count,
+    endpoints: Array.isArray(a.endpoints) ? a.endpoints : [],
     direction: a.migration_direction,
   }));
 
@@ -187,7 +188,7 @@ const COLS = {
     { key: 'classical', label: 'Today', pill: true },
     { key: 'quantum', label: 'Against quantum', pill: true },
     { key: 'priority', label: 'Priority', pill: true },
-    { key: 'used', label: 'Services' },
+    { key: 'used', label: 'Services', expand: (r) => r.endpoints },
   ],
   certificates: [
     { key: 'cn', label: 'Common name', strong: true },
@@ -242,6 +243,15 @@ function DataTable({ rows, cols, empty, filename, search }) {
     [rows, cols, q],
   );
   const paged = usePagination(shown, 25);
+  // A column with `expand` shows its value as a button; clicking it lists the
+  // row's items (for example the services an algorithm was seen on) below it.
+  const expandCol = cols.find((c) => c.expand);
+  const [open, setOpen] = useState(() => new Set());
+  const toggle = (r) => setOpen((prev) => {
+    const next = new Set(prev);
+    if (next.has(r)) next.delete(r); else next.add(r);
+    return next;
+  });
   if (!rows.length) return <div className="isx-empty">{empty}</div>;
   return (
     <>
@@ -253,10 +263,23 @@ function DataTable({ rows, cols, empty, filename, search }) {
         <table>
           <thead><tr>{cols.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
           <tbody>
-            {paged.pageItems.map((r, i) => (
-              <tr key={i}>
+            {paged.pageItems.map((r, i) => {
+              const list = expandCol ? expandCol.expand(r) || [] : [];
+              const isOpen = list.length > 0 && open.has(r);
+              return (
+              <React.Fragment key={i}>
+              <tr className={isOpen ? 'isx-row-open' : undefined}>
                 {cols.map((c) => {
                   const v = c.text ? c.text(r) : r[c.key];
+                  if (c.expand && list.length) {
+                    return (
+                      <td key={c.key}>
+                        <button type="button" className="isx-expand-btn" aria-expanded={isOpen} onClick={() => toggle(r)} title={isOpen ? 'Hide services' : 'Show services'}>
+                          {String(v ?? list.length)} <span aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+                        </button>
+                      </td>
+                    );
+                  }
                   if (c.tag) return <td key={c.key}><span className={`isx-tag ${r[c.key].cls}`}>{r[c.key].label}</span></td>;
                   if (c.pill) return <td key={c.key}><Pill v={v} /></td>;
                   if (v === null || v === undefined || v === '') return <td key={c.key} className="isx-dash">—</td>;
@@ -265,7 +288,19 @@ function DataTable({ rows, cols, empty, filename, search }) {
                   return <td key={c.key}>{String(v)}</td>;
                 })}
               </tr>
-            ))}
+              {isOpen && (
+                <tr className="isx-expand-row">
+                  <td colSpan={cols.length}>
+                    <span className="isx-expand-label">{expandCol.label} ({list.length})</span>
+                    <div className="isx-expand-list">
+                      {list.map((x) => <code key={x}>{x}</code>)}
+                    </div>
+                  </td>
+                </tr>
+              )}
+              </React.Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>

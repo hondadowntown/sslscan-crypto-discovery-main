@@ -60,9 +60,6 @@ h3 { font-size: 15px; }
   width: 100%;
   max-width: 194px;
   height: auto;
-  background: #ffffff;
-  border-radius: 8px;
-  padding: 8px 10px;
 }
 
 .brand b {
@@ -7030,3 +7027,13 @@ body {
 .rsx-type-note { display: block; margin-top: 2px; font-size: 10.5px; color: #1d4ed8; }
 .rsx-grid td.rsx-actions { display: table-cell; text-align: right; vertical-align: middle; }
 .rsx-grid td.rsx-actions .rsx-login { display: block; margin-bottom: 3px; }
+
+/* Inspect drawer: expandable count (e.g. Algorithms → Services) */
+.isx-expand-btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #d6dcf0; background: #f5f7ff; color: #1e3a8a; font-weight: 700; font-size: 12.5px; padding: 2px 9px; border-radius: 999px; cursor: pointer; }
+.isx-expand-btn:hover { background: #e8edff; border-color: #b8c4ee; }
+.isx-expand-btn:focus-visible { outline: 2px solid #3b5bdb; outline-offset: 2px; }
+.isx-table tr.isx-row-open td { background: #fafbff; border-bottom-color: transparent; }
+.isx-table tr.isx-expand-row td { background: #fafbff; padding: 4px 12px 12px; }
+.isx-expand-label { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #64748b; margin-bottom: 6px; }
+.isx-expand-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.isx-expand-list code { background: #fff; border: 1px solid #e2e5ef; border-radius: 6px; padding: 2px 7px; }
