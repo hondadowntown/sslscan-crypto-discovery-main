@@ -70,12 +70,28 @@ const LOGIN_TYPE_HINT = {
 };
 
 const NETWORK_CHECKS = [
-  { name: 'TLS / SSL / SSH', desc: 'Protocol versions, cipher suites, key exchange' },
-  { name: 'Certificates', desc: 'Key type and size, signature, expiry, chain' },
-  { name: 'Post-quantum', desc: 'ML-KEM / hybrid key-exchange support' },
-  { name: 'Open services', desc: 'Which encrypted and plain services answer' },
-  { name: 'IPsec VPN (IKE)', desc: 'VPN, firewall, router: IKE version, algorithms, ML-KEM' },
-  { name: 'SQL Server encryption', desc: 'Encryption off / required, TLS versions and certificate inside TDS' },
+  { name: 'TLS / SSL / SSH', desc: 'Protocol versions, every cipher suite per version, key-exchange groups, SSH algorithms' },
+  { name: 'Certificates', desc: 'Server certificate: key type and size, signature, expiry, self-signed' },
+  { name: 'Post-quantum', desc: 'ML-KEM hybrid or pure key exchange (TLS, SSH), ML-DSA certificates' },
+  { name: 'Known TLS weaknesses', desc: 'Heartbleed, insecure renegotiation, TLS compression' },
+  { name: 'STARTTLS', desc: 'Mail, LDAP, FTP, XMPP, MySQL, PostgreSQL: whether TLS is offered and what it uses' },
+  { name: 'Open services', desc: 'Which encrypted and plain-text services answer (for example HTTP)' },
+];
+
+// Extra steps when a scope has a subnet (for example 192.168.2.0/24, at most /24).
+const SUBNET_CHECKS = [
+  { name: 'Live hosts', desc: '30 common ports on every address, then 37 more on each host that answered' },
+  { name: 'Host type', desc: 'Router / switch, firewall, VPN, server, database … You can correct it later in Start Scans' },
+  { name: 'VPN and SNMP over UDP', desc: 'IPsec IKE on 500 / 4500 and SNMPv3 agents on 161' },
+  { name: '"Do not scan" list', desc: 'Addresses and ranges you list under the subnet are skipped' },
+];
+
+// Checks that run only for a host of the given type.
+const TYPE_CHECKS = [
+  { name: 'IPsec VPN (IKE)', desc: 'VPN Gateway, Firewall, Router / Switch: IKE version, algorithms, weak options, ML-KEM' },
+  { name: 'SQL Server encryption', desc: 'Database, or any host with port 1433 open: encryption off / required, TLS versions and certificate inside TDS' },
+  { name: 'JWT signing keys', desc: 'API Gateway: keys from its JWKS URL, and whether they are post-quantum' },
+  { name: 'DNSSEC keys', desc: 'DNS Server: signing keys of the DNS zone you enter' },
 ];
 
 // Extra findings when a host has a read-only SSH login (Linux / Unix hosts).
@@ -97,6 +113,8 @@ const ACCESS_CHECKS = [
   { name: 'Cloud services', needs: 'Cloud account ID, region and a read-only API key' },
   { name: 'Software & libraries', needs: 'Path to source code, build or container image' },
   { name: 'PKI / KMS / HSM', needs: 'CA or key-vault endpoint and read-only access' },
+  { name: 'Certificate chain and revocation', desc: 'Only the server certificate is read; chain, OCSP and CRL are not checked yet' },
+  { name: 'RDP TLS (port 3389)', desc: 'Found as an open port; its TLS is not read yet (an SSH login to Windows reads the RDP setting)' },
 ];
 
 function countCidrs(raw) {
@@ -553,6 +571,26 @@ export default function NewScanPage({
             </ul>
             <p className="esx-muted esx-note">No login or agent is needed on the targets for these.</p>
 
+            <span className="esx-sub-label">For a subnet, first</span>
+            <ul className="esx-covers">
+              {SUBNET_CHECKS.map((c) => (
+                <li key={c.name}>
+                  <span className="esx-covers-tick" aria-hidden="true">✓</span>
+                  <div><strong>{c.name}</strong><small>{c.desc}</small></div>
+                </li>
+              ))}
+            </ul>
+
+            <span className="esx-sub-label">By host type</span>
+            <ul className="esx-covers">
+              {TYPE_CHECKS.map((c) => (
+                <li key={c.name}>
+                  <span className="esx-covers-tick" aria-hidden="true">✓</span>
+                  <div><strong>{c.name}</strong><small>{c.desc}</small></div>
+                </li>
+              ))}
+            </ul>
+
             <span className="esx-sub-label">Also with a read-only SSH login</span>
             <ul className="esx-covers is-login">
               {SSH_CHECKS.map((c) => (
@@ -578,7 +616,7 @@ export default function NewScanPage({
               {ACCESS_CHECKS.map((c) => (
                 <li key={c.name}>
                   <span className="esx-covers-tick" aria-hidden="true">–</span>
-                  <div><strong>{c.name}</strong><small>Needs: {c.needs}</small></div>
+                  <div><strong>{c.name}</strong><small>{c.needs ? `Needs: ${c.needs}` : c.desc}</small></div>
                 </li>
               ))}
             </ul>

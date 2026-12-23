@@ -2273,39 +2273,6 @@ summary { color: #17447e; font-weight: 650; padding: 4px 0; }
   white-space: nowrap;
 }
 
-.bp-hndl-banner {
-  margin-top: 14px;
-  padding: 11px 14px;
-  border-radius: 10px;
-  font-size: 12.5px;
-  line-height: 1.45;
-  border: 1px solid transparent;
-}
-
-.bp-tone-critical {
-  background: #fef2f2;
-  color: #991b1b;
-  border-color: #fecaca;
-}
-
-.bp-tone-high {
-  background: #fff7ed;
-  color: #9a3412;
-  border-color: #fed7aa;
-}
-
-.bp-tone-medium {
-  background: #fffbeb;
-  color: #92400e;
-  border-color: #fde68a;
-}
-
-.bp-tone-neutral {
-  background: #f8fafc;
-  color: #475569;
-  border-color: #e2e8f0;
-}
-
 .bp-summary-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -6363,7 +6330,6 @@ body {
 .esx-targets code { font-size: 12.5px; font-weight: 700; color: #0b1f3a; background: none; padding: 0; }
 .esx-targets small { font-size: 11.5px; color: #64748b; }
 .esx .esx-auth-box { margin: 0 0 10px; padding: 10px 12px; }
-.esx .bp-hndl-banner { margin-top: 4px; }
 .esx-empty { padding: 40px 24px; text-align: center; align-items: center; gap: 10px; }
 .esx-empty h3 { margin: 0; }
 @media (max-width: 1200px) { .esx-grid-bp { grid-template-columns: 1fr; } }

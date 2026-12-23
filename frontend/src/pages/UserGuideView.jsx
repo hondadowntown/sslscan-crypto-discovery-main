@@ -509,8 +509,9 @@ export default function UserGuideView({ enterpriseData, workers = [], onNavigate
             <Step n="3" title="What the scan finds">
               <table className="zd-table zd-table-flat zd-kv">
                 <tbody>
-                  <tr><td className="zd-strong">Every host</td><td>TLS / SSH protocols and ciphers, certificates, post-quantum (ML-KEM) support and open services. No login needed.</td></tr>
-                  <tr><td className="zd-strong">By host type</td><td>STARTTLS on mail, LDAP and database ports, JWT signing keys on API gateways, DNSSEC keys on DNS servers.</td></tr>
+                  <tr><td className="zd-strong">Every host</td><td>TLS / SSH protocols and ciphers, the server certificate, post-quantum (ML-KEM) support, Heartbleed / renegotiation / compression, STARTTLS on mail, LDAP and database ports, and open services. No login needed.</td></tr>
+                  <tr><td className="zd-strong">A subnet</td><td>First finds the live hosts and guesses each one's type (router / switch, firewall, VPN, server, database …), including IPsec VPN and SNMPv3 over UDP. Addresses in the <b>Do not scan</b> list are skipped. You can correct a type later in Start Scans.</td></tr>
+                  <tr><td className="zd-strong">By host type</td><td>IPsec VPN (IKE) on VPN gateways, firewalls and routers, SQL Server encryption on databases, JWT signing keys on API gateways, DNSSEC keys on DNS servers.</td></tr>
                   <tr><td className="zd-strong">With an SSH login</td><td>Crypto libraries, SSH host keys, certificate files and TLS settings inside Linux hosts (see Connect scanner).</td></tr>
                 </tbody>
               </table>

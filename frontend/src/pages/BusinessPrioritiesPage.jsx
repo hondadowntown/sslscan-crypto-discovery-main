@@ -1,48 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import EngagementSteps from '../components/EngagementSteps.jsx';
 import {
   CONFIDENTIALITY_PERIOD_OPTIONS,
   CRITICALITY_OPTIONS,
   DATA_CLASSIFICATION_OPTIONS,
 } from '../utils/uiHelpers.js';
-
-function computeHndlUrgency(criticality, classification, period) {
-  const critHigh = criticality === 'Critical' || criticality === 'High';
-  const classHigh = classification === 'Highly Confidential' || classification === 'Confidential';
-  const longPeriod =
-    period === 'More than 20 years' ||
-    period === '10–20 years' ||
-    period === '10-20 years' ||
-    period === '5–10 years' ||
-    period === '5-10 years';
-
-  if (criticality === 'Critical' && (classHigh || longPeriod)) {
-    return {
-      level: 'Critical HNDL Priority',
-      tone: 'critical',
-      note: 'Long-lived sensitive data on a critical system — prioritize PQC hybrid migration immediately.',
-    };
-  }
-  if ((critHigh && classHigh) || (classHigh && longPeriod)) {
-    return {
-      level: 'High HNDL Priority',
-      tone: 'high',
-      note: 'Elevated Harvest Now, Decrypt Later exposure; schedule crypto inventory & PQC roadmap.',
-    };
-  }
-  if (critHigh || classHigh || longPeriod) {
-    return {
-      level: 'Moderate HNDL Priority',
-      tone: 'medium',
-      note: 'Standard post-quantum transition planning recommended after cryptographic discovery.',
-    };
-  }
-  return {
-    level: 'Baseline Assessment',
-    tone: 'neutral',
-    note: 'Optional context not elevated — worker will still discover all exposed TLS/SSH cryptography.',
-  };
-}
 
 export default function BusinessPrioritiesPage({
   savedScopes,
@@ -69,11 +31,6 @@ export default function BusinessPrioritiesPage({
     setConfidentialityPeriod(first.confidentiality_period || 'Unknown');
     setAuthorized(false);
   }, [selectedScope?.id]);
-
-  const hndl = useMemo(
-    () => computeHndlUrgency(criticality, dataClassification, confidentialityPeriod),
-    [criticality, dataClassification, confidentialityPeriod]
-  );
 
   const steps = (
     <EngagementSteps active={1} navigate={navigate} allowForward />
@@ -196,10 +153,6 @@ export default function BusinessPrioritiesPage({
                 {CONFIDENTIALITY_PERIOD_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
               </select>
             </label>
-            <div className={`bp-hndl-banner bp-tone-${hndl.tone}`}>
-              <strong>{hndl.level}</strong>
-              <div>{hndl.note}</div>
-            </div>
             <div className="bp-auth-section">
               <label className={`bp-auth-box esx-auth-box ${authorized ? 'checked' : ''}`}>
                 <input type="checkbox" checked={authorized} onChange={(e) => setAuthorized(e.target.checked)} />
