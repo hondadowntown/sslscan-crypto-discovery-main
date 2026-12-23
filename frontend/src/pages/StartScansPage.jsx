@@ -293,14 +293,10 @@ export default function StartScansPage({
                 {scanned(view) ? (
                   <button type="button" className="esx-btn-ghost" onClick={() => navigate('history', 'disc-history')}>Scan history →</button>
                 ) : (
-                  <>
-                    {!view.scope.last_started_at && (
-                      <button type="button" className="arx-link rsx-danger" onClick={() => onDeleteScope(view.scope.id)}>Delete</button>
-                    )}
-                    <button type="button" className="esx-btn-primary" disabled={startingScopes} onClick={() => onStartScopes([view.scope.id])}>
-                      {startingScopes ? 'Starting…' : 'Start scan →'}
-                    </button>
-                  </>
+                  // Scans start from "Start selected" at the top (tick the scope in the list).
+                  !view.scope.last_started_at && (
+                    <button type="button" className="arx-link rsx-danger" onClick={() => onDeleteScope(view.scope.id)}>Delete</button>
+                  )
                 )}
               </div>
             </div>

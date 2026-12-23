@@ -115,6 +115,30 @@ export async function generateAppScanId(conn, appName, fallback = 'scan') {
 }
 
 // Ports chosen for the host's type in the scope form (max 40, 1-65535).
+// Addresses a subnet scan must leave alone: IPv4 addresses or IPv4 CIDRs (/16 to /32), at most 256 entries.
+// Accepts an array or text separated by commas, spaces or new lines. Throws on an entry that is not an address,
+// so a typo is reported instead of silently scanning a host that was meant to be skipped.
+export const MAX_EXCLUSIONS = 256;
+export function cleanExclusions(value) {
+  const list = Array.isArray(value) ? value : String(value || '').split(/[\s,;]+/);
+  const out = [];
+  for (const raw of list) {
+    const e = String(raw || '').trim();
+    if (!e) continue;
+    const m = e.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/);
+    const bits = m && m[5] !== undefined ? Number(m[5]) : 32;
+    if (!m || m.slice(1, 5).some((o) => Number(o) > 255) || bits < 16 || bits > 32) {
+      throw Object.assign(new Error(`Exclusion "${e.slice(0, 40)}" is not an IPv4 address or CIDR (/16 to /32).`), { status: 400 });
+    }
+    const norm = m.slice(1, 5).map(Number).join('.') + (bits < 32 ? `/${bits}` : '');
+    if (!out.includes(norm)) out.push(norm);
+  }
+  if (out.length > MAX_EXCLUSIONS) {
+    throw Object.assign(new Error(`At most ${MAX_EXCLUSIONS} exclusions per target.`), { status: 400 });
+  }
+  return out;
+}
+
 export function cleanProbePorts(value) {
   const list = Array.isArray(value) ? value : String(value || '').split(/[\s,;]+/);
   const ports = list.map((p) => Number(p)).filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535);
@@ -244,7 +268,7 @@ export async function queueAssetScan(body, conn = pool) {
     asset_type: metadata.asset_type,
     probe_ports: cleanProbePorts(body.probe_ports),
     type_params: cleanTypeParams(body.type_params),
-    exclusions: Array.isArray(body.exclusions) ? body.exclusions : [],
+    exclusions: isSubnet ? cleanExclusions(body.exclusions) : [],
     asset_metadata: metadata,
     // Targets started together form one run in Scan History; "Scan again" points back to the run it repeats.
     run_group: cleanRunGroup(body.run_group),

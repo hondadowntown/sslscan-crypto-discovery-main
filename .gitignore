@@ -142,3 +142,7 @@ worker/config/keys/
 worker/scans/
 worker/scans/ssh_known_hosts
 worker/scans/scanner_cred_key.pem
+
+# Database backups contain all scan data: never commit them
+backend/backups/
+*.sql.manifest.json

@@ -662,6 +662,7 @@ export default function App() {
           hosting_platform: platform,
           location: loc,
           subnets: [],
+          exclusions: [],
           assets: [],
         });
       }
@@ -670,6 +671,7 @@ export default function App() {
       const isSubnet = target.includes('/') || it.discovery_method === 'subnet';
       if (isSubnet && target) {
         if (!g.subnets.includes(target)) g.subnets.push(target);
+        for (const ex of Array.isArray(it.exclusions) ? it.exclusions : []) if (!g.exclusions.includes(ex)) g.exclusions.push(ex);
       } else if (target) {
         g.assets.push({
           ip_address: target,
@@ -691,6 +693,7 @@ export default function App() {
         location: g.location,
         discovery_method: hasSub && hasInd ? 'both' : hasSub ? 'subnet' : 'individual',
         subnet_cidr: g.subnets.join('\n'),
+        subnet_exclude: g.exclusions.join(', '),
         fs_paths: '',
         container_images: '',
         cbom_version: '1.7',
@@ -925,6 +928,7 @@ export default function App() {
               hostname: t,
               asset_type: 'Auto-detect',
               service_ports: 'auto',
+              exclusions: String(scope.subnet_exclude || '').split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean),
               port: 0,
               timeout: scopeForm.timeout,
               certificate: scopeForm.certificate,
@@ -1191,6 +1195,7 @@ export default function App() {
       location: meta.location || '',
       discovery_method: 'individual',
       subnet_cidr: '',
+      subnet_exclude: '',
       fs_paths: '',
       container_images: '',
       cbom_version: '1.7',

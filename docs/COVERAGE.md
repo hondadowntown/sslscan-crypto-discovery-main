@@ -39,7 +39,7 @@ Test scripts: `fixtures.sh`, `fixtures2.sh`, `pyfixtures.py`, `pyfixtures2.py`, 
 |---|---|---|---|---|
 | M1 | Single host, explicit TLS port (sslscan + OpenSSL) | Implemented | F | All 4 TLS fixtures read correctly. 30 / 95 / 4 observations |
 | M2 | Auto port discovery (port 0, 39 TCP ports or up to 40 chosen ports) | Implemented | F | Finds and probes every open port; each TLS port keeps its own crypto in observations and CBOM (fixed D1: 25, 443, 4443 and 22 each have their own entries) |
-| M3 | Subnet sweep (up to /24, 18 ports per host) | Implemented | F (/30) | One CBOM endpoint and one set of observations per host and TLS port (fixed D1: the RSA-1024 certificate appears only on `:8443` of each host) |
+| M3 | Subnet sweep (up to /24; 30 TCP ports on every address, 37 more on live hosts; UDP IKE 500/4500 and SNMPv3 161; exclusions; 4 hosts deep-scanned at once) | Implemented | F (/30) | One CBOM endpoint and one set of observations per host and TLS port (fixed D1: the RSA-1024 certificate appears only on `:8443` of each host) |
 | M4 | STARTTLS (SMTP, POP3, IMAP, LDAP, FTP, MySQL, PostgreSQL, XMPP) via `openssl s_client -starttls` | Partial | F (SMTP), C (others) | Works for explicit targets (`host:25`, fixed D2) and in M2/M3. SMTP 25 gives TLS 1.2+1.3, X25519MLKEM768, RSA-2048; 587 gives `STARTTLS-NOT-OFFERED`; a closed port fails with "STARTTLS probe could not connect". Remaining gap: only the negotiated suite per TLS version is recorded, not a full cipher list |
 | M5 | SSH KEXINIT reader (built-in) | Implemented | F | kex, host key, cipher and MAC lists; 11 observations and 11 CBOM components |
 | M6 | ssh-audit (fallback when KEXINIT fails) | Partial | C | Runs only if the built-in reader gets no algorithms |

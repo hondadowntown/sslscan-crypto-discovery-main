@@ -1199,7 +1199,7 @@ def discover_open_ports(host: str, timeout: float = 1.5, ports: list[int] | None
     return open_ports
 
 
-NON_TLS_SKIP_PORTS = {80, 22, 21, 445, 139, 135, 53, 1723, 5672, 9092, 1883, 554}
+NON_TLS_SKIP_PORTS = {80, 22, 21, 445, 139, 135, 53, 1723, 5672, 9092, 1883, 554, 23, 5900, 5985}
 # Ports that start in plain text and upgrade with STARTTLS: port -> sslscan --starttls-<protocol>.
 STARTTLS_PORTS = {25: "smtp", 587: "smtp", 110: "pop3", 143: "imap", 389: "ldap", 3268: "ldap",
                   21: "ftp", 3306: "mysql", 5432: "psql", 5222: "xmpp"}
@@ -3379,7 +3379,148 @@ def run_non_tls_service_scan(scan_id: str, request: dict, worker_id: str = "work
     return parsed, "", 0, round(time.monotonic() - started, 2)
 
 
-SUBNET_PROBE_PORTS = [443, 8443, 9443, 10443, 80, 8080, 22, 3389, 3306, 5432, 445, 465, 587, 993, 995, 636, 1194, 1723]
+# Subnet discovery runs in two steps so the extra ports cost little time:
+#   1. SUBNET_PROBE_PORTS on every address: ports that show a host is there (TLS, web, SSH, databases,
+#      Windows, mail, cameras, IoT web panels). An address that answers on none of them costs one timeout each.
+#   2. SUBNET_EXTRA_PORTS only on the hosts step 1 (or the UDP check) found: more ports that can carry TLS,
+#      STARTTLS or SSH. Closed ports on a live host answer at once, so this adds seconds, not minutes.
+SUBNET_PROBE_PORTS = [443, 8443, 9443, 10443, 4443, 80, 8080, 8000, 8008, 8009, 5000, 7000, 22, 3389, 3306, 5432, 1433,
+                      445, 135, 139, 25, 465, 587, 993, 995, 636, 53, 554, 1194, 1723]
+SUBNET_EXTRA_PORTS = [8001, 8081, 8088, 8888, 9000, 9090, 9091, 9200, 5001, 7001, 7443, 6443, 5985, 5986, 2083, 2087, 10000,
+                      1521, 2484, 27017, 6379, 5671, 8883, 9093, 110, 143, 389, 3268, 853, 990, 5061, 2222, 21, 23, 5900,
+                      9010, 6666]
+# Deep scans of the hosts found run this many at a time (sslscan per port is the slow part).
+SUBNET_HOST_WORKERS = max(1, min(8, int(os.environ.get("SUBNET_HOST_WORKERS", "4") or 4)))
+
+
+def parse_exclusions(values) -> list:
+    """IPv4 addresses / CIDRs the subnet scan must skip (already validated by the server). Bad entries are ignored."""
+    nets = []
+    for v in values or []:
+        try:
+            nets.append(ipaddress.ip_network(str(v).strip(), strict=False))
+        except ValueError:
+            continue
+    return nets
+
+
+# --- UDP services in a subnet sweep: IKE (VPN, 500 and NAT-T 4500) and SNMPv3 (161). TCP connects cannot see them.
+IKE_DETECT_PROPOSALS = [
+    dict(encr=["AES-GCM-256", "AES-GCM-128"], prf=["SHA2-256", "SHA2-384", "SHA1"], integ=[], dh=[19, 20, 14]),
+    dict(encr=["AES-CBC-256", "AES-CBC-128", "3DES"], prf=["SHA2-256", "SHA1"], integ=["SHA2-256", "SHA1"], dh=[19, 14, 2]),
+]
+
+
+def udp_ike_answers(host: str, port: int = 500, timeout: float = 1.5) -> bool:
+    """One IKEv2 SA_INIT offer; True when the address answers with IKE (any answer: a choice, a cookie, a group request
+    or NO_PROPOSAL_CHOSEN). On UDP 4500 the packet carries the 4-byte non-ESP marker (RFC 3948)."""
+    import secrets
+
+    spi = secrets.token_bytes(8)
+    marker = b"\x00\x00\x00\x00" if port == 4500 else b""
+    try:
+        pkt = marker + _ike_sa_init(spi, IKE_DETECT_PROPOSALS, 19)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(timeout)
+            sock.connect((host, port))
+            sock.send(pkt)
+            data = sock.recv(65535)
+    except (OSError, ValueError):
+        return False
+    if marker:
+        if not data.startswith(marker):
+            return False
+        data = data[4:]
+    return _ike_parse(data, spi) is not None
+
+
+def _ber(tag: int, body: bytes) -> bytes:
+    n = len(body)
+    if n < 0x80:
+        return bytes([tag, n]) + body
+    ln = n.to_bytes((n.bit_length() + 7) // 8, "big")
+    return bytes([tag, 0x80 | len(ln)]) + ln + body
+
+
+def _ber_int(v: int) -> bytes:
+    return _ber(0x02, v.to_bytes(max(1, (v.bit_length() + 8) // 8), "big", signed=True))
+
+
+def _ber_items(data: bytes) -> list:
+    """Top-level TLVs of a BER blob as (tag, value) pairs."""
+    out, pos = [], 0
+    while pos + 2 <= len(data):
+        tag, ln = data[pos], data[pos + 1]
+        pos += 2
+        if ln & 0x80:
+            k = ln & 0x7F
+            ln = int.from_bytes(data[pos:pos + k], "big")
+            pos += k
+        out.append((tag, data[pos:pos + ln]))
+        pos += ln
+    return out
+
+
+def udp_snmpv3_engine(host: str, timeout: float = 1.5) -> dict | None:
+    """SNMPv3 engine discovery (RFC 3414 4): a request with no user and no keys. An SNMPv3 agent answers with a
+    Report that names its engine ID. Nothing is read from the device and no community string is tried, so
+    SNMPv1 / v2c-only agents are not seen."""
+    import secrets
+
+    msg_id = int.from_bytes(secrets.token_bytes(3), "big")
+    usm = _ber(0x30, _ber(0x04, b"") + _ber_int(0) + _ber_int(0) + _ber(0x04, b"") + _ber(0x04, b"") + _ber(0x04, b""))
+    pdu = _ber(0xA0, _ber_int(msg_id) + _ber_int(0) + _ber_int(0) + _ber(0x30, b""))
+    msg = _ber(0x30, _ber_int(3)
+               + _ber(0x30, _ber_int(msg_id) + _ber_int(65507) + _ber(0x04, b"\x04") + _ber_int(3))
+               + _ber(0x04, usm)
+               + _ber(0x30, _ber(0x04, b"") + _ber(0x04, b"") + pdu))
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(timeout)
+            sock.connect((host, 161))
+            sock.send(msg)
+            data = sock.recv(65535)
+        top = _ber_items(data)
+        if not top or top[0][0] != 0x30:
+            return None
+        parts = _ber_items(top[0][1])
+        if len(parts) < 3 or parts[0] != (0x02, b"\x03"):
+            return None
+        usm_seq = _ber_items(parts[2][1])
+        engine = _ber_items(usm_seq[0][1])[0][1] if usm_seq and usm_seq[0][0] == 0x30 else b""
+        return {"version": 3, "engine_id": engine.hex() or None}
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def probe_udp_services(host: str) -> dict:
+    """Which of IKE 500, IKE 4500 and SNMPv3 161 answer on this address. Empty dict: none."""
+    out: dict = {}
+    ike = [p for p in (500, 4500) if udp_ike_answers(host, p)]
+    if ike:
+        out["ike"] = ike
+    snmp = udp_snmpv3_engine(host)
+    if snmp:
+        out["snmp"] = snmp
+    return out
+
+
+def subnet_udp_items(ip: str, udp: dict, ike: dict | None) -> list[dict]:
+    """Host-check items for the UDP services of one subnet host, titled with the host."""
+    items = []
+    if ike is not None:
+        for it in _ike_probe_items(ip, ike):
+            items.append({**it, "title": f"{ip} · {it['title']}"})
+    elif udp.get("ike"):
+        items.append({"check": "ike", "title": f"{ip} · IKE · UDP {', '.join(map(str, udp['ike']))}", "status": "not_checked",
+                      "summary": "IKE answers only on NAT-T port 4500; the proposals are probed on UDP 500, so they were not listed."})
+    if udp.get("snmp"):
+        eng = udp["snmp"].get("engine_id")
+        items.append({"check": "snmp", "title": f"{ip} · SNMPv3 · UDP 161", "status": "info",
+                      "summary": "An SNMPv3 agent answers" + (f" (engine ID {eng})" if eng else "") + ". Its auth and privacy "
+                                 "algorithms (for example MD5 / DES) are not visible from the network, and SNMPv1 / v2c were not "
+                                 "tested because that needs a community string. Add a read-only login to read the SNMP configuration."})
+    return items
 
 
 def detect_asset_type(
@@ -3475,12 +3616,16 @@ def run_subnet_scan(scan_id: str, request: dict, worker_id: str = "worker") -> t
     if net.num_addresses > 256:
         raise RuntimeError(f"Subnet {cidr} is too large ({net.num_addresses} addresses); maximum is /24.")
 
-    host_ips = [str(ip) for ip in (net.hosts() if net.prefixlen <= 30 else net)]
-    log_worker(worker_id, "SUBNET_DISCOVERY_START", f"Probing {len(host_ips)} IPs across {cidr} on {len(SUBNET_PROBE_PORTS)} ports")
-
-    pairs = [(ip_str, p) for ip_str in host_ips for p in SUBNET_PROBE_PORTS]
+    all_ips = [str(ip) for ip in (net.hosts() if net.prefixlen <= 30 else net)]
+    excluded_nets = parse_exclusions(request.get("exclusions"))
+    host_ips = [ip for ip in all_ips if not any(ipaddress.ip_address(ip) in n for n in excluded_nets)]
+    excluded_count = len(all_ips) - len(host_ips)
+    log_worker(worker_id, "SUBNET_DISCOVERY_START",
+               f"Probing {len(host_ips)} IPs across {cidr} on {len(SUBNET_PROBE_PORTS)} TCP ports and UDP 500/4500/161"
+               + (f" ({excluded_count} excluded)" if excluded_count else ""))
 
     open_by_ip: dict[str, list[int]] = {}
+    found_lock = threading.Lock()
 
     def probe_all(targets: list[tuple[str, int]], timeout: float) -> None:
         def probe_pair(pair: tuple[str, int]) -> tuple[str, int] | None:
@@ -3496,19 +3641,83 @@ def run_subnet_scan(scan_id: str, request: dict, worker_id: str = "worker") -> t
         with concurrent.futures.ThreadPoolExecutor(max_workers=32) as ex:
             for res in ex.map(probe_pair, targets):
                 if res is not None:
-                    open_by_ip.setdefault(res[0], []).append(res[1])
+                    with found_lock:
+                        if res[1] not in open_by_ip.setdefault(res[0], []):
+                            open_by_ip[res[0]].append(res[1])
 
-    probe_all(pairs, 1.0)
+    # Step 1: the main ports on every address.
+    t_step = time.monotonic()
+    probe_all([(ip, p) for ip in host_ips for p in SUBNET_PROBE_PORTS], 1.0)
     raise_if_cancelled("port discovery")
-    # Slow devices can miss the first pass: re-check the remaining ports on hosts that answered.
-    probe_all([(ip, p) for ip, p in pairs if ip in open_by_ip and p not in open_by_ip[ip]], 2.0)
-    raise_if_cancelled("port discovery")
+    log_worker(worker_id, "SUBNET_STEP_TCP", f"{len(open_by_ip)} host(s) answered on the main ports ({round(time.monotonic() - t_step, 1)}s)")
 
-    live_map: list[tuple[str, list[int]]] = [(ip, sorted(ports)) for ip, ports in sorted(open_by_ip.items())]
+    # UDP: VPN gateways (IKE) and SNMPv3 agents often have no TCP port open, so every address is asked.
+    t_step = time.monotonic()
+    udp_by_ip: dict[str, dict] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=32) as ex:
+        for ip, res in zip(host_ips, ex.map(lambda ip: {} if CANCEL_EVENT.is_set() else probe_udp_services(ip), host_ips)):
+            if res:
+                udp_by_ip[ip] = res
+    raise_if_cancelled("UDP discovery")
+    log_worker(worker_id, "SUBNET_STEP_UDP", f"{len(udp_by_ip)} host(s) answered on UDP IKE / SNMPv3 ({round(time.monotonic() - t_step, 1)}s)")
+
+    # Step 2: extra ports on the hosts found, and a slower second look at the main ports they did not answer
+    # (slow devices miss the first pass).
+    t_step = time.monotonic()
+    live_ips = sorted(set(open_by_ip) | set(udp_by_ip), key=lambda x: ipaddress.ip_address(x))
+    probe_all([(ip, p) for ip in live_ips for p in SUBNET_EXTRA_PORTS], 1.0)
+    raise_if_cancelled("port discovery")
+    probe_all([(ip, p) for ip in live_ips for p in SUBNET_PROBE_PORTS if p not in open_by_ip.get(ip, [])], 2.0)
+    raise_if_cancelled("port discovery")
+    log_worker(worker_id, "SUBNET_STEP_EXTRA", f"Extra and re-checked ports on {len(live_ips)} host(s) ({round(time.monotonic() - t_step, 1)}s)")
+
+    live_map: list[tuple[str, list[int]]] = [(ip, sorted(open_by_ip.get(ip, []))) for ip in live_ips]
     disc_dur = round(time.monotonic() - started, 2)
     log_worker(worker_id, "SUBNET_DISCOVERY_DONE", f"Discovered {len(live_map)} live host(s) in {cidr} ({disc_dur}s)")
     for ip_str, open_p in live_map:
-        log_worker(worker_id, "SUBNET_HOST_FOUND", f"Live host {ip_str} | open_ports={open_p}")
+        log_worker(worker_id, "SUBNET_HOST_FOUND", f"Live host {ip_str} | open_ports={open_p}"
+                   + (f" | udp={udp_by_ip[ip_str]}" if ip_str in udp_by_ip else ""))
+
+    def scan_host(ip_str: str, open_p: list[int]) -> dict:
+        """Deep scan of one host (runs in a pool, SUBNET_HOST_WORKERS at a time)."""
+        acc = new_port_accumulator()
+        acc["findings"].append(
+            {"severity": "info", "message": f"Open ports discovered on {ip_str}: {', '.join(str(p) for p in open_p) or 'none (UDP only)'}"}
+        )
+        for p in open_p:
+            collect_port_evidence(acc, ip_str, p, request, f"{scan_id}_{ip_str.replace('.', '_').replace(':', '_')}_{p}", worker_id)
+        udp = udp_by_ip.get(ip_str, {})
+        ike = None
+        if 500 in (udp.get("ike") or []):
+            raise_if_cancelled(f"{ip_str} IKE")
+            log_worker(worker_id, "TYPE_CHECK", f"IKE probe of {ip_str} on UDP 500")
+            try:
+                ike = probe_ike(ip_str)
+            except Exception as exc:  # a probe problem must not fail the scan
+                ike = {"status": "error", "error": str(exc)}
+        host_certs = acc["certs"]
+        actual_name = resolve_actual_name(ip_str, host_certs)
+        detected_type = detect_asset_type(open_p, acc["tls_ports"], host_certs, actual_name)
+        if udp.get("ike"):
+            detected_type = "VPN Gateway"            # it answered IKE: an IPsec endpoint
+        elif udp.get("snmp") and not open_p:
+            detected_type = "Router / Switch"        # SNMP only, no TCP service: most likely network equipment
+        log_worker(worker_id, "HOST_TYPED", f"{ip_str} -> name='{actual_name}', type='{detected_type}', open={open_p}, tls={acc['tls_ports']}, ssh={list(acc['ssh_banners'])}, udp={udp or '-'}")
+        return {"acc": acc, "name": actual_name, "type": detected_type, "udp": udp, "ike": ike,
+                "items": subnet_udp_items(ip_str, udp, ike)}
+
+    t_step = time.monotonic()
+    host_results: dict[str, dict] = {}
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=SUBNET_HOST_WORKERS)
+    try:
+        futures = {pool.submit(scan_host, ip, ports): ip for ip, ports in live_map}
+        for fut in concurrent.futures.as_completed(futures):
+            host_results[futures[fut]] = fut.result()   # re-raises a cancel or an error from that host
+    except BaseException:
+        pool.shutdown(wait=True, cancel_futures=True)
+        raise
+    pool.shutdown(wait=True)
+    log_worker(worker_id, "SUBNET_DEEP_DONE", f"Deep-scanned {len(live_map)} host(s), {SUBNET_HOST_WORKERS} at a time ({round(time.monotonic() - t_step, 1)}s)")
 
     merged_protocols = []
     merged_ciphers = []
@@ -3519,22 +3728,21 @@ def run_subnet_scan(scan_id: str, request: dict, worker_id: str = "worker") -> t
     merged_findings = [
         {
             "severity": "info",
-            "message": f"Subnet {cidr} scan discovered {len(live_map)} live host(s) out of {len(host_ips)} IP(s).",
+            "message": f"Subnet {cidr} scan discovered {len(live_map)} live host(s) out of {len(host_ips)} IP(s)"
+                       + (f" ({excluded_count} excluded)." if excluded_count else "."),
         }
     ]
     raw_xml_parts = []
     discovered_hosts = []
     all_open_ports = set()
+    udp_ports = set()
+    type_items: list[dict] = []
 
+    # Merge in address order, so the result does not depend on which host finished first.
     for ip_str, open_p in live_map:
+        hr = host_results[ip_str]
+        acc = hr["acc"]
         all_open_ports.update(open_p)
-        acc = new_port_accumulator()
-        acc["findings"].append(
-            {"severity": "info", "message": f"Open ports discovered on {ip_str}: {', '.join(str(p) for p in open_p)}"}
-        )
-        for p in open_p:
-            collect_port_evidence(acc, ip_str, p, request, f"{scan_id}_{ip_str.replace('.', '_').replace(':', '_')}_{p}", worker_id)
-
         host_tls_ports = acc["tls_ports"]
         host_certs = acc["certs"]
         merged_protocols.extend(acc["protocols"])
@@ -3545,15 +3753,17 @@ def run_subnet_scan(scan_id: str, request: dict, worker_id: str = "worker") -> t
         merged_weak.update({f"{ip_str}:{p}": w for p, w in (acc.get("tls_weaknesses") or {}).items()})
         merged_findings.extend(acc["findings"][1:])
         raw_xml_parts.extend(acc["xml"])
+        type_items.extend(hr["items"])
+        host_udp = sorted(set((hr["udp"].get("ike") or [])) | ({161} if hr["udp"].get("snmp") else set()))
+        udp_ports.update(host_udp)
 
-        actual_name = resolve_actual_name(ip_str, host_certs)
-        detected_type = detect_asset_type(open_p, host_tls_ports, host_certs, actual_name)
-        log_worker(worker_id, "HOST_TYPED", f"{ip_str} -> name='{actual_name}', type='{detected_type}', open={open_p}, tls={host_tls_ports}, ssh={list(acc['ssh_banners'])}")
         host_entry = {
             "host": ip_str,
-            "actual_name": actual_name,
-            "asset_type": detected_type,
+            "actual_name": hr["name"],
+            "asset_type": hr["type"],
             "open_ports": open_p,
+            "open_udp_ports": host_udp,
+            "udp_services": hr["udp"],
             "tls_ports": host_tls_ports,
             "protocols": acc["protocols"],
             "ciphers": acc["ciphers"],
@@ -3562,6 +3772,7 @@ def run_subnet_scan(scan_id: str, request: dict, worker_id: str = "worker") -> t
             "certificates": host_certs,
             "certificates_count": len(host_certs),
             "findings": acc["findings"],
+            **({"ike_probe": hr["ike"]} if hr["ike"] is not None else {}),
             **port_evidence_fields(acc),
         }
         host_entry["crypto_summary"] = build_crypto_summary(host_entry)
@@ -3588,7 +3799,12 @@ def run_subnet_scan(scan_id: str, request: dict, worker_id: str = "worker") -> t
         "certificates": merged_certs,
         "findings": merged_findings,
         "tls_weaknesses": merged_weak,
+        "discovered_udp_ports": sorted(udp_ports),
+        "excluded_addresses": excluded_count,
+        "discovery_ports": {"tcp_all_addresses": SUBNET_PROBE_PORTS, "tcp_live_hosts": SUBNET_EXTRA_PORTS, "udp": [500, 4500, 161]},
     }
+    if type_items:
+        parsed["type_checks"] = {"asset_type": "Subnet", "items": type_items}
     parsed["crypto_summary"] = build_crypto_summary(parsed)
     duration = round(time.monotonic() - started, 2)
     return parsed, "\n".join(raw_xml_parts), 0, duration

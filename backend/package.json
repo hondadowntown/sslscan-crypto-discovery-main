@@ -8,7 +8,10 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "test": "node --test tests/*.test.js",
-    "pack-worker": "node scripts/pack-worker.js"
+    "pack-worker": "node scripts/pack-worker.js",
+    "test:integration": "node --env-file=.env --test tests-integration/*.test.mjs",
+    "db:backup": "node --env-file=.env scripts/db-backup.mjs",
+    "db:restore-verify": "node --env-file=.env scripts/db-restore-verify.mjs"
   },
   "dependencies": {
     "cors": "^2.8.5",

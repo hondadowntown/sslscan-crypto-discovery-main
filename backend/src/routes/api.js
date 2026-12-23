@@ -10,6 +10,7 @@ import enterpriseRouter from './enterprise.js';
 import { bundleStatus } from '../services/workerBundle.js';
 import {
   buildRescanPayload,
+  cleanExclusions,
   isValidIpv4Cidr,
   newRunGroup,
   parseRequestJson,
@@ -459,7 +460,8 @@ function expandScopeItems(items) {
         if (!isValidIpv4Cidr(rawTarget)) {
           throw new Error(`Invalid IPv4 CIDR subnet: ${rawTarget}`);
         }
-        expandedItems.push({ ...item, host: rawTarget, hostname: rawTarget, ip_address: rawTarget, port: 0 });
+        const exclusions = cleanExclusions(item.exclusions);
+        expandedItems.push({ ...item, host: rawTarget, hostname: rawTarget, ip_address: rawTarget, port: 0, exclusions });
         sourceRows.push(i + 1);
       } catch (err) {
         errors.push({ row: i + 1, error: err.message });

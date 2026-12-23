@@ -125,6 +125,7 @@ export function createEmptyScope(hostingPlatform = 'On-premises') {
     location: '',
     discovery_method: 'individual',
     subnet_cidr: '',
+    subnet_exclude: '',
     fs_paths: '',
     container_images: '',
     cbom_version: '1.7',

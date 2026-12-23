@@ -57,14 +57,8 @@ function buildRuns(scans) {
     byKey.get(key).scans.push(s);
   }
   const runs = [...byKey.values()];
-  // Run numbers per application, oldest first.
-  const perApp = new Map();
   const runOfScan = new Map();
   for (const r of runs) {
-    const n = (perApp.get(r.app) || 0) + 1;
-    perApp.set(r.app, n);
-    r.number = n;
-    r.label = `Run #${n}`;
     for (const s of r.scans) runOfScan.set(s.id, r);
   }
   const runByKey = new Map(runs.map((r) => [r.key, r]));
@@ -72,7 +66,7 @@ function buildRuns(scans) {
     const first = r.scans[0];
     r.created_at = first.created_at;
     const prev = r.of_run ? (runByKey.get(r.of_run) || runOfScan.get(r.of_run)) : null;
-    r.repeats = prev && prev !== r ? prev.label : null;
+    r.repeats = prev && prev !== r ? prev.scans[0].created_at : null; // when the run it repeats started
     r.workers = [...new Set(r.scans.map((s) => s.worker_id).filter(Boolean))];
     const groups = r.scans.map(statusGroup);
     r.done = groups.filter((g) => g !== 'ACTIVE').length;
@@ -152,7 +146,7 @@ export default function ScanHistoryPage({
   const rows = runs
     .filter((r) => historyStatusFilter === 'ALL' || r.group === historyStatusFilter)
     .filter((r) => !appFilter || r.app === appFilter)
-    .filter((r) => !q || r.app.toLowerCase().includes(q) || r.label.toLowerCase().includes(q) || r.scans.some((s) => {
+    .filter((r) => !q || r.app.toLowerCase().includes(q) || r.scans.some((s) => {
       const m = s.asset_metadata || {};
       return [s.id, s.host, String(s.port), s.status, s.worker_id, m.asset_name, m.asset_type]
         .filter(Boolean).some((v) => String(v).toLowerCase().includes(q));
@@ -210,7 +204,7 @@ export default function ScanHistoryPage({
       <small>
         {fmtWhen(r.created_at)}
         {r.workers.length ? ` · ${r.workers.join(', ')}` : ''}
-        {r.repeats ? <span className="hsx-repeat" title="This run scanned the same targets again"> · {fromSchedule ? 'scheduled, ' : ''}again of {r.repeats}</span> : null}
+        {r.repeats ? <span className="hsx-repeat" title="This run scanned the same targets again"> · {fromSchedule ? 'scheduled, ' : ''}again of the run of {fmtWhen(r.repeats)}</span> : null}
         {sched ? (
           <span className="hsx-sched" title={sched.last_error || 'Repeats automatically'}>
             {' · '}Repeats {FREQ_TEXT[sched.frequency] || sched.frequency}, next {fmtWhen(sched.next_run_at)}{sched.last_error ? ' (last run skipped)' : ''}
@@ -225,7 +219,7 @@ export default function ScanHistoryPage({
     if (r.group === 'ACTIVE' || !handleStopSchedule) return null;
     const sched = scheduleByRun.get(r.key);
     return sched ? (
-      <button type="button" className="arx-link hsx-stop" onClick={() => handleStopSchedule(sched, `${r.app} ${r.label}`)}
+      <button type="button" className="arx-link hsx-stop" onClick={() => handleStopSchedule(sched, `${r.app} (${fmtWhen(r.created_at)})`)}
         title="Stop repeating this run. Runs already made are kept.">Stop schedule</button>
     ) : null;
   };
@@ -286,7 +280,7 @@ export default function ScanHistoryPage({
             <table className="hsx-table">
               <thead>
                 <tr>
-                  <th>Run</th>
+                  <th>Scan</th>
                   <th>Application · targets</th>
                   <th>Status</th>
                   <th>Duration</th>
@@ -306,7 +300,6 @@ export default function ScanHistoryPage({
                     return (
                       <tr key={r.key} className={`hsx-row${cells.active ? ' is-active' : ''}`} onClick={() => { if (!cells.active) inspectScan(s.id); }}>
                         <td>
-                          <strong className="hsx-run">{r.label}</strong>
                           <code className="hsx-id">{s.id}</code>
                           {runMeta(r)}
                         </td>
@@ -327,7 +320,7 @@ export default function ScanHistoryPage({
                     <React.Fragment key={r.key}>
                       <tr className={`hsx-row hsx-run-row${active ? ' is-active' : ''}${isOpen ? ' is-open' : ''}`} onClick={() => toggle(r.key)}>
                         <td>
-                          <strong className="hsx-run"><span className="hsx-caret">{isOpen ? '▾' : '▸'}</span>{r.label}</strong>
+                          <strong className="hsx-run"><span className="hsx-caret">{isOpen ? '▾' : '▸'}</span>{r.scans.length} scans</strong>
                           {runMeta(r)}
                         </td>
                         <td>
@@ -359,7 +352,7 @@ export default function ScanHistoryPage({
                           <button type="button" className="rsx-add" onClick={() => toggle(r.key)}>{isOpen ? 'Hide' : 'Targets'}</button>
                           {active && handleStopScans && (
                             <button type="button" className="arx-link hsx-stop" disabled={!r.activeIds.length || stoppingKey === r.key}
-                              onClick={() => handleStopScans(r.key, r.activeIds, `${r.app} ${r.label}`)}
+                              onClick={() => handleStopScans(r.key, r.activeIds, `${r.app} (${fmtWhen(r.created_at)})`)}
                               title={r.activeIds.length ? `Stop the ${r.activeIds.length} unfinished target(s) of this run` : 'Stop sent; waiting for the scanner to confirm'}>
                               {!r.activeIds.length || stoppingKey === r.key ? 'Stopping…' : 'Stop'}
                             </button>

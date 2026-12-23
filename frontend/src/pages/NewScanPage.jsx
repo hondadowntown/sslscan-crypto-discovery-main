@@ -381,6 +381,9 @@ export default function NewScanPage({
                     <div className="esx-sub">
                       <span className="esx-sub-label">Subnets (CIDR) · {cidrCount}</span>
                       <textarea className="esx-cidr" rows={2} placeholder={'10.10.10.0/24\n192.168.100.0/24'} value={scope.subnet_cidr} onChange={(e) => updateScope(scopeIdx, { subnet_cidr: e.target.value })} />
+                      <span className="esx-sub-label">Do not scan (optional) · {String(scope.subnet_exclude || '').split(/[\s,;]+/).filter(Boolean).length}</span>
+                      <textarea className="esx-cidr" rows={1} placeholder="192.168.100.1, 192.168.100.200/29" value={scope.subnet_exclude || ''} onChange={(e) => updateScope(scopeIdx, { subnet_exclude: e.target.value })} aria-label="Addresses to leave out of the subnet scan" />
+                      <small className="esx-muted">IPv4 addresses or ranges in CIDR form that the scan must skip, for example fragile devices or hosts you are not allowed to scan.</small>
                     </div>
                   )}
 

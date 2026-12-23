@@ -46,7 +46,7 @@ Both containers run as root (uid 0) and have restart policy `unless-stopped`. Ne
    - **One job at a time.** The backend profile says `max_concurrent_jobs: 4` (`routes/worker.js`), but the worker never runs jobs in parallel.
 3. **Run** (`process_job`, `worker.py:3928`). The scan mode is picked as follows:
    - `scan_mode=cbom-lens` → `run_cbom_lens_scan` (the `cbom-lens` binary is not installed);
-   - CIDR → `run_subnet_scan` (at most /24; 18 probe ports; 32 parallel probes; two passes);
+   - CIDR → `run_subnet_scan` (at most /24; exclusions skipped; step 1: 30 TCP ports and UDP IKE/SNMPv3 on every address; step 2: 37 more ports and a slower recheck on live hosts; 32 parallel probes; deep scan `SUBNET_HOST_WORKERS` (4) hosts at a time);
    - port 0 → `run_auto_port_scan` (39 common ports, 20 parallel);
    - port 22/2222/80 → `run_non_tls_service_scan` (SSH KEXINIT read, HTTP banner);
    - otherwise → `run_docker_scan` (local `sslscan`), then openssl checks for TLS 1.3 and ML-KEM groups.
@@ -125,7 +125,7 @@ Earlier tests in this session against the real local backend: Stop (5 worker + 7
 | 3 | SSH-only and HTTP-only results produce no observations and no CBOM components: observations are built from sslscan data | F5, `scanner_spec.py:201` |
 | 4 | `hmac-sha1` (and other SSH MACs) not treated as weak | F5; `SSH_WEAK_MARKERS`, `worker.py:428` |
 | 5 | One job at a time per scanner; a /24 sweep blocks the scanner for its whole run (App22 took 23 min) | `main` loop |
-| 6 | Subnets above /24 are refused; only 18 ports are probed per subnet host, 39 for port-0 targets; no UDP except IKE | `worker.py:3330`, `1136` |
+| 6 | Subnets above /24 are refused; 67 TCP ports per subnet host (two steps), 39 for port-0 targets; UDP only IKE 500/4500 and SNMPv3 161 (no SNMPv1/v2c, no ping/ARP) | `worker.py:3330`, `1136` |
 | 7 | Engines 04–07 exist but never run from the app: the backend drops them when queuing (AUDIT 4.3) | F1 job: `not_requested` |
 | 8 | `cbom-lens` mode cannot work in the image (binary absent) | section 4 |
 | 9 | Heartbeat metadata is partly wrong: `docker_available`, colour codes in versions | section 4 |
