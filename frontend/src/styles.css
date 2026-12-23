@@ -6691,6 +6691,14 @@ body {
 .hsx-filter.is-on span { background: rgba(255,255,255,.2); color: #fff; }
 .hsx-failed:not(.is-on) span { background: #fde8e8; color: #b91c1c; }
 .hsx-active:not(.is-on) span { background: #fff4dc; color: #92400e; }
+.hsx-stopped:not(.is-on) span { background: #eef0f4; color: #475569; }
+.hsx-stop { color: #b91c1c; }
+.hsx-stop:disabled { color: #94a3b8; cursor: default; }
+.hsx-sched { color: #0f766e; font-weight: 600; }
+.hsx-more { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 4px 2px; font-size: 12.5px; }
+.hsx-sched-form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 16px 20px; }
+.hsx-sched-form label { display: grid; gap: 6px; font-size: 12.5px; font-weight: 650; color: #334155; }
+.hsx-sched-form select, .hsx-sched-form input { font: inherit; font-weight: 500; padding: 8px 10px; border: 1px solid var(--esx-line, #d8dee9); border-radius: 8px; background: #fff; }
 .hsx-completed:not(.is-on) span { background: #e6f6f1; color: #0f766e; }
 .hsx-search { width: 280px; }
 .hsx-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 12px; }
@@ -6708,7 +6716,8 @@ body {
 .hsx-row:hover td { background: #f8f9ff; }
 .hsx-msg { max-width: 320px; font-size: 12px; color: #475569; }
 .hsx-warn { color: #b45309 !important; font-weight: 650; }
-.hsx-actions { white-space: nowrap !important; text-align: right; }
+.hsx-actions { white-space: normal !important; text-align: right; width: 190px; line-height: 2.1; }
+.hsx-actions button { white-space: nowrap; }
 .hsx-actions .arx-link { margin-left: 10px; }
 .hsx-actions .arx-link:disabled { opacity: .5; cursor: default; }
 

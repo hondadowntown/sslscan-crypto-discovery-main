@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { isScannerOnline } from '../utils/uiHelpers.js';
 
 function parseTokens(str) {
   if (!str || str === 'N/A' || str === 'None' || str === 'Disabled') return [];
@@ -60,9 +61,7 @@ export default function ValidationPlanPage({ assets = [], scans = [], workers = 
   const onlineWorkers = useMemo(
     () =>
       (workers || []).filter((w) =>
-        typeof w.connected === 'boolean'
-          ? w.connected
-          : String(w.status || '').toLowerCase() === 'online'
+        isScannerOnline(w)
       ),
     [workers]
   );

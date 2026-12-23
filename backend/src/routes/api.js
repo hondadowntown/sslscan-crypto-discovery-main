@@ -1,104 +1,29 @@
 import crypto from 'node:crypto';
 import express from 'express';
-import pool, { hashPassword, hashToken, recordAudit, toMysqlDate, verifyPassword } from '../db.js';
+import pool, { hashToken, recordAudit, toMysqlDate, verifyPassword } from '../db.js';
 import { requireAdminAuth } from '../auth.js';
+import { requirePermission } from '../services/securityGuard.js';
 import { buildCycloneDxCbom } from '../cbom.js';
 import { loadEnterpriseAnalytics } from '../services/evidenceProcessor.js';
 import { buildEnterpriseReport } from '../services/reportingEngine.js';
 import enterpriseRouter from './enterprise.js';
 import { bundleStatus } from '../services/workerBundle.js';
+import {
+  buildRescanPayload,
+  cleanTypeParams,
+  isValidIpv4Cidr,
+  newRunGroup,
+  parseRequestJson,
+  parseTarget,
+  queueAssetScan,
+  queueRunAgain,
+  runGroupOf,
+} from '../services/scanQueue.js';
+import { sendServerError, sendError } from '../services/httpErrors.js';
 
 const router = express.Router();
 
-const TARGET_RE = /^(?=.{1,253}$)[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const SEVERITIES = ['Critical', 'High', 'Medium', 'Low', 'Unknown'];
-
-const CIDR_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/;
-
-function isValidIpv4Cidr(value) {
-  const m = String(value || '').trim().match(CIDR_RE);
-  if (!m) return false;
-  const octets = m.slice(1, 5).map(Number);
-  const prefix = Number(m[5]);
-  if (octets.some((o) => o < 0 || o > 255) || prefix < 0 || prefix > 32) return false;
-  if (prefix < 24) {
-    throw new Error(`Subnet ${value} is too large; maximum supported CIDR size is /24.`);
-  }
-  return true;
-}
-
-function parseTarget(rawHost, rawPort = 0) {
-  let host = String(rawHost || '').trim();
-  let port = rawPort === '' || rawPort === null || rawPort === undefined ? 0 : rawPort;
-  if (!host) throw new Error('Enter a hostname or IP address.');
-
-  if (host.includes('/') && !host.includes('://')) {
-    if (!isValidIpv4Cidr(host)) {
-      throw new Error(`Invalid IPv4 CIDR subnet: ${host}`);
-    }
-    return { host, port: 0 };
-  }
-
-  if (host.includes('://')) {
-    const u = new URL(host);
-    if (!['http:', 'https:', 'tls:'].includes(u.protocol)) {
-      throw new Error('Only http://, https://, or tls:// prefixes are supported.');
-    }
-    host = u.hostname;
-    if (u.port) port = u.port;
-  } else if (host.startsWith('[')) {
-    const end = host.indexOf(']');
-    if (end < 0) throw new Error('IPv6 targets must use brackets, e.g. [::1]:443.');
-    const suffix = host.slice(end + 1);
-    host = host.slice(1, end);
-    if (suffix.startsWith(':')) port = suffix.slice(1);
-  } else if ((host.match(/:/g) || []).length === 1) {
-    const [h, p] = host.split(':');
-    if (/^\d+$/.test(p)) {
-      host = h;
-      port = p;
-    }
-  }
-
-  host = host.replace(/\.+$/, '');
-  const portNum = Number(port);
-  if (!Number.isInteger(portNum) || portNum < 0 || portNum > 65535) {
-    throw new Error('Enter a valid port from 0 (auto) to 65535.');
-  }
-  if (!TARGET_RE.test(host) && !host.includes(':')) {
-    throw new Error('Enter a valid hostname or IP address.');
-  }
-  return { host, port: portNum };
-}
-
-function expandIpv4Cidr(rawTarget) {
-  const value = String(rawTarget || '').trim();
-  const match = value.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/);
-  if (!match) return null;
-
-  const octets = match.slice(1, 5).map(Number);
-  const prefix = Number(match[5]);
-  if (octets.some((o) => o < 0 || o > 255) || prefix < 0 || prefix > 32) {
-    throw new Error(`Invalid IPv4 CIDR: ${value}`);
-  }
-  if (prefix < 24) {
-    throw new Error(`Subnet ${value} is too large; maximum supported CIDR size is /24 (254 hosts).`);
-  }
-
-  const ipInt = (((octets[0] << 24) >>> 0) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0;
-  const hostBits = 32 - prefix;
-  const total = 2 ** hostBits;
-  const network = (ipInt & (~((total - 1) >>> 0) >>> 0)) >>> 0;
-
-  const start = prefix <= 30 ? 1 : 0;
-  const end = prefix <= 30 ? total - 1 : total;
-  const hosts = [];
-  for (let i = start; i < end; i++) {
-    const addr = (network + i) >>> 0;
-    hosts.push(`${(addr >>> 24) & 255}.${(addr >>> 16) & 255}.${(addr >>> 8) & 255}.${addr & 255}`);
-  }
-  return hosts;
-}
 
 function normalizeSeverity(value) {
   const s = String(value || 'Unknown').trim().toLowerCase();
@@ -130,7 +55,8 @@ router.get('/health', async (_req, res) => {
       time: new Date().toISOString(),
     });
   } catch (err) {
-    res.status(503).json({ status: 'error', error: err.message });
+    console.error('[health] database check failed', err);
+    res.status(503).json({ status: 'error', error: 'Database unavailable.' });
   }
 });
 
@@ -163,7 +89,7 @@ router.get('/workers', async (_req, res) => {
       })
     );
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -222,14 +148,23 @@ function normalizeScanStatus(rawStatus, warnings) {
   return rawStatus;
 }
 
-router.get('/scans', async (_req, res) => {
+// Newest first. ?limit=1..500 (default 100). Older pages: ?before=<created_at of the oldest row>&before_id=<its id>.
+router.get('/scans', async (req, res) => {
   try {
+    const limit = Math.min(500, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
+    const before = req.query.before ? new Date(String(req.query.before)) : null;
+    if (before && Number.isNaN(before.getTime())) return res.status(400).json({ error: 'before must be a date.' });
+    const beforeId = String(req.query.before_id || '');
+    const where = before ? 'WHERE (created_at < ? OR (created_at = ? AND id < ?))' : '';
+    const params = before ? [toMysqlDate(before), toMysqlDate(before), beforeId] : [];
     const [rows] = await pool.query(
       `SELECT id, host, port, status, discovery_status, assessment_status, worker_id,
               request_json, result_json, message, exit_code, duration_seconds, created_at, started_at, completed_at
        FROM scans
-       ORDER BY created_at DESC
-       LIMIT 100`
+       ${where}
+       ORDER BY created_at DESC, id DESC
+       LIMIT ${limit}`,
+      params
     );
     res.json(
       rows.map((r) => {
@@ -257,7 +192,7 @@ router.get('/scans', async (_req, res) => {
       })
     );
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -282,195 +217,9 @@ router.get('/scans/:id', async (req, res) => {
       result: parsedRes,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
-
-function normalizeAssetMetadata(body = {}) {
-  const ipOrHost = String(body.ip_address || body.hostname || body.host || '').trim();
-  const isSubnet = ipOrHost.includes('/') && !ipOrHost.includes('://');
-  return {
-    application_name: String(body.application_name || '').trim(),
-    application_id: String(body.application_id || '').trim(),
-    business_owner: String(body.business_owner || '').trim(),
-    technical_owner: String(body.technical_owner || '').trim(),
-    description: String(body.description || '').trim(),
-    application_url: String(body.application_url || '').trim(),
-    environment: String(body.environment || 'Production').trim(),
-    deployment_type: String(body.deployment_type || 'Hybrid').trim(),
-    hosting_type: String(body.hosting_type || 'On-premises').trim(),
-    cloud_provider: String(body.cloud_provider || '').trim(),
-    cloud_providers: Array.isArray(body.cloud_providers) ? body.cloud_providers : [],
-    location: String(body.location || '').trim(),
-    asset_name: String(body.asset_name || body.application_name || ipOrHost).trim(),
-    asset_type: String(body.asset_type || (isSubnet ? 'Subnet' : 'Auto-detect')).trim(),
-    ip_address: ipOrHost,
-    hostname: String(body.hostname || ipOrHost).trim(),
-    discovery_method: String(body.discovery_method || (isSubnet ? 'subnet' : 'individual')).trim(),
-    application_criticality: String(body.application_criticality || 'Unknown').trim(),
-    data_classification: String(body.data_classification || 'Unknown').trim(),
-    confidentiality_period: String(body.confidentiality_period || 'Unknown').trim(),
-  };
-}
-
-function generateAppScanId(appName, fallback = 'scan') {
-  const raw = String(appName || fallback || 'scan').trim();
-  const clean = raw
-    .replace(/[^A-Za-z0-9]+/g, '')
-    .slice(0, 24) || 'Scan';
-  const digits = crypto.randomInt(1000, 10000);
-  return `${clean}-${digits}`;
-}
-
-// Ports chosen for the host's type in the scope form (max 40, 1-65535).
-function cleanProbePorts(value) {
-  const list = Array.isArray(value) ? value : String(value || '').split(/[\s,;]+/);
-  const ports = list.map((p) => Number(p)).filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535);
-  return [...new Set(ports)].slice(0, 40);
-}
-
-// Optional per-type inputs: JWKS URL (API gateway), DNS zone (DNS server), database engine, SSH login name.
-function cleanTypeParams(value) {
-  const v = value && typeof value === 'object' ? value : {};
-  const out = {};
-  const url = String(v.jwks_url || '').trim();
-  if (/^https?:\/\/[^\s]{3,}$/i.test(url) && url.length <= 300) out.jwks_url = url;
-  const zone = String(v.dns_zone || '').trim().replace(/\.$/, '');
-  if (/^[a-z0-9.-]{1,253}$/i.test(zone) && zone.includes('.')) out.dns_zone = zone.toLowerCase();
-  const DEVICE_OS = ['Cisco IOS / IOS-XE', 'Cisco ASA', 'FortiGate (FortiOS)', 'Palo Alto (PAN-OS)', 'Juniper (Junos)', 'MikroTik (RouterOS)', 'Linux'];
-  if (DEVICE_OS.includes(String(v.device_os || ''))) out.device_os = String(v.device_os);
-  if (v.host_os === 'windows') out.host_os = 'windows';
-  const engine = String(v.db_engine || '').trim();
-  if (engine && engine.length <= 40) out.db_engine = engine;
-  // Name of a read-only SSH login set up on the scanner. Only the name travels; the secret stays on the scanner.
-  const sshLogin = String(v.ssh_credential || '').trim();
-  if (/^[A-Za-z0-9._-]{1,64}$/.test(sshLogin)) out.ssh_credential = sshLogin;
-  // A login typed in the scope form, encrypted in the browser for one scanner. The app keeps only ciphertext.
-  const enc = v.ssh_login_enc && typeof v.ssh_login_enc === 'object' ? v.ssh_login_enc : null;
-  const b64 = (x, max) => typeof x === 'string' && x.length <= max && /^[A-Za-z0-9+/]+={0,2}$/.test(x);
-  if (enc && /^[a-f0-9]{16}$/.test(String(enc.key_id || '')) && b64(enc.ek, 1024) && b64(enc.iv, 32)
-      && b64(enc.ct, 16384) && b64(enc.mac, 64)) {
-    out.ssh_login_enc = { v: 1, key_id: enc.key_id, ek: enc.ek, iv: enc.iv, ct: enc.ct, mac: enc.mac };
-    const user = String(v.ssh_login_user || '').trim();
-    if (/^[A-Za-z0-9._@\\-]{1,64}$/.test(user)) out.ssh_login_user = user;
-  }
-  return out;
-}
-
-// Which scanner a job goes to. A chosen scanner must be known; a login encrypted in the browser can only be
-// opened by the scanner whose key was used, and a login saved on a scanner only exists there, so those jobs
-// are tied to that scanner. Returns the scanner id, or null for "any connected scanner".
-async function pickScannerForJob(conn, requested, typeParams = {}) {
-  const [rows] = await conn.query(
-    'SELECT id, metadata, TIMESTAMPDIFF(SECOND, last_seen, UTC_TIMESTAMP()) AS secs FROM workers'
-  );
-  const workers = rows.map((r) => ({
-    id: r.id,
-    meta: (typeof r.metadata === 'string' ? (() => { try { return JSON.parse(r.metadata); } catch { return {}; } })() : r.metadata) || {},
-  }));
-  let id = requested && requested !== 'auto' ? String(requested).trim() : null;
-  if (id && !workers.some((w) => w.id === id)) throw new Error(`Scanner "${id}" is not known to this server.`);
-
-  const keyId = typeParams?.ssh_login_enc?.key_id;
-  const keyOwner = keyId ? workers.find((w) => w.meta.cred_key_id === keyId) : null;
-  if (keyOwner) {
-    if (id && id !== keyOwner.id) {
-      throw new Error(`The login for this host was encrypted for scanner "${keyOwner.id}", so only that scanner can use it. Choose "${keyOwner.id}", or enter the login again.`);
-    }
-    id = keyOwner.id;
-  }
-  const cred = typeParams?.ssh_credential;
-  if (cred) {
-    const owners = workers.filter((w) => Array.isArray(w.meta.ssh_credentials) && w.meta.ssh_credentials.includes(cred));
-    if (id && owners.length && !owners.some((w) => w.id === id)) {
-      throw new Error(`The login "${cred}" is saved on ${owners.map((w) => w.id).join(', ')}, not on "${id}".`);
-    }
-    if (!id && owners.length === 1) id = owners[0].id;
-  }
-  return id;
-}
-
-function newRunGroup(extra = {}) {
-  return { id: `RG-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`, created_at: new Date().toISOString(), ...extra };
-}
-
-function cleanRunGroup(g) {
-  if (!g || typeof g !== 'object' || !g.id) return null;
-  const pick = (v, n = 128) => (v == null ? null : String(v).slice(0, n));
-  return {
-    id: pick(g.id, 64),
-    kind: pick(g.kind, 16) || 'scope',
-    label: pick(g.label, 160),
-    scope_id: pick(g.scope_id, 64),
-    of_run: pick(g.of_run, 64),
-    created_at: pick(g.created_at, 40),
-  };
-}
-
-function runGroupOf(reqObj) {
-  return reqObj && reqObj.run_group && reqObj.run_group.id ? reqObj.run_group : null;
-}
-
-async function queueAssetScan(body, conn = pool) {
-  const metadata = normalizeAssetMetadata(body);
-  const rawHost = body.host || metadata.hostname || metadata.ip_address;
-  const { host, port } = parseTarget(rawHost, body.port ?? 0);
-  const isSubnet = host.includes('/') && !host.includes('://');
-  const scanMode = isSubnet ? 'subnet' : 'host';
-
-  const id = generateAppScanId(metadata.application_name || body.application_name || body.application, metadata.asset_name || host);
-  const assetKey = port > 0 ? `${host}:${port}` : host;
-  const nowSql = toMysqlDate();
-
-  const requestPayload = {
-    host,
-    port,
-    target_type: isSubnet ? 'subnet' : 'host',
-    scan_mode: scanMode,
-    timeout: Math.min(Math.max(Number(body.timeout) || 10, 2), 60),
-    certificate: body.certificate !== undefined ? Boolean(body.certificate) : true,
-    groups: body.groups !== undefined ? Boolean(body.groups) : true,
-    signatures: body.signatures !== undefined ? Boolean(body.signatures) : true,
-    quantum_risk_context: {
-      application_criticality: metadata.application_criticality,
-      data_classification: metadata.data_classification,
-      confidentiality_period: metadata.confidentiality_period,
-    },
-    assigned_scanner_id: await pickScannerForJob(conn, body.assigned_scanner_id, cleanTypeParams(body.type_params)),
-    // Only the network checks are run. The scanner has no working host-login, cloud-API,
-    // software or PKI/KMS collector yet, so those engines are dropped here (old saved scopes
-    // and re-sent scans included) instead of producing warnings and made-up key records.
-    discovery_engines: ['tls_handshake', 'x509_certificates', 'pqc_groups', 'service_banners'],
-    authorized_engines: ['infrastructure', 'network_cryptography', 'post_quantum'],
-    engine_configs: {},
-    asset_type: metadata.asset_type,
-    probe_ports: cleanProbePorts(body.probe_ports),
-    type_params: cleanTypeParams(body.type_params),
-    exclusions: Array.isArray(body.exclusions) ? body.exclusions : [],
-    asset_metadata: metadata,
-    // Targets started together form one run in Scan History; "Scan again" points back to the run it repeats.
-    run_group: cleanRunGroup(body.run_group),
-    rescan_of: body.rescan_of ? String(body.rescan_of).slice(0, 128) : null,
-  };
-
-  await conn.execute(
-    `INSERT INTO assets (id, host, port, first_observed, last_observed, context_json, context_revision)
-     VALUES (?, ?, ?, ?, ?, ?, 1)
-     ON DUPLICATE KEY UPDATE
-       context_json = VALUES(context_json),
-       context_revision = context_revision + 1`,
-    [assetKey, host, port, nowSql, nowSql, JSON.stringify(metadata)]
-  );
-
-  await conn.execute(
-    `INSERT INTO scans (id, host, port, status, assessment_status, request_json, message, created_at)
-     VALUES (?, ?, ?, 'Request Created', 'pending', ?, 'Request created. Waiting for local Docker worker.', ?)`,
-    [id, host, port, JSON.stringify(requestPayload), nowSql]
-  );
-
-  await recordAudit('dashboard-user', 'request_created', id, `Request created for ${assetKey} (${metadata.asset_name || metadata.asset_id || host})`, conn);
-  return { id, host, port, asset_id: metadata.asset_id || assetKey, status: 'Request Created' };
-}
 
 router.post('/auth/login', async (req, res) => {
   try {
@@ -504,7 +253,7 @@ router.post('/auth/login', async (req, res) => {
 
     res.json({ ok: true, actor: user.username, role: user.role, token });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -532,7 +281,7 @@ router.post('/auth/auto-session', async (_req, res) => {
     );
     res.json({ ok: true, actor: user.username, role: user.role, token });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -551,37 +300,11 @@ router.post('/auth/logout', async (req, res) => {
     await recordAudit(req.actor || 'user', 'user_logout', req.actor || 'user', 'Session revoked');
     res.json({ ok: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
-router.post('/auth/register', async (req, res) => {
-  try {
-    if (req.user?.role !== 'admin') {
-      return res.status(403).json({ error: 'Only admins can create new users.' });
-    }
-    const username = String(req.body?.username || '').trim();
-    const password = String(req.body?.password || '');
-    const role = String(req.body?.role || 'analyst').trim();
-    if (!username || password.length < 6) {
-      return res.status(400).json({ error: 'Username and password (min 6 chars) are required.' });
-    }
-    const [existing] = await pool.execute('SELECT id FROM users WHERE username = ?', [username]);
-    if (existing.length) {
-      return res.status(409).json({ error: 'Username already exists.' });
-    }
-    await pool.execute(
-      'INSERT INTO users (username, password_hash, role, is_active, created_at) VALUES (?, ?, ?, TRUE, ?)',
-      [username, hashPassword(password), role, toMysqlDate()]
-    );
-    await recordAudit(req.actor, 'user_created', username, `Created user ${username} (${role})`);
-    res.status(201).json({ ok: true, username, role });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.post('/scans', requireAdminAuth, async (req, res) => {
+router.post('/scans', requireAdminAuth, requirePermission('write:scans'), async (req, res) => {
   try {
     if (!req.body?.authorized) {
       return res.status(400).json({ error: 'Confirm authorization before starting a scan.' });
@@ -589,48 +312,32 @@ router.post('/scans', requireAdminAuth, async (req, res) => {
     const created = await queueAssetScan(req.body);
     res.status(202).json(created);
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    sendError(res, err, 400);
   }
 });
 
-router.post('/scans/:id/rescan', requireAdminAuth, async (req, res) => {
+router.post('/scans/:id/rescan', requireAdminAuth, requirePermission('write:scans'), async (req, res) => {
   try {
     const [rows] = await pool.execute('SELECT id, host, port, request_json FROM scans WHERE id = ?', [req.params.id]);
     if (!rows.length) {
       return res.status(404).json({ error: 'Original scan not found.' });
     }
     const orig = rows[0];
-    const reqObj = typeof orig.request_json === 'string' ? JSON.parse(orig.request_json) : (orig.request_json || {});
-    const payload = {
-      ...(reqObj.asset_metadata || {}),
-      host: reqObj.host || orig.host,
-      port: reqObj.port || orig.port,
-      timeout: reqObj.timeout ?? 10,
-      certificate: reqObj.certificate ?? true,
-      groups: reqObj.groups ?? true,
-      signatures: reqObj.signatures ?? true,
-      // Keep the checks, approvals and limits of the original scan.
+    const reqObj = parseRequestJson(orig.request_json);
+    const payload = buildRescanPayload(orig, reqObj, {
       assigned_scanner_id: req.body?.scanner_id || reqObj.assigned_scanner_id,
-      discovery_engines: reqObj.discovery_engines,
-      authorized_engines: reqObj.authorized_engines,
-      engine_configs: reqObj.engine_configs,
-      probe_ports: reqObj.probe_ports,
-      type_params: reqObj.type_params,
-      exclusions: reqObj.exclusions,
-      authorized: true,
-      rescan_of: orig.id,
       run_group: newRunGroup({
         kind: 'rescan',
         label: (reqObj.asset_metadata || {}).application_name || orig.host,
         scope_id: runGroupOf(reqObj)?.scope_id || null,
         of_run: runGroupOf(reqObj)?.id || orig.id,
       }),
-    };
+    });
     const created = await queueAssetScan(payload);
     await recordAudit(req.actor || 'dashboard-user', 'request_requeued', created.id, `Re-sent from scan ${orig.id} (${created.host}:${created.port})`);
     res.status(202).json(created);
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    sendError(res, err, 400);
   }
 });
 
@@ -658,12 +365,12 @@ const NETWORK_DEVICE_TYPES = ['VPN Gateway', 'Firewall', 'Router / Switch'];
 // Scan one host of an earlier scan again, this time with a read-only login, so the
 // host-side checks (config files, keys, certificates on disk, device crypto) run too.
 // The host must be the scanned host itself or a host inside the scanned subnet.
-router.post('/scans/:id/rescan-with-login', requireAdminAuth, async (req, res) => {
+router.post('/scans/:id/rescan-with-login', requireAdminAuth, requirePermission('write:scans'), async (req, res) => {
   try {
     const [rows] = await pool.execute('SELECT id, host, port, request_json FROM scans WHERE id = ?', [req.params.id]);
     if (!rows.length) return res.status(404).json({ error: 'Original scan not found.' });
     const orig = rows[0];
-    const reqObj = typeof orig.request_json === 'string' ? JSON.parse(orig.request_json) : (orig.request_json || {});
+    const reqObj = parseRequestJson(orig.request_json);
     const origHost = String(reqObj.host || orig.host || '');
     const host = String(req.body?.host || origHost).trim();
     const origIsSubnet = origHost.includes('/');
@@ -687,8 +394,7 @@ router.post('/scans/:id/rescan-with-login', requireAdminAuth, async (req, res) =
     const keep = Object.fromEntries(Object.entries(loginParams).filter(([k]) => LOGIN_PARAM_KEYS.includes(k)));
     const meta = reqObj.asset_metadata || {};
     const origType = String(meta.asset_type || '');
-    const payload = {
-      ...meta,
+    const payload = buildRescanPayload(orig, reqObj, {
       host,
       hostname: host,
       ip_address: host,
@@ -696,81 +402,32 @@ router.post('/scans/:id/rescan-with-login', requireAdminAuth, async (req, res) =
       asset_type: assetType || (origType && !['Subnet', 'Auto-detect'].includes(origType) ? origType : 'Server'),
       discovery_method: 'individual',
       port: origIsSubnet ? 0 : (reqObj.port || orig.port || 0),
-      timeout: reqObj.timeout ?? 10,
-      certificate: reqObj.certificate ?? true,
-      groups: reqObj.groups ?? true,
-      signatures: reqObj.signatures ?? true,
       assigned_scanner_id: req.body?.scanner_id || reqObj.assigned_scanner_id,
-      probe_ports: reqObj.probe_ports,
       type_params: { ...base, ...keep },
-      exclusions: reqObj.exclusions,
-      authorized: true,
-      rescan_of: orig.id,
       run_group: newRunGroup({
         kind: 'rescan',
         label: meta.application_name || host,
         scope_id: runGroupOf(reqObj)?.scope_id || null,
         of_run: runGroupOf(reqObj)?.id || orig.id,
       }),
-    };
+    });
     const created = await queueAssetScan(payload);
     const who = loginParams.ssh_credential ? `saved login '${loginParams.ssh_credential}'` : `login '${loginParams.ssh_login_user || 'user'}'`;
     await recordAudit(req.actor || 'dashboard-user', 'request_requeued_with_login', created.id, `Re-scan of ${host} from scan ${orig.id} with ${who}`);
     res.status(202).json(created);
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    sendError(res, err, 400);
   }
 });
 
 // "Scan again" for a whole run: every target of the run is queued again as one new run,
 // and the new run points back to the one it repeats, so Scan History keeps both.
-router.post('/scans/rescan-run', requireAdminAuth, async (req, res) => {
-  const ids = Array.isArray(req.body?.scan_ids) ? [...new Set(req.body.scan_ids.map(String).filter(Boolean))].slice(0, 500) : [];
-  if (!ids.length) return res.status(400).json({ error: 'scan_ids is required.' });
-  const conn = await pool.getConnection();
+router.post('/scans/rescan-run', requireAdminAuth, requirePermission('write:scans'), async (req, res) => {
   try {
-    const [rows] = await conn.query(`SELECT id, host, port, status, request_json FROM scans WHERE id IN (${ids.map(() => '?').join(',')})`, ids);
-    if (!rows.length) return res.status(404).json({ error: 'Scans not found.' });
-    const busy = rows.filter((r) => ['Request Created', 'Request Sent', 'Queued', 'Running', 'Assessing'].includes(r.status));
-    if (busy.length) return res.status(409).json({ error: `${busy.length} scan(s) of this run are still running. Wait until they finish.` });
-    const first = typeof rows[0].request_json === 'string' ? JSON.parse(rows[0].request_json) : (rows[0].request_json || {});
-    const oldRun = runGroupOf(first);
-    const runGroup = newRunGroup({
-      kind: 'rescan',
-      label: oldRun?.label || (first.asset_metadata || {}).application_name || rows[0].host,
-      scope_id: oldRun?.scope_id || null,
-      of_run: oldRun?.id || rows[0].id,
-    });
-    await conn.beginTransaction();
-    const queued = [];
-    for (const orig of rows) {
-      const reqObj = typeof orig.request_json === 'string' ? JSON.parse(orig.request_json) : (orig.request_json || {});
-      const scannerId = req.body?.scanner_id && req.body.scanner_id !== 'auto' ? req.body.scanner_id : null;
-      queued.push(await queueAssetScan({
-        ...(reqObj.asset_metadata || {}),
-        host: reqObj.host || orig.host,
-        port: reqObj.port || orig.port,
-        timeout: reqObj.timeout ?? 10,
-        certificate: reqObj.certificate ?? true,
-        groups: reqObj.groups ?? true,
-        signatures: reqObj.signatures ?? true,
-        assigned_scanner_id: scannerId || reqObj.assigned_scanner_id,
-        probe_ports: reqObj.probe_ports,
-        type_params: reqObj.type_params,
-        exclusions: reqObj.exclusions,
-        authorized: true,
-        rescan_of: orig.id,
-        run_group: runGroup,
-      }, conn));
-    }
-    await conn.commit();
-    await recordAudit(req.actor || 'dashboard-user', 'run_requeued', runGroup.id, `Re-sent run ${runGroup.of_run} (${queued.length} target(s))`);
-    res.status(202).json({ run_group: runGroup, queued });
+    const result = await queueRunAgain(req.body?.scan_ids, { scannerId: req.body?.scanner_id, actor: req.actor || 'dashboard-user' });
+    res.status(202).json(result);
   } catch (err) {
-    try { await conn.rollback(); } catch { /* not started */ }
-    res.status(400).json({ error: err.message });
-  } finally {
-    conn.release();
+    sendError(res, err, 400);
   }
 });
 
@@ -819,7 +476,7 @@ router.get('/scopes', async (_req, res) => {
       }))
     );
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -853,7 +510,7 @@ async function syncScopeApplicationContext(applicationName, environment, deploym
   );
 }
 
-router.post('/scopes', requireAdminAuth, async (req, res) => {
+router.post('/scopes', requireAdminAuth, requirePermission('write:scans'), async (req, res) => {
   const {
     application_name: applicationName = '',
     environment = 'Production',
@@ -909,18 +566,18 @@ router.post('/scopes', requireAdminAuth, async (req, res) => {
     await recordAudit(req.actor || 'admin', 'scope_saved', id, `Saved scope "${applicationName}" (${expandedItems.length} target(s))`);
     res.status(201).json({ ok: true, id, target_count: expandedItems.length, status: 'Saved' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
-router.put('/scopes/:id', requireAdminAuth, async (req, res) => {
+router.put('/scopes/:id', requireAdminAuth, requirePermission('write:scans'), async (req, res) => {
   try {
     const [[existing]] = await pool.query('SELECT status, last_started_at FROM scan_scopes WHERE id = ?', [req.params.id]);
     if (existing && (String(existing.status || '').toLowerCase() === 'started' || existing.last_started_at)) {
       return res.status(403).json({ error: 'This scope has been scanned, so it cannot be edited. Use Scan again in Scan History, or create a new scope.' });
     }
   } catch (err) {
-    return res.status(500).json({ error: err.message });
+    return sendServerError(res, err);
   }
   const {
     application_name: applicationName = '',
@@ -971,11 +628,11 @@ router.put('/scopes/:id', requireAdminAuth, async (req, res) => {
     await recordAudit(req.actor || 'admin', 'scope_updated', req.params.id, `Updated scope "${applicationName}" (${expandedItems.length} target(s))`);
     res.json({ ok: true, id: req.params.id, target_count: expandedItems.length, status: 'Updated' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
-router.post('/scopes/start', requireAdminAuth, async (req, res) => {
+router.post('/scopes/start', requireAdminAuth, requirePermission('write:scans'), async (req, res) => {
   const scopeIds = Array.isArray(req.body?.scope_ids) ? req.body.scope_ids.filter(Boolean) : [];
   if (scopeIds.length === 0) {
     return res.status(400).json({ error: 'Select at least one saved scope to start.' });
@@ -1034,13 +691,13 @@ router.post('/scopes/start', requireAdminAuth, async (req, res) => {
     });
   } catch (err) {
     await conn.rollback();
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   } finally {
     conn.release();
   }
 });
 
-router.put('/scopes/:id/priorities', requireAdminAuth, async (req, res) => {
+router.put('/scopes/:id/priorities', requireAdminAuth, requirePermission('write:assessments'), async (req, res) => {
   const {
     application_criticality: appCrit = 'Unknown',
     data_classification: dataClass = 'Unknown',
@@ -1078,11 +735,11 @@ router.put('/scopes/:id/priorities', requireAdminAuth, async (req, res) => {
     );
     res.json({ ok: true, id: req.params.id, status: 'Ready' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
-router.delete('/scopes/:id', requireAdminAuth, async (req, res) => {
+router.delete('/scopes/:id', requireAdminAuth, requirePermission('write:scans'), async (req, res) => {
   try {
     const [[scope]] = await pool.query('SELECT status, last_started_at FROM scan_scopes WHERE id = ?', [req.params.id]);
     if (!scope) {
@@ -1098,53 +755,7 @@ router.delete('/scopes/:id', requireAdminAuth, async (req, res) => {
     await recordAudit(req.actor || 'admin', 'scope_deleted', req.params.id, `Deleted saved scope ${req.params.id}`);
     res.json({ ok: true, id: req.params.id });
   } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.post('/scans/bulk', requireAdminAuth, async (req, res) => {
-  const { items, authorized = false } = req.body || {};
-  if (!authorized) {
-    return res.status(400).json({ error: 'Confirm authorization before importing and scanning assets.' });
-  }
-  if (!Array.isArray(items) || items.length === 0) {
-    return res.status(400).json({ error: 'Provide at least one asset row.' });
-  }
-
-  const { expandedItems, sourceRows, errors } = expandScopeItems(items);
-
-  if (expandedItems.length > 500) {
-    return res.status(400).json({ error: 'Maximum 500 targets per request.' });
-  }
-
-  const conn = await pool.getConnection();
-  const queued = [];
-  try {
-    await conn.beginTransaction();
-    for (let i = 0; i < expandedItems.length; i++) {
-      try {
-        const created = await queueAssetScan(expandedItems[i], conn);
-        queued.push(created);
-      } catch (err) {
-        errors.push({ row: sourceRows[i], error: err.message });
-      }
-    }
-    if (queued.length === 0 && errors.length > 0) {
-      await conn.rollback();
-      return res.status(400).json({ error: errors[0].error, errors });
-    }
-    await conn.commit();
-    res.status(202).json({
-      queued_count: queued.length,
-      error_count: errors.length,
-      scans: queued,
-      errors,
-    });
-  } catch (err) {
-    await conn.rollback();
-    res.status(500).json({ error: err.message });
-  } finally {
-    conn.release();
+    sendServerError(res, err);
   }
 });
 
@@ -1161,24 +772,7 @@ router.get('/assets', async (_req, res) => {
       }))
     );
   } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.post('/risk/context', requireAdminAuth, async (req, res) => {
-  const { asset_id: assetId, context } = req.body || {};
-  if (!assetId || !context) {
-    return res.status(400).json({ error: 'asset_id and context are required.' });
-  }
-  try {
-    await pool.execute(
-      `UPDATE assets SET context_json = ?, context_revision = context_revision + 1 WHERE id = ?`,
-      [JSON.stringify(context), assetId]
-    );
-    await recordAudit(req.actor, 'context_updated', assetId, context);
-    res.json({ ok: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1309,7 +903,7 @@ router.get('/risk/overview', async (req, res) => {
       recent_scans: recentScans,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1336,11 +930,11 @@ router.get('/risk/register', async (req, res) => {
       }))
     );
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
-router.post('/risk/treatment', requireAdminAuth, async (req, res) => {
+router.post('/risk/treatment', requireAdminAuth, requirePermission('write:assessments'), async (req, res) => {
   const { risk_id: riskId, state = 'Open', owner = '', target_date: targetDate = '', notes = '' } = req.body || {};
   if (!riskId) return res.status(400).json({ error: 'risk_id is required.' });
   try {
@@ -1353,26 +947,7 @@ router.post('/risk/treatment', requireAdminAuth, async (req, res) => {
     await recordAudit(req.actor, 'risk_treatment', riskId, { state, owner, target_date: targetDate });
     res.json({ ok: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.post('/risk/override', requireAdminAuth, async (req, res) => {
-  const { risk_id: riskId, severity, justification, expires_at: expiresAt } = req.body || {};
-  if (!riskId || !severity || !justification || !expiresAt) {
-    return res.status(400).json({ error: 'risk_id, severity, justification, and expires_at are required.' });
-  }
-  try {
-    const override = { severity, justification, expires_at: expiresAt, actor: req.actor, updated_at: new Date().toISOString() };
-    await pool.execute('UPDATE risks SET effective_severity = ?, severity_override_json = ? WHERE id = ?', [
-      severity,
-      JSON.stringify(override),
-      riskId,
-    ]);
-    await recordAudit(req.actor, 'severity_override', riskId, override);
-    res.json({ ok: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1400,7 +975,7 @@ router.get('/analytics/overview', async (_req, res) => {
       protocol_counts: protocolCounts,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1434,7 +1009,7 @@ router.get('/reports/export', async (req, res) => {
       )
     );
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1462,7 +1037,7 @@ router.get('/scans/:id/cbom', async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     res.send(JSON.stringify(cbom, null, 2));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1485,7 +1060,7 @@ router.get('/cbom', async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     res.send(JSON.stringify(cbom, null, 2));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1773,7 +1348,7 @@ router.get('/worker-logs', async (_req, res) => {
       }))
     );
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1783,7 +1358,7 @@ router.get('/audit', async (req, res) => {
     const [rows] = await pool.query('SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?', [limit]);
     res.json(rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 

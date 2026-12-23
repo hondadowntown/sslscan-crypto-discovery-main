@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { sevBadge } from '../utils/uiHelpers.js';
+import { isScannerOnline, sevBadge } from '../utils/uiHelpers.js';
 import TablePagination, { usePagination } from '../components/TablePagination.jsx';
 
 function ageInfo(ts) {
@@ -38,9 +38,7 @@ export default function InventoryRefreshPage({
   const onlineWorkers = useMemo(
     () =>
       (workers || []).filter((w) =>
-        typeof w.connected === 'boolean'
-          ? w.connected
-          : String(w.status || '').toLowerCase() === 'online'
+        isScannerOnline(w)
       ),
     [workers]
   );

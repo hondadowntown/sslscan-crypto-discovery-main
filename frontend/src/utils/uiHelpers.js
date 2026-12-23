@@ -203,6 +203,19 @@ export const DEFAULT_HEATMAP = [5, 4, 3, 2, 1].map((impact) => ({
   })),
 }));
 
+// A scanner counts as online when the server says connected (or, for older servers, status "online").
+export const isScannerOnline = (w) =>
+  typeof w?.connected === 'boolean' ? w.connected : String(w?.status || '').toLowerCase() === 'online';
+
+// Seconds -> "45s", "3m 12s", "1h 4m".
+export function fmtDuration(sec) {
+  if (sec == null) return '—';
+  const s = Math.round(Number(sec));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
 export function sevBadge(sev) {
   const s = String(sev || 'unknown').toLowerCase();
   if (s === 'request created' || s === 'queued' || s === 'saved') return 'badge status-created';

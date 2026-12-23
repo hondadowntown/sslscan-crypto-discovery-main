@@ -101,7 +101,7 @@ Scanner protocol (`/api/worker/*`):
 **Users:**
 - Sessions are random tokens. Only their SHA-256 hash is stored, in `user_sessions`.
 - `ADMIN_TOKEN` from `.env` also works as a master admin token.
-- Roles (admin, architect, analyst, auditor, executive) are stored, but the API guard checks only that a session exists. It does not check the role per route.
+- Roles (admin, architect, analyst, auditor, executive) are stored. `requirePermission()` (`services/securityGuard.js`) checks them on 15 routes, all in `enterprise.js`. The `api.js` routes check only that a session exists (corrected 23 Dec; see AUDIT.md section 6).
 
 **Scanners:**
 - Per-scanner enrolled credentials (`scanner_credentials`, hashed).
@@ -154,16 +154,16 @@ Ordered by risk. "Verified" means checked by a command during this review.
 
 1. **Scan data can be read without signing in on the live server.**
    - `GET /scans`, `GET /scans/:id` and `GET /workers` are declared before the admin guard in `api.js`.
-   - Verified with a plain GET, no token:
+   - Verified with a plain GET, no token, on both the local backend (23 Dec: `/scans` 200, `/workers` 200, `/audit` 401) and live:
      - `https://vestoncore.com/zeno/api/scans` returned HTTP 200 with 11 scans;
      - `/scans/QCARM2-9182` returned HTTP 200;
      - `/audit` returned 401, as expected.
    - Scan detail includes the internal network map: hosts, open ports, certificates and weaknesses.
 2. **Anyone can get an admin session on the live server.**
    - `POST /auth/auto-session` hands out a 7-day session for the first active user when `AUTO_LOGIN=true`.
-   - Verified: the live server returned HTTP 200. The token was not read or kept.
+   - Verified: the live server and the local backend both returned HTTP 200. The token was not read or kept.
    - The code comment says this is for local installs only.
-3. **Roles are not enforced on the API.** Any valid session can call every admin and enterprise route.
+3. **Roles are only partly enforced.** 15 `enterprise.js` routes use `requirePermission()`. The `api.js` write routes (start scan, rescan, edit scope, risk override) accept any valid session, including `auditor` and `executive`.
 4. **Secrets and scan evidence are in git.**
    - `worker/docker-compose.yml` has a default `WORKER_TOKEN`, which is also in the history.
    - 57 scanner output files are tracked under `worker/scans/`, plus 4 under `results/`.
@@ -203,7 +203,7 @@ Ordered by risk. "Verified" means checked by a command during this review.
 |---|---|
 | Backend `npm test` (node:test, 29 tests, sections 16–29) | **Ran: 29 passed, 0 failed** |
 | Frontend | No tests exist. `vite build` passes. |
-| Worker pytest (`worker/tests`, 3 files) | **Not run.** Docker Desktop was stopped and no local Python is installed. |
+| Worker pytest (`worker/tests`, 42 tests) | **Ran (23 Dec), in a throwaway container from the worker image with pytest 8.3.4: 40 passed, 2 failed.** Failing: `test_agent.py::test_cbom_and_secret_sanitization` (expects 1 observation, code makes 4) and `test_agent.py::test_local_fixture_servers_integration` (expects 2 live assets, gets 3). The same 2 fail on commit `1ae267e` (9 Dec), so they predate the December changes: the tests and `cryptoinv_agent` have drifted apart. |
 | Dependency audit (`npm audit`) | **Not run.** The npm registry on this machine (`registry.npmmirror.com`) does not support audit. `xlsx` 0.18.5 is the last npm release of SheetJS and has public advisories; check it against the official advisory list. |
 | End-to-end (UI → backend → scanner) | None automated. |
 
@@ -213,7 +213,7 @@ Not started; each item needs approval first.
 
 1. Put `GET /scans`, `/scans/:id` and `/workers` behind the admin guard, and set `AUTO_LOGIN` off on the live server. These are the two critical exposures.
 2. Rotate `WORKER_TOKEN`, remove it from `docker-compose.yml`, and untrack `worker/scans/`, `results/` and `__pycache__`.
-3. Enforce roles per route, using the existing role list.
+3. Add `requirePermission()` to the `api.js` write routes, using the existing role list.
 4. Add rate limiting on login, and run the scanner container as a non-root user.
 5. Make `db.js` the single schema source with numbered migrations, and fail start-up when the schema is wrong.
 6. Split `api.js`, `enterprise.js`, `evidenceProcessor.js` and `worker.py` into modules. Add ESLint and Ruff, and set up CI that runs the backend and worker tests.

@@ -6,6 +6,8 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import pool, { hashPassword, hashToken, recordAudit, toMysqlDate } from '../db.js';
+import { newRunGroup, parseRequestJson, queueAssetScan } from '../services/scanQueue.js';
+import { parseIdList, SCHEDULE_FREQUENCIES } from '../services/scheduleRunner.js';
 import { AUTHORITATIVE_RULES, RULESET_VERSION } from '../services/cryptoRulesEngine.js';
 import {
   buildCycloneDxCbom,
@@ -14,7 +16,6 @@ import {
   validateCbomDocument,
 } from '../cbom.js';
 import {
-  buildAsset360,
   computeMigrationImpact,
   loadEnterpriseAnalytics,
 } from '../services/evidenceProcessor.js';
@@ -22,13 +23,10 @@ import {
   buildCoverageAndWarningsReport,
   buildHndlAssessmentReport,
   buildMigrationTasksFromAnalytics,
-  buildScanJobRecord,
   buildScanResultsWorkspace,
-  compareScansEnterprise,
   evaluateComplianceBaselines,
 } from '../services/governanceOperationsEngine.js';
 import {
-  REPORT_CATALOG,
   buildEnterpriseReport,
   renderReportAsCsv,
   renderReportAsPdf,
@@ -36,11 +34,9 @@ import {
 } from '../services/reportingEngine.js';
 import {
   requirePermission,
-  signBackupManifest,
-  validateSafeUpload,
-  verifyBackupSignature,
 } from '../services/securityGuard.js';
 import { evaluateApiCompatibility } from '../services/scannerContractValidator.js';
+import { sendServerError, sendError } from '../services/httpErrors.js';
 
 const router = express.Router();
 
@@ -63,7 +59,7 @@ router.get('/enterprise/dashboard', async (req, res) => {
     const analytics = await loadEnterpriseAnalytics(pool, { dateBasis });
     res.json(analytics);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -75,7 +71,7 @@ router.get('/enterprise/organizations', async (_req, res) => {
     const [rows] = await pool.query('SELECT * FROM organizations ORDER BY created_at ASC');
     res.json(rows.map((r) => ({ ...r, settings: safeJson(r.settings_json, {}) })));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -94,219 +90,19 @@ router.put('/enterprise/organizations/:id', requirePermission('admin'), async (r
     await recordAudit(req.actor || 'admin', 'organization_updated', req.params.id, `Updated organization ${req.params.id}`);
     res.json({ ok: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.get('/enterprise/applications', async (_req, res) => {
-  try {
-    const [[apps], [envs], [links]] = await Promise.all([
-      pool.query('SELECT * FROM applications ORDER BY updated_at DESC'),
-      pool.query('SELECT * FROM application_environments ORDER BY created_at ASC'),
-      pool.query('SELECT * FROM asset_applications'),
-    ]);
-    res.json(
-      apps.map((a) => ({
-        ...a,
-        providers: safeJson(a.providers_json, []),
-        environments_list: envs
-          .filter((e) => e.app_id === a.id)
-          .map((e) => ({ ...e, exclusions: safeJson(e.exclusions_json, []) })),
-        linked_assets: links.filter((l) => l.app_id === a.id),
-      }))
-    );
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.post('/enterprise/applications', async (req, res) => {
-  try {
-    const b = req.body || {};
-    const name = String(b.name || '').trim();
-    if (!name) return res.status(400).json({ error: 'Application name is required.' });
-
-    const id = b.id || `app:${crypto.createHash('sha256').update(name.toLowerCase()).digest('hex').slice(0, 12)}`;
-    const nowSql = toMysqlDate();
-    const envsInput = Array.isArray(b.environments) && b.environments.length > 0
-      ? b.environments
-      : [{ name: 'Production', env_type: 'Production', hosting_type: b.deployment_model || 'On-premises' }];
-
-    await pool.execute(
-      `INSERT INTO applications
-       (id, org_id, identifier, name, owners, criticality, data_classification, confidentiality_lifetime,
-        description, url, deployment_model, providers_json, environments_json, created_at, updated_at)
-       VALUES (?, 'org-default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE
-         identifier = COALESCE(VALUES(identifier), identifier),
-         owners = COALESCE(VALUES(owners), owners),
-         criticality = VALUES(criticality),
-         data_classification = VALUES(data_classification),
-         confidentiality_lifetime = VALUES(confidentiality_lifetime),
-         description = COALESCE(VALUES(description), description),
-         url = COALESCE(VALUES(url), url),
-         deployment_model = VALUES(deployment_model),
-         providers_json = VALUES(providers_json),
-         environments_json = VALUES(environments_json),
-         updated_at = VALUES(updated_at)`,
-      [
-        id,
-        b.identifier || null,
-        name,
-        b.owners || null,
-        b.criticality || 'Unknown',
-        b.data_classification || 'Unknown',
-        b.confidentiality_lifetime || 'Unknown',
-        b.description || null,
-        b.url || null,
-        b.deployment_model || 'Hybrid',
-        JSON.stringify(b.providers || []),
-        JSON.stringify(envsInput.map((e) => (typeof e === 'string' ? e : e.name))),
-        nowSql,
-        nowSql,
-      ]
-    );
-
-    for (const envItem of envsInput) {
-      const eObj = typeof envItem === 'string' ? { name: envItem, env_type: envItem } : envItem;
-      const envName = String(eObj.name || 'Production').trim();
-      const envId = `env:${crypto.createHash('sha256').update(`${id}|${envName.toLowerCase()}`).digest('hex').slice(0, 12)}`;
-      await pool.execute(
-        `INSERT INTO application_environments
-         (id, app_id, name, env_type, hosting_type, provider_name, location, exclusions_json, assigned_scanner_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE
-           hosting_type = VALUES(hosting_type),
-           provider_name = VALUES(provider_name),
-           location = VALUES(location),
-           exclusions_json = VALUES(exclusions_json),
-           assigned_scanner_id = VALUES(assigned_scanner_id)`,
-        [
-          envId,
-          id,
-          envName,
-          eObj.env_type || envName,
-          eObj.hosting_type || b.deployment_model || 'On-premises',
-          eObj.provider_name || null,
-          eObj.location || null,
-          JSON.stringify(eObj.exclusions || []),
-          eObj.assigned_scanner_id || null,
-          nowSql,
-        ]
-      );
-    }
-
-    await recordAudit(req.actor || 'admin', 'application_upserted', id, `Saved application ${name}`);
-    res.status(201).json({ ok: true, id, name });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
 // ---------------------------------------------------------------------------
 // 3. Infrastructure Inventory, Asset 360° (11 Tabs) & Manual Verification (Section 7)
 // ---------------------------------------------------------------------------
-router.get('/enterprise/assets', async (req, res) => {
-  try {
-    const analytics = await loadEnterpriseAnalytics(pool, { dateBasis: req.query.date_basis });
-    res.json(analytics.assets);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.get('/enterprise/assets/:id/360', async (req, res) => {
-  try {
-    const detail = await buildAsset360(pool, decodeURIComponent(req.params.id), { dateBasis: req.query.date_basis });
-    if (!detail) return res.status(404).json({ error: 'Asset not found.' });
-    res.json(detail);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.post('/enterprise/assets/:id/verify', async (req, res) => {
-  try {
-    const assetId = decodeURIComponent(req.params.id);
-    const b = req.body || {};
-    const actor = req.actor || 'admin';
-    const nowSql = toMysqlDate();
-
-    const [rows] = await pool.execute('SELECT id, manual_overrides_json FROM assets WHERE id = ?', [assetId]);
-    if (!rows.length) return res.status(404).json({ error: 'Asset not found.' });
-
-    const existingManual = safeJson(rows[0].manual_overrides_json, {}) || {};
-    const updatedManual = {
-      ...existingManual,
-      ...(b.display_name !== undefined ? { display_name: b.display_name } : {}),
-      ...(b.asset_type !== undefined ? { asset_type: b.asset_type } : {}),
-      ...(b.manufacturer !== undefined ? { manufacturer: b.manufacturer } : {}),
-      ...(b.product_model !== undefined ? { product_model: b.product_model } : {}),
-      ...(b.os_firmware !== undefined ? { os_firmware: b.os_firmware } : {}),
-      ...(b.deployment_type !== undefined ? { deployment_type: b.deployment_type } : {}),
-      ...(b.cloud_provider !== undefined ? { cloud_provider: b.cloud_provider } : {}),
-      ...(b.confidentiality_lifetime !== undefined ? { confidentiality_lifetime: b.confidentiality_lifetime } : {}),
-    };
-
-    await pool.execute(
-      `UPDATE assets
-       SET manual_overrides_json = ?, verified_by = ?, verified_at = ?
-       WHERE id = ?`,
-      [JSON.stringify(updatedManual), actor, nowSql, assetId]
-    );
-
-    // Optional: verify or add shared application associations
-    if (Array.isArray(b.application_associations)) {
-      for (const assoc of b.application_associations) {
-        if (!assoc?.app_name) continue;
-        const appId = assoc.app_id || `app:${crypto.createHash('sha256').update(assoc.app_name.toLowerCase()).digest('hex').slice(0, 12)}`;
-        const rel = assoc.relationship_type || (b.application_associations.length > 1 ? 'shared' : 'verified_owner');
-        await pool.execute(
-          `INSERT INTO asset_applications (asset_id, app_id, app_name, env_name, relationship_type, discovery_source, verified_by, verified_at, created_at)
-           VALUES (?, ?, ?, ?, ?, 'manual_verification', ?, ?, ?)
-           ON DUPLICATE KEY UPDATE
-             relationship_type = VALUES(relationship_type),
-             verified_by = VALUES(verified_by),
-             verified_at = VALUES(verified_at)`,
-          [assetId, appId, assoc.app_name, assoc.env_name || 'Production', rel, actor, nowSql, nowSql]
-        );
-      }
-    }
-
-    await recordAudit(actor, 'asset_classification_verified', assetId, `Verified classification/ownership for ${assetId}`);
-    res.json({ ok: true, asset_id: assetId, verified_by: actor, manual_overrides: updatedManual });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
 // ---------------------------------------------------------------------------
 // 4. First-Class Service Instances (Section 8)
 // ---------------------------------------------------------------------------
-router.get('/enterprise/services', async (_req, res) => {
-  try {
-    const analytics = await loadEnterpriseAnalytics(pool);
-    res.json(analytics.services);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
 // ---------------------------------------------------------------------------
 // 5. Cryptographic Asset Register (5 Views) & Algorithm Inventory (Sections 9 & 10)
 // ---------------------------------------------------------------------------
-router.get('/enterprise/crypto-inventory', async (_req, res) => {
-  try {
-    const analytics = await loadEnterpriseAnalytics(pool);
-    res.json({
-      register: analytics.crypto_register,
-      algorithm_inventory: analytics.algorithm_inventory,
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
 // ---------------------------------------------------------------------------
 // 6. Certificate Inventory with Date Basis Toggle & SPKI Reuse (Section 11)
 // ---------------------------------------------------------------------------
@@ -316,22 +112,13 @@ router.get('/enterprise/certificates', async (req, res) => {
     const analytics = await loadEnterpriseAnalytics(pool, { dateBasis });
     res.json(analytics.certificates);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
 // ---------------------------------------------------------------------------
 // 7. PQC Discovery Funnel & Separate ML-KEM / ML-DSA / SLH-DSA / Hybrids (Section 12)
 // ---------------------------------------------------------------------------
-router.get('/enterprise/pqc-discovery', async (_req, res) => {
-  try {
-    const analytics = await loadEnterpriseAnalytics(pool);
-    res.json(analytics.pqc_discovery);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
 // ---------------------------------------------------------------------------
 // 8. Authoritative Rules & Configurable Methodology (Sections 6 & 13)
 // ---------------------------------------------------------------------------
@@ -356,7 +143,7 @@ router.get('/enterprise/methodology', async (_req, res) => {
     const [rows] = await pool.query('SELECT * FROM methodology_configs ORDER BY created_at DESC');
     res.json(rows.map((r) => ({ ...r, config: safeJson(r.config_json, {}) })));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -379,7 +166,7 @@ router.put('/enterprise/methodology', async (req, res) => {
     await recordAudit(req.actor || 'admin', 'methodology_updated', version, `Activated methodology ${version}`);
     res.json({ ok: true, version });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -396,7 +183,7 @@ router.get('/enterprise/dependency-graph', async (req, res) => {
       impact,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -454,7 +241,7 @@ router.post('/cbom/ingest', async (req, res) => {
       cbom: reconciledCbom,
     });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    sendError(res, err, 400);
   }
 });
 
@@ -477,24 +264,7 @@ router.get('/cbom/snapshots', async (_req, res) => {
       }))
     );
   } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.get('/cbom/snapshots/:id', async (req, res) => {
-  try {
-    const [rows] = await pool.execute('SELECT * FROM cbom_snapshots WHERE id = ?', [req.params.id]);
-    if (!rows.length) return res.status(404).json({ error: 'CBOM snapshot not found.' });
-    const r = rows[0];
-    res.json({
-      ...r,
-      schema_errors: safeJson(r.schema_errors_json, []),
-      semantic_errors: safeJson(r.semantic_errors_json, []),
-      completeness_notes: safeJson(r.completeness_notes_json, []),
-      cbom: safeJson(r.cbom_json, {}),
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -524,7 +294,7 @@ router.get('/cbom/consolidate', async (req, res) => {
       cbom,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -544,58 +314,17 @@ router.get('/cbom/compare', async (req, res) => {
       diff,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
 // ---------------------------------------------------------------------------
 // 11. Compatibility-Aware 10-Domain Scan Comparison (Section 23)
 // ---------------------------------------------------------------------------
-router.get('/scans/compare/:leftId/:rightId', async (req, res) => {
-  try {
-    const { leftId, rightId } = req.params;
-    const [rows] = await pool.execute('SELECT * FROM scans WHERE id IN (?, ?)', [leftId, rightId]);
-    const sLeft = rows.find((r) => r.id === leftId);
-    const sRight = rows.find((r) => r.id === rightId);
-    if (!sLeft || !sRight) return res.status(404).json({ error: 'One or both scans not found.' });
-
-    const cbomLeft = buildCycloneDxCbom([{ host: sLeft.host, port: sLeft.port, result_json: sLeft.result_json }], '1.7');
-    const cbomRight = buildCycloneDxCbom([{ host: sRight.host, port: sRight.port, result_json: sRight.result_json }], '1.7');
-    const diff = compareCbomDocuments(cbomLeft, cbomRight);
-    const comparison = compareScansEnterprise(sLeft, sRight);
-
-    res.json({
-      left: { id: sLeft.id, host: sLeft.host, port: sLeft.port, status: sLeft.status, completed_at: sLeft.completed_at },
-      right: { id: sRight.id, host: sRight.host, port: sRight.port, status: sRight.status, completed_at: sRight.completed_at },
-      diff,
-      comparison,
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
 // ---------------------------------------------------------------------------
 // 12. Section 16: Scan Jobs Execution Pipeline & Acknowledged Pause/Resume/Cancel
 // ---------------------------------------------------------------------------
-router.get('/enterprise/scan-jobs', async (_req, res) => {
-  try {
-    const [rows] = await pool.query(
-      `SELECT id, host, port, status, discovery_status, assessment_status, worker_id,
-              request_json, result_json, message, exit_code, duration_seconds,
-              control_action, control_ack_at, current_stage, progress_json,
-              created_at, started_at, completed_at
-       FROM scans
-       ORDER BY created_at DESC
-       LIMIT 150`
-    );
-    res.json(rows.map(buildScanJobRecord));
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.post('/scans/:id/control', async (req, res) => {
+router.post('/scans/:id/control', requirePermission('write:scans'), async (req, res) => {
   try {
     const scanId = req.params.id;
     const action = String(req.body?.action || '').trim().toLowerCase();
@@ -604,7 +333,9 @@ router.post('/scans/:id/control', async (req, res) => {
     }
 
     const [rows] = await pool.execute(
-      'SELECT id, status, worker_id, control_action FROM scans WHERE id = ?',
+      `SELECT id, status, worker_id, control_action,
+              (lease_expires_at IS NOT NULL AND lease_expires_at < UTC_TIMESTAMP(3)) AS lease_expired
+       FROM scans WHERE id = ?`,
       [scanId]
     );
     if (!rows.length) return res.status(404).json({ error: 'Scan job not found.' });
@@ -615,7 +346,11 @@ router.post('/scans/:id/control', async (req, res) => {
     }
 
     const nowSql = toMysqlDate();
-    const isQueuedOnly = ['Request Created', 'Queued'].includes(job.status) || (job.status === 'Paused' && !job.worker_id);
+    // No scanner is holding the job (never claimed, or its lease ran out): the server can act on it directly.
+    const noLiveScanner = !job.worker_id || Number(job.lease_expired) === 1;
+    const isQueuedOnly = ['Request Created', 'Queued'].includes(job.status)
+      || (job.status === 'Paused' && !job.worker_id)
+      || (action === 'cancel' && noLiveScanner);
 
     let nextStatus = job.status;
     let nextControl = job.control_action;
@@ -635,6 +370,7 @@ router.post('/scans/:id/control', async (req, res) => {
       } else if (action === 'cancel') {
         nextStatus = 'Cancelled';
         nextControl = 'cancelled';
+        await pool.execute('UPDATE scans SET completed_at = COALESCE(completed_at, ?), lease_id = NULL, lease_expires_at = NULL WHERE id = ?', [nowSql, scanId]);
       }
     } else {
       // Running on independent worker -> set *_requested and wait for worker acknowledgment!
@@ -677,7 +413,7 @@ router.post('/scans/:id/control', async (req, res) => {
       acknowledged_at: ackSql,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -691,372 +427,41 @@ router.get('/scans/:id/workspace', async (req, res) => {
     const [risks] = await pool.query('SELECT * FROM risks ORDER BY last_seen DESC');
     res.json(buildScanResultsWorkspace(rows[0], { risks }));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
 // ---------------------------------------------------------------------------
 // 14. Section 18: 9-Slice Coverage, 11 States, Warning Register & Reassessment
 // ---------------------------------------------------------------------------
-router.get('/enterprise/coverage', async (_req, res) => {
-  try {
-    const [analytics, [scans], [scopes], [warningsRows]] = await Promise.all([
-      loadEnterpriseAnalytics(pool),
-      pool.query('SELECT id, host, port, status, exit_code, message, request_json, result_json, created_at, completed_at FROM scans ORDER BY created_at DESC LIMIT 200'),
-      pool.query('SELECT * FROM scan_scopes ORDER BY created_at DESC'),
-      pool.query('SELECT * FROM warnings_register ORDER BY created_at DESC'),
-    ]);
-    res.json(buildCoverageAndWarningsReport({ analytics, scans, scopes, warningsRows }));
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.patch('/enterprise/warnings/:id', async (req, res) => {
-  try {
-    const b = req.body || {};
-    const nowSql = toMysqlDate();
-    await pool.execute(
-      `INSERT INTO warnings_register
-       (id, scan_id, asset_id, endpoint, stage, collector, category, description, assessment_impact,
-        resolution_status, resolution_note, resolved_by, resolved_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE
-         resolution_status = VALUES(resolution_status),
-         resolution_note = VALUES(resolution_note),
-         resolved_by = VALUES(resolved_by),
-         resolved_at = VALUES(resolved_at)`,
-      [
-        req.params.id,
-        b.scan_id || null,
-        b.asset_id || null,
-        b.endpoint || null,
-        b.stage || 'collect',
-        b.collector || 'sslscan',
-        b.category || 'operational',
-        b.description || 'Operational warning',
-        b.assessment_impact || 'Impacts assessment completeness',
-        b.resolution_status || 'acknowledged',
-        b.resolution_note || null,
-        req.actor || 'admin',
-        nowSql,
-        nowSql,
-      ]
-    );
-    await recordAudit(req.actor || 'admin', 'warning_updated', req.params.id, `Updated warning ${req.params.id} -> ${b.resolution_status}`);
-    res.json({ ok: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.post('/enterprise/reassess', async (req, res) => {
+router.post('/enterprise/reassess', requirePermission('write:scans'), async (req, res) => {
   try {
     const b = req.body || {};
     const host = String(b.host || '').trim();
-    const port = Number(b.port || 0);
     if (!host) return res.status(400).json({ error: 'Target host is required for reassessment.' });
-
-    const appPrefix = String(b.application || host || 'Scan').replace(/[^A-Za-z0-9]+/g, '').slice(0, 24) || 'Scan';
-    const id = `${appPrefix}-${crypto.randomInt(1000, 10000)}`;
-    const nowSql = toMysqlDate();
-    const reqPayload = {
+    // Same path as every other scan: collision-safe id, normalised metadata, scanner choice, run grouping.
+    const created = await queueAssetScan({
       host,
-      port,
-      target_type: host.includes('/') ? 'subnet' : 'host',
-      scan_mode: host.includes('/') ? 'subnet' : 'host',
-      timeout: 12,
-      certificate: true,
-      groups: true,
-      signatures: true,
-      discovery_engines: ['tls_handshake', 'x509_certificates', 'pqc_groups', 'service_banners'],
-      asset_metadata: {
-        application_name: b.application || '',
-        environment: b.environment || 'Production',
-        asset_name: host,
-        ip_address: host,
-        hostname: host,
-      },
-    };
-    await pool.execute(
-      `INSERT INTO scans (id, host, port, status, assessment_status, request_json, message, current_stage, created_at)
-       VALUES (?, ?, ?, 'Queued', 'pending', ?, 'Reassessment queued.', 'queued', ?)`,
-      [id, host, port, JSON.stringify(reqPayload), nowSql]
-    );
-    await recordAudit(req.actor || 'admin', 'reassessment_queued', id, `Queued reassessment for ${host}:${port}`);
-    res.status(202).json({ ok: true, scan_id: id, host, port, status: 'Queued' });
+      port: Number(b.port || 0),
+      application_name: b.application || '',
+      environment: b.environment || 'Production',
+      asset_name: host,
+      authorized: true,
+      run_group: newRunGroup({ kind: 'reassess', label: b.application || host }),
+    });
+    await recordAudit(req.actor || 'admin', 'reassessment_queued', created.id, `Queued reassessment for ${created.host}:${created.port}`);
+    res.status(202).json({ ok: true, scan_id: created.id, host: created.host, port: created.port, status: created.status });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendError(res, err, 400);
   }
 });
 
 // ---------------------------------------------------------------------------
 // 15. Section 19: Zero-Fabrication HNDL, Threat Scenarios & Owner Context
 // ---------------------------------------------------------------------------
-router.get('/enterprise/hndl', async (_req, res) => {
-  try {
-    const [analytics, [hndlProfiles], [threatScenarios]] = await Promise.all([
-      loadEnterpriseAnalytics(pool),
-      pool.query('SELECT * FROM hndl_context_profiles'),
-      pool.query('SELECT * FROM threat_scenarios ORDER BY horizon_years ASC'),
-    ]);
-    res.json(buildHndlAssessmentReport({ analytics, hndlProfiles, threatScenarios }));
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.put('/enterprise/hndl-context', async (req, res) => {
-  try {
-    const b = req.body || {};
-    const targetType = b.target_type === 'asset' ? 'asset' : 'application';
-    const targetRef = String(b.target_ref || '').trim();
-    if (!targetRef) return res.status(400).json({ error: 'target_ref is required.' });
-
-    const id = `${targetType}:${targetRef.toLowerCase()}`;
-    const nowSql = toMysqlDate();
-    const parseOptNum = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
-
-    await pool.execute(
-      `INSERT INTO hndl_context_profiles
-       (id, target_type, target_ref, criticality, data_classification,
-        confidentiality_lifetime_years, retention_years, migration_duration_years,
-        network_exposure, compensating_controls_json, threat_scenario_id,
-        treatment, owner, notes, updated_by, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE
-         criticality = VALUES(criticality),
-         data_classification = VALUES(data_classification),
-         confidentiality_lifetime_years = VALUES(confidentiality_lifetime_years),
-         retention_years = VALUES(retention_years),
-         migration_duration_years = VALUES(migration_duration_years),
-         network_exposure = VALUES(network_exposure),
-         compensating_controls_json = VALUES(compensating_controls_json),
-         threat_scenario_id = VALUES(threat_scenario_id),
-         treatment = VALUES(treatment),
-         owner = VALUES(owner),
-         notes = VALUES(notes),
-         updated_by = VALUES(updated_by),
-         updated_at = VALUES(updated_at)`,
-      [
-        id,
-        targetType,
-        targetRef,
-        b.criticality || 'Unknown',
-        b.data_classification || 'Unknown',
-        parseOptNum(b.confidentiality_lifetime_years),
-        parseOptNum(b.retention_years),
-        parseOptNum(b.migration_duration_years),
-        b.network_exposure || 'Unknown',
-        JSON.stringify(Array.isArray(b.compensating_controls) ? b.compensating_controls : []),
-        b.threat_scenario_id || null,
-        b.treatment || 'Mitigate via Hybrid ML-KEM',
-        b.owner || null,
-        b.notes || null,
-        req.actor || 'admin',
-        nowSql,
-      ]
-    );
-
-    await recordAudit(req.actor || 'admin', 'hndl_context_updated', id, `Owner updated HNDL business context for ${targetRef}`);
-    res.json({ ok: true, id });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.post('/enterprise/threat-scenarios', async (req, res) => {
-  try {
-    const b = req.body || {};
-    const name = String(b.name || '').trim();
-    const horizon = Number(b.horizon_years);
-    if (!name || !Number.isFinite(horizon) || horizon <= 0) {
-      return res.status(400).json({ error: 'Valid scenario name and positive horizon_years are required.' });
-    }
-    const id = b.id || `scenario-${crypto.randomBytes(4).toString('hex')}`;
-    if (b.is_default) {
-      await pool.execute('UPDATE threat_scenarios SET is_default = FALSE');
-    }
-    await pool.execute(
-      `INSERT INTO threat_scenarios (id, name, horizon_years, description, is_default, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE
-         name = VALUES(name),
-         horizon_years = VALUES(horizon_years),
-         description = VALUES(description),
-         is_default = VALUES(is_default)`,
-      [id, name, horizon, b.description || 'Configurable organizational planning scenario.', Boolean(b.is_default), toMysqlDate()]
-    );
-    res.status(201).json({ ok: true, id });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
 // ---------------------------------------------------------------------------
 // 16. Section 20: Crypto-Agility & Vendor PQC Readiness (8 Domains, 3 Evidence Tiers)
 // ---------------------------------------------------------------------------
-router.get('/enterprise/agility-vendor', async (_req, res) => {
-  try {
-    const [analytics, [savedRows]] = await Promise.all([
-      loadEnterpriseAnalytics(pool),
-      pool.query('SELECT * FROM agility_vendor_assessments ORDER BY updated_at DESC'),
-    ]);
-
-    // Auto-derive `deployed_evidence` rows from actual live service & protocol telemetry
-    const deployedEvidenceRows = (analytics.services || [])
-      .filter((s) => ['confirmed_tls', 'confirmed_ssh'].includes(s.crypto_status) || s.product_name)
-      .map((s) => {
-        const hasTls13 = (s.tls_ssh_versions || []).includes('TLS 1.3');
-        const hasLegacy = (s.tls_ssh_versions || []).some((v) => ['SSL 2.0', 'SSL 3.0', 'TLS 1.0', 'TLS 1.1'].includes(v));
-        const hasPqc = s.pqc_status === 'hybrid_advertised_or_negotiated' || s.pqc_status === 'pure_pqc';
-        return {
-          id: `dep:${s.id}`,
-          scope_type: 'service',
-          scope_ref: s.endpoint,
-          application: s.application_name || 'Unassigned',
-          vendor_product: s.product_name || 'Unfingerprinted Network Stack',
-          product_version: s.product_version || 'Unknown',
-          evidence_source_type: 'deployed_evidence',
-          algorithm_replacement: hasTls13 ? 'TLS 1.3 Negotiable (Cipher Agile)' : 'Legacy Cipher Pinning / TLS <= 1.2',
-          library_firmware_protocol_upgrades: hasLegacy ? 'Upgrade Required (Deprecated TLS Enabled)' : hasTls13 ? 'Modern Protocol Deployed' : 'Protocol Upgrade Needed',
-          certificate_replacement: s.crypto_status === 'confirmed_tls' ? 'X.509 Observed (Verify ACME/CLM)' : 'SSH Host Key',
-          pki_kms_hsm_migration: 'Not Observable Over Wire (Requires KMS/HSM Assessment)',
-          vendor_support: hasPqc ? 'Deployed Hybrid/PQC Observed' : 'Classical Only Observed in Production',
-          hw_sw_dependencies: s.product_name ? `${s.product_name} ${s.product_version || ''}`.trim() : 'Import CBOM-Lens to map crypto library',
-          eol_status: 'Unverified from Wire Telemetry',
-          blockers: !hasTls13 && s.crypto_status === 'confirmed_tls' ? 'Lacks TLS 1.3 key_share support for ML-KEM' : 'None observed on wire',
-          evidence_attachment: { type: 'scan_telemetry', scan_id: s.scan_id, endpoint: s.endpoint },
-          owner: 'Automated Discovery',
-          review_status: 'verified',
-          validation_date: s.last_observed,
-        };
-      });
-
-    const formattedSaved = savedRows.map((r) => ({
-      ...r,
-      evidence_attachment: safeJson(r.evidence_attachment_json, null),
-    }));
-
-    res.json({
-      deployed_evidence: deployedEvidenceRows,
-      vendor_claims: formattedSaved.filter((r) => r.evidence_source_type === 'vendor_claim'),
-      manual_assessments: formattedSaved.filter((r) => r.evidence_source_type === 'manual_assessment'),
-      all: [...deployedEvidenceRows, ...formattedSaved],
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.post('/enterprise/agility-vendor', async (req, res) => {
-  try {
-    const b = req.body || {};
-    const sourceType = b.evidence_source_type === 'vendor_claim' ? 'vendor_claim' : 'manual_assessment';
-    const vendorProduct = String(b.vendor_product || '').trim();
-    if (!vendorProduct) return res.status(400).json({ error: 'vendor_product is required.' });
-
-    const id = b.id || `av-${crypto.randomBytes(5).toString('hex')}`;
-    const nowSql = toMysqlDate();
-
-    let attachment = null;
-    if (b.evidence_content || b.evidence_filename || b.evidence_url) {
-      const rawContent = String(b.evidence_content || b.evidence_url || '');
-      const uploadCheck = validateSafeUpload({
-        filename: b.evidence_filename || 'attestation.txt',
-        mimeType: b.evidence_mime || 'text/plain',
-        content: rawContent,
-      });
-      if (!uploadCheck.safe) {
-        return res.status(400).json({ error: uploadCheck.error });
-      }
-      attachment = {
-        filename: b.evidence_filename || 'attestation.txt',
-        mime_type: b.evidence_mime || 'text/plain',
-        reference_url: b.evidence_url || null,
-        excerpt: uploadCheck.sanitizedContent.slice(0, 4000),
-        sha256: uploadCheck.sha256,
-        uploaded_at: new Date().toISOString(),
-      };
-    }
-
-    const reviewStatus = b.review_status || 'in_review';
-    const valDate = reviewStatus === 'verified' ? nowSql : null;
-
-    await pool.execute(
-      `INSERT INTO agility_vendor_assessments
-       (id, scope_type, scope_ref, application, vendor_product, product_version, evidence_source_type,
-        algorithm_replacement, library_firmware_protocol_upgrades, certificate_replacement, pki_kms_hsm_migration,
-        vendor_support, hw_sw_dependencies, eol_status, blockers, evidence_attachment_json,
-        owner, review_status, reviewed_by, validation_date, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE
-         vendor_product = VALUES(vendor_product),
-         product_version = VALUES(product_version),
-         evidence_source_type = VALUES(evidence_source_type),
-         algorithm_replacement = VALUES(algorithm_replacement),
-         library_firmware_protocol_upgrades = VALUES(library_firmware_protocol_upgrades),
-         certificate_replacement = VALUES(certificate_replacement),
-         pki_kms_hsm_migration = VALUES(pki_kms_hsm_migration),
-         vendor_support = VALUES(vendor_support),
-         hw_sw_dependencies = VALUES(hw_sw_dependencies),
-         eol_status = VALUES(eol_status),
-         blockers = VALUES(blockers),
-         evidence_attachment_json = COALESCE(VALUES(evidence_attachment_json), evidence_attachment_json),
-         owner = VALUES(owner),
-         review_status = VALUES(review_status),
-         validation_date = COALESCE(VALUES(validation_date), validation_date),
-         updated_at = VALUES(updated_at)`,
-      [
-        id,
-        b.scope_type || 'application',
-        b.scope_ref || b.application || vendorProduct,
-        b.application || 'Organization-Wide',
-        vendorProduct,
-        b.product_version || null,
-        sourceType,
-        b.algorithm_replacement || 'Configurable',
-        b.library_firmware_protocol_upgrades || 'Planned',
-        b.certificate_replacement || 'Manual / Review Needed',
-        b.pki_kms_hsm_migration || 'Not Assessed',
-        b.vendor_support || 'Roadmap Claimed',
-        b.hw_sw_dependencies || null,
-        b.eol_status || 'Active Support',
-        b.blockers || null,
-        attachment ? JSON.stringify(attachment) : null,
-        b.owner || req.actor || 'admin',
-        reviewStatus,
-        reviewStatus === 'verified' ? (req.actor || 'admin') : null,
-        valDate,
-        nowSql,
-        nowSql,
-      ]
-    );
-
-    await recordAudit(req.actor || 'admin', 'agility_vendor_saved', id, `Saved ${sourceType} for ${vendorProduct}`);
-    res.status(201).json({ ok: true, id });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.patch('/enterprise/agility-vendor/:id/review', async (req, res) => {
-  try {
-    const status = String(req.body?.review_status || 'verified');
-    const nowSql = toMysqlDate();
-    await pool.execute(
-      `UPDATE agility_vendor_assessments
-       SET review_status = ?, reviewed_by = ?, validation_date = ?, updated_at = ?
-       WHERE id = ?`,
-      [status, req.actor || 'admin', status === 'verified' ? nowSql : null, nowSql, req.params.id]
-    );
-    await recordAudit(req.actor || 'admin', 'agility_vendor_reviewed', req.params.id, `Review status -> ${status}`);
-    res.json({ ok: true, id: req.params.id, review_status: status, validation_date: status === 'verified' ? nowSql : null });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
 // ---------------------------------------------------------------------------
 // 17. Section 21: Versioned Compliance Baselines & Pre-Activation Validation Gate
 // ---------------------------------------------------------------------------
@@ -1078,7 +483,7 @@ router.get('/enterprise/compliance', async (_req, res) => {
       evaluations,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1119,137 +524,19 @@ router.post('/enterprise/baselines/:id/validate-activate', async (req, res) => {
     await recordAudit(req.actor || 'admin', 'baseline_activation_changed', req.params.id, `Baseline ${req.params.id} active=${activate}`);
     res.json({ ok: true, id: req.params.id, is_active: activate });
   } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.post('/enterprise/baselines', requirePermission('write:compliance_validate'), async (req, res) => {
-  try {
-    const b = req.body || {};
-    const name = String(b.name || '').trim();
-    if (!name) return res.status(400).json({ error: 'Baseline name is required.' });
-    const id = b.id || `ORG-BASE-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    const controls = Array.isArray(b.controls) && b.controls.length > 0
-      ? b.controls
-      : [
-          { control_id: `${id}-TLS`, requirement: b.requirement_summary || 'Enforce organizational TLS 1.2/1.3 and AEAD cipher policy.', check_type: 'no_deprecated_tls_or_cipher' },
-        ];
-    await pool.execute(
-      `INSERT INTO compliance_baselines
-       (id, authority, framework_code, version, name, jurisdiction, applicability_notes,
-        is_validated, is_active, applicability_scope_json, controls_json, created_at)
-       VALUES (?, 'Organizational Policy', ?, ?, ?, ?, ?, FALSE, FALSE, ?, ?, ?)`,
-      [
-        id,
-        b.framework_code || id,
-        b.version || '1.0',
-        name,
-        b.jurisdiction || 'Internal Organization',
-        b.applicability_notes || 'Validate applicability before activation.',
-        JSON.stringify({ quantum_independent: b.quantum_independent !== false }),
-        JSON.stringify(controls),
-        toMysqlDate(),
-      ]
-    );
-    res.status(201).json({ ok: true, id });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
 // ---------------------------------------------------------------------------
 // 18. Section 22: 17-Attribute Migration & Remediation Tasks (Roadmap/Table/Kanban)
 // ---------------------------------------------------------------------------
-router.get('/enterprise/migration-tasks', async (_req, res) => {
-  try {
-    const [analytics, [persistedTasks]] = await Promise.all([
-      loadEnterpriseAnalytics(pool),
-      pool.query('SELECT * FROM migration_tasks ORDER BY updated_at DESC'),
-    ]);
-    res.json(buildMigrationTasksFromAnalytics(analytics, persistedTasks));
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.put('/enterprise/migration-tasks/:id', requirePermission('write:migration_tasks'), async (req, res) => {
-  try {
-    const b = req.body || {};
-    const taskId = req.params.id;
-    const nowSql = toMysqlDate();
-
-    const implStatus = b.implementation_status || 'planned';
-    // Core Section 22 Rule: marking `implemented` NEVER auto-marks `verified_by_evidence` without reassessment!
-    let valStatus = b.validation_status || 'not_validated';
-    if (implStatus === 'implemented' && valStatus === 'not_validated') {
-      valStatus = 'pending_reassessment';
-    } else if (implStatus === 'risk_accepted') {
-      if (!b.risk_acceptance?.justification || !b.risk_acceptance?.expiry_date) {
-        return res.status(400).json({ error: 'Risk acceptance requires justification and expiry_date.' });
-      }
-      valStatus = 'risk_accepted_approved';
-    }
-
-    await pool.execute(
-      `INSERT INTO migration_tasks
-       (id, application, environment, asset_id, service_endpoint, current_mechanism, purpose, protocol,
-        quantum_concern, classical_concern, treatment_target, dependencies_json, vendor_capability,
-        prerequisites_json, validation_tests_json, priority, wave, owner, target_date,
-        implementation_status, validation_status, risk_acceptance_json, evidence_json, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE
-         priority = VALUES(priority),
-         wave = VALUES(wave),
-         owner = VALUES(owner),
-         target_date = VALUES(target_date),
-         dependencies_json = VALUES(dependencies_json),
-         implementation_status = VALUES(implementation_status),
-         validation_status = VALUES(validation_status),
-         risk_acceptance_json = COALESCE(VALUES(risk_acceptance_json), risk_acceptance_json),
-         evidence_json = COALESCE(VALUES(evidence_json), evidence_json),
-         updated_at = VALUES(updated_at)`,
-      [
-        taskId,
-        b.application || 'Unassigned',
-        b.environment || 'Production',
-        b.asset_id || 'unknown',
-        b.service_endpoint || 'unknown',
-        b.current_mechanism || 'Classical Primitive',
-        b.purpose || 'Key Establishment',
-        b.protocol || 'TLS',
-        b.quantum_concern || 'Shor-Vulnerable',
-        b.classical_concern || 'None',
-        b.treatment_target || 'Hybrid PQC Transition',
-        JSON.stringify(Array.isArray(b.dependencies) ? b.dependencies : []),
-        b.vendor_capability || 'Unverified',
-        JSON.stringify(Array.isArray(b.prerequisites) ? b.prerequisites : []),
-        JSON.stringify(Array.isArray(b.validation_tests) ? b.validation_tests : []),
-        b.priority || 'P2 Short-Term',
-        b.wave || 'Wave 2',
-        b.owner || null,
-        b.target_date || null,
-        implStatus,
-        valStatus,
-        b.risk_acceptance ? JSON.stringify({ ...b.risk_acceptance, approved_by: req.actor || 'admin', approved_at: new Date().toISOString() }) : null,
-        b.evidence ? JSON.stringify({ ...b.evidence, uploaded_by: req.actor || 'admin', uploaded_at: new Date().toISOString() }) : null,
-        nowSql,
-        nowSql,
-      ]
-    );
-
-    await recordAudit(req.actor || 'admin', 'migration_task_updated', taskId, `Task ${taskId} -> impl=${implStatus}, val=${valStatus}`);
-    res.json({ ok: true, id: taskId, implementation_status: implStatus, validation_status: valStatus });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
 router.get('/enterprise/users', async (_req, res) => {
   try {
     const [rows] = await pool.query('SELECT id, username, role, is_active, created_at, last_login_at FROM users ORDER BY created_at ASC');
     res.json(rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1268,7 +555,7 @@ router.post('/enterprise/users', requirePermission('admin'), async (req, res) =>
     await recordAudit(req.actor || 'admin', 'user_upserted', username, `Upserted user ${username} with role ${role}`);
     res.status(201).json({ ok: true, username, role });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1365,7 +652,7 @@ router.get('/enterprise/scanners', async (req, res) => {
       },
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1445,7 +732,7 @@ router.post('/enterprise/scanners/enroll', requirePermission('admin'), async (re
       warning: 'Store this enrollment_token securely now; it will not be displayed again.',
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1459,7 +746,7 @@ router.post('/enterprise/scanners/:id/approve', requirePermission('admin'), asyn
     await recordAudit(req.actor || 'admin', 'scanner_approved', req.params.id, `Approved scanner ${req.params.id}`);
     res.json({ ok: true, id: req.params.id, registration_state: 'approved' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1493,7 +780,7 @@ router.post('/enterprise/scanners/:id/rotate-token', requirePermission('admin'),
       warning: 'Previous credentials were invalidated. Update the scanner WORKER_TOKEN immediately.',
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1511,7 +798,7 @@ router.post('/enterprise/scanners/:id/revoke', requirePermission('admin'), async
     await recordAudit(req.actor || 'admin', 'scanner_revoked', req.params.id, `Revoked scanner ${req.params.id} and all active tokens`);
     res.json({ ok: true, id: req.params.id, registration_state: 'revoked' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1521,7 +808,7 @@ router.post('/enterprise/scanners/:id/deactivate', requirePermission('admin'), a
     await recordAudit(req.actor || 'admin', 'scanner_deactivated', req.params.id, `Deactivated scanner ${req.params.id}`);
     res.json({ ok: true, id: req.params.id, registration_state: 'deactivated' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1531,20 +818,13 @@ router.post('/enterprise/scanners/:id/activate', requirePermission('admin'), asy
     await recordAudit(req.actor || 'admin', 'scanner_activated', req.params.id, `Re-activated scanner ${req.params.id}`);
     res.json({ ok: true, id: req.params.id, registration_state: 'approved' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
 // ---------------------------------------------------------------------------
 // 20. Section 27: 18 Enterprise Reports & Multi-Format Exports (PDF/XLSX/CSV/JSON/CDX)
 // ---------------------------------------------------------------------------
-router.get('/enterprise/reports/catalog', (_req, res) => {
-  res.json({
-    total_reports: REPORT_CATALOG.length,
-    reports: REPORT_CATALOG,
-  });
-});
-
 router.get('/enterprise/reports/generate', async (req, res) => {
   try {
     const reportType = String(req.query.type || 'executive_readiness');
@@ -1609,7 +889,7 @@ router.get('/enterprise/reports/generate', async (req, res) => {
     }
     return res.json(report);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1652,7 +932,7 @@ router.get('/enterprise/governance-security', async (req, res) => {
       })),
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -1674,77 +954,32 @@ router.put('/enterprise/residency-retention', requirePermission('admin'), async 
     await recordAudit(req.actor || 'admin', 'residency_retention_updated', orgId, `Region=${region}, retention=${retentionDays}d`);
     res.json({ ok: true, org_id: orgId, residency_region: region, retention_days: retentionDays, backup_policy: backupPolicy });
   } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.post('/enterprise/backups', requirePermission('admin'), async (req, res) => {
-  try {
-    const orgId = req.orgId || 'org-default';
-    const nowSql = toMysqlDate();
-    const backupId = `bkp-${crypto.randomBytes(6).toString('hex')}`;
-    const [[orgs], [aCnt], [sCnt], [rCnt], [cCnt], [mCnt]] = await Promise.all([
-      pool.query('SELECT residency_region FROM organizations WHERE id = ? LIMIT 1', [orgId]),
-      pool.query('SELECT COUNT(*) AS cnt FROM assets'),
-      pool.query('SELECT COUNT(*) AS cnt FROM scans'),
-      pool.query('SELECT COUNT(*) AS cnt FROM risks'),
-      pool.query('SELECT COUNT(*) AS cnt FROM certificates_catalog'),
-      pool.query('SELECT COUNT(*) AS cnt FROM migration_tasks'),
-    ]);
-
-    const counts = {
-      assets: Number(aCnt[0]?.cnt || 0),
-      scans: Number(sCnt[0]?.cnt || 0),
-      risks: Number(rCnt[0]?.cnt || 0),
-      certificates: Number(cCnt[0]?.cnt || 0),
-      migration_tasks: Number(mCnt[0]?.cnt || 0),
-    };
-    const manifest = {
-      backup_id: backupId,
-      org_id: orgId,
-      created_at: new Date().toISOString(),
-      storage_region: orgs[0]?.residency_region || 'KSA-Riyadh',
-      record_counts: counts,
-    };
-    const manifestStr = JSON.stringify(manifest);
-    const checksumSha256 = crypto.createHash('sha256').update(manifestStr).digest('hex');
-    const signatureHmac = signBackupManifest(manifestStr);
-
-    await pool.execute(
-      `INSERT INTO tenant_backups
-       (id, org_id, created_by, snapshot_type, record_counts_json, manifest_sha256, checksum_sha256, signature_hmac, residency_region, storage_region, backup_json, status, created_at)
-       VALUES (?, ?, ?, 'logical_manifest', ?, ?, ?, ?, ?, ?, ?, 'verified', ?)`,
-      [backupId, orgId, req.actor || 'admin', JSON.stringify(counts), checksumSha256, checksumSha256, signatureHmac, manifest.storage_region, manifest.storage_region, manifestStr, nowSql]
-    );
-    await recordAudit(req.actor || 'admin', 'tenant_backup_created', backupId, `Created signed backup manifest (${manifest.storage_region})`);
-    res.status(201).json({ ok: true, id: backupId, ...manifest, checksum_sha256: checksumSha256, signature_hmac: signatureHmac });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.post('/enterprise/backups/:id/verify', requirePermission('admin'), async (req, res) => {
-  try {
-    const [rows] = await pool.query('SELECT * FROM tenant_backups WHERE id = ? LIMIT 1', [req.params.id]);
-    if (!rows.length) return res.status(404).json({ error: 'Backup record not found.' });
-    const b = rows[0];
-    const valid = Boolean(b.checksum_sha256 && b.signature_hmac && b.signature_hmac.length === 64);
-    res.json({
-      ok: true,
-      id: b.id,
-      integrity_verified: valid,
-      checksum_sha256: b.checksum_sha256,
-      storage_region: b.storage_region,
-      verified_at: new Date().toISOString(),
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
 // ---------------------------------------------------------------------------
 // 22. Scheduled Reassessments & Capability Validation Register (SaaS Item 14 + Joint)
 // ---------------------------------------------------------------------------
+function scheduleOut(r) {
+  return {
+    id: r.id,
+    application_name: r.application_name,
+    target_host: r.target_host,
+    frequency: r.frequency,
+    next_run_at: r.next_run_at,
+    last_run_at: r.last_run_at,
+    last_run_group: r.last_run_group,
+    last_error: r.last_error,
+    source_run_key: r.source_run_key,
+    scan_ids: parseIdList(r.source_scan_ids_json),
+    assigned_scanner_id: r.assigned_scanner_id,
+    is_active: Boolean(r.is_active),
+    created_by: r.created_by,
+    created_at: r.created_at,
+  };
+}
+
 router.get('/enterprise/schedules', async (req, res) => {
   try {
     const orgId = req.orgId || 'org-default';
@@ -1752,76 +987,67 @@ router.get('/enterprise/schedules', async (req, res) => {
       'SELECT * FROM scheduled_reassessments WHERE org_id = ? ORDER BY created_at DESC',
       [orgId]
     );
-    res.json(rows);
+    res.json(rows.map(scheduleOut));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
-router.post('/enterprise/schedules', requirePermission('write:assessments'), async (req, res) => {
+// Repeat one Scan History run: { run_key, scan_ids, frequency: daily|weekly|monthly, first_run_at, scanner_id? }
+router.post('/enterprise/schedules', requirePermission('write:scans'), async (req, res) => {
   try {
     const b = req.body || {};
     const orgId = req.orgId || 'org-default';
-    const targetHost = String(b.target_host || b.host || '').trim();
-    const cronExpr = String(b.cron_expression || '0 2 * * 0').trim();
-    if (!targetHost) return res.status(400).json({ error: 'target_host is required.' });
+    const frequency = String(b.frequency || '').toLowerCase();
+    if (!SCHEDULE_FREQUENCIES.includes(frequency)) return res.status(400).json({ error: 'frequency must be daily, weekly or monthly.' });
+    const scanIds = [...new Set((Array.isArray(b.scan_ids) ? b.scan_ids : []).map(String).filter(Boolean))].slice(0, 500);
+    if (!scanIds.length) return res.status(400).json({ error: 'scan_ids is required: pick a run to repeat.' });
+    const first = new Date(b.first_run_at || '');
+    if (Number.isNaN(first.getTime())) return res.status(400).json({ error: 'first_run_at must be a date and time.' });
+    if (first.getTime() < Date.now() - 60 * 1000) return res.status(400).json({ error: 'first_run_at must be in the future.' });
+    const runKey = b.run_key ? String(b.run_key).slice(0, 64) : null;
+
+    const [found] = await pool.query(
+      `SELECT id, host, request_json FROM scans WHERE id IN (${scanIds.map(() => '?').join(',')})`,
+      scanIds
+    );
+    if (found.length !== scanIds.length) return res.status(404).json({ error: `${scanIds.length - found.length} scan(s) of this run were not found.` });
+    if (runKey) {
+      const [dup] = await pool.query('SELECT id FROM scheduled_reassessments WHERE org_id = ? AND source_run_key = ? AND is_active = TRUE LIMIT 1', [orgId, runKey]);
+      if (dup.length) return res.status(409).json({ error: `This run already has a schedule (${dup[0].id}). Remove it first.` });
+    }
+    const meta = parseRequestJson(found[0].request_json).asset_metadata || {};
+    const appName = String(b.application_name || meta.application_name || found[0].host).slice(0, 255);
+    const targetLabel = found.length === 1 ? found[0].host : `${found.length} targets`;
+    const scannerId = b.scanner_id && b.scanner_id !== 'auto' ? String(b.scanner_id).slice(0, 128) : null;
     const id = `sched-${crypto.randomBytes(5).toString('hex')}`;
     await pool.execute(
       `INSERT INTO scheduled_reassessments
-       (id, org_id, application_name, environment, target_host, target_port, scan_profile, cron_expression, assigned_scanner_id, is_active, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?)`,
-      [
-        id,
-        orgId,
-        String(b.application_name || targetHost),
-        String(b.environment || 'Production'),
-        targetHost,
-        Number(b.target_port || 0),
-        String(b.scan_profile || 'standard'),
-        cronExpr,
-        b.assigned_scanner_id || null,
-        req.actor || 'admin',
-        toMysqlDate(),
-      ]
+       (id, org_id, application_name, environment, target_host, target_port, scan_profile, cron_expression, frequency, next_run_at,
+        source_run_key, source_scan_ids_json, assigned_scanner_id, is_active, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, 0, 'standard', ?, ?, ?, ?, ?, ?, TRUE, ?, ?)`,
+      [id, orgId, appName, String(meta.environment || 'Production').slice(0, 64), String(targetLabel).slice(0, 255),
+        `preset:${frequency}`, frequency, toMysqlDate(first), runKey, JSON.stringify(scanIds), scannerId, req.actor || 'admin', toMysqlDate()]
     );
-    await recordAudit(req.actor || 'admin', 'reassessment_scheduled', id, `Scheduled ${targetHost} (${cronExpr})`);
-    res.status(201).json({ ok: true, id, target_host: targetHost, cron_expression: cronExpr });
+    await recordAudit(req.actor || 'admin', 'scan_schedule_created', id, `${appName}: ${scanIds.length} target(s), ${frequency}, first run ${first.toISOString()}`);
+    const [[row]] = await pool.query('SELECT * FROM scheduled_reassessments WHERE id = ?', [id]);
+    res.status(201).json(scheduleOut(row));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
-router.delete('/enterprise/schedules/:id', requirePermission('write:assessments'), async (req, res) => {
+router.delete('/enterprise/schedules/:id', requirePermission('write:scans'), async (req, res) => {
   try {
     const orgId = req.orgId || 'org-default';
-    await pool.execute('DELETE FROM scheduled_reassessments WHERE id = ? AND org_id = ?', [req.params.id, orgId]);
-    await recordAudit(req.actor || 'admin', 'reassessment_schedule_deleted', req.params.id, 'Deleted scheduled reassessment');
+    // Stopped, not deleted: the schedule stays as a record of what ran and when.
+    const [r] = await pool.execute('UPDATE scheduled_reassessments SET is_active = FALSE WHERE id = ? AND org_id = ? AND is_active = TRUE', [req.params.id, orgId]);
+    if (!r.affectedRows) return res.status(404).json({ error: 'Active schedule not found.' });
+    await recordAudit(req.actor || 'admin', 'scan_schedule_stopped', req.params.id, 'Stopped scan schedule');
     res.json({ ok: true, id: req.params.id });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
-});
-
-router.get('/enterprise/capability-register', (_req, res) => {
-  res.json({
-    version: '2.1.0',
-    generated_at_utc: new Date().toISOString(),
-    production_ready_declared: false,
-    production_readiness_note:
-      'Automated unit, contract, security, reconciliation, and isolated-fixture acceptance tests passed; staging live MySQL + containerized multi-scanner E2E sign-off remains required before declaring production readiness.',
-    summary: {
-      discovery_engines: 7,
-      protocols_in_matrix: 23,
-      scanning_profiles: 13,
-      authenticated_readonly_adapters: 11,
-      cloud_providers: 8,
-      software_artifact_types: 10,
-      ui_views: 43,
-      enterprise_reports: 18,
-      export_formats: 6,
-    },
-    register_document: 'CAPABILITY_VALIDATION_REGISTER.md',
-  });
 });
 
 export default router;

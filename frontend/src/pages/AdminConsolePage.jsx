@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../api.js';
+import { isScannerOnline as isOnline } from '../utils/uiHelpers.js';
 import { fmtDate } from '../utils/scopeView.js';
 import { getNotifyPrefs, setNotifyPrefs } from '../utils/notifyPrefs.js';
 
@@ -118,7 +119,6 @@ const fmtTime = (v) => {
   if (!v || Number.isNaN(d.getTime())) return '—';
   return d.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 };
-const isOnline = (w) => (typeof w.connected === 'boolean' ? w.connected : String(w.status || '').toLowerCase() === 'online');
 const cleanVer = (v) => String(v || '').replace(/\u001b\[[0-9;]*m/g, '').replace(/#\s*/, '').replace(/,\s*https?:\S+/, '').replace(/\(Library:.*\)/, '').replace(/\s+/g, ' ').trim();
 
 function Loading({ state }) {

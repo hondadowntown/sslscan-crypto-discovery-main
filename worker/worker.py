@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
 import ipaddress
 import json
 import os
@@ -122,6 +123,43 @@ def api_request(
     except urllib.error.HTTPError as err:
         body = err.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"API {method} {path} failed ({err.code}): {body}") from err
+
+
+# The server takes request bodies up to 15 MB. A bigger result (a large subnet with full
+# certificate chains) is sent as 2 MB pieces of its JSON text to /api/worker/results/chunk;
+# the server joins them, checks the sha256 and handles them like one /api/worker/results call.
+RESULT_CHUNK_THRESHOLD = 8 * 1024 * 1024
+RESULT_CHUNK_SIZE = 2 * 1024 * 1024
+
+
+def deliver_results(base_url: str, token: str, payload: dict, idem: str, *, timeout: int = 60) -> dict:
+    body = json.dumps(payload)
+    if len(body) <= RESULT_CHUNK_THRESHOLD:
+        return api_request(base_url, "/api/worker/results", token, method="POST", payload=payload,
+                           timeout=timeout, extra_headers={"Idempotency-Key": idem})
+    digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
+    pieces = [body[i:i + RESULT_CHUNK_SIZE] for i in range(0, len(body), RESULT_CHUNK_SIZE)]
+    receipt: dict = {}
+    for index, piece in enumerate(pieces):
+        receipt = api_request(
+            base_url,
+            "/api/worker/results/chunk",
+            token,
+            method="POST",
+            payload={
+                "scan_id": payload.get("scan_id"),
+                "worker_id": payload.get("worker_id"),
+                "domain": "transport",
+                "upload_id": idem,
+                "chunk_index": index,
+                "total_chunks": len(pieces),
+                "sha256": digest,
+                "data": piece,
+            },
+            timeout=timeout,
+            extra_headers={"Idempotency-Key": f"{idem}:{index}"},
+        )
+    return receipt  # the last piece answers with the normal results receipt
 
 
 def check_docker() -> tuple[bool, str | None]:
@@ -1322,6 +1360,7 @@ def new_port_accumulator() -> dict:
 def collect_port_evidence(acc: dict, host: str, port: int, request: dict, scan_key: str, worker_id: str) -> None:
     """Probe one open port with the right technique (SSH KEXINIT, TLS via sslscan, or plain HTTP banner)
     and merge the evidence into `acc`, keeping a per-port copy so each service keeps its own crypto."""
+    raise_if_cancelled(f"{host}:{port}")
     if port in SSH_PORTS:
         banner, algos = read_ssh_kexinit(host, port)
         if not banner:
@@ -3393,6 +3432,8 @@ def run_subnet_scan(scan_id: str, request: dict, worker_id: str = "worker") -> t
 
     def probe_all(targets: list[tuple[str, int]], timeout: float) -> None:
         def probe_pair(pair: tuple[str, int]) -> tuple[str, int] | None:
+            if CANCEL_EVENT.is_set():
+                return None
             try:
                 with socket.create_connection(pair, timeout=timeout):
                     return pair
@@ -3406,8 +3447,10 @@ def run_subnet_scan(scan_id: str, request: dict, worker_id: str = "worker") -> t
                     open_by_ip.setdefault(res[0], []).append(res[1])
 
     probe_all(pairs, 1.0)
+    raise_if_cancelled("port discovery")
     # Slow devices can miss the first pass: re-check the remaining ports on hosts that answered.
     probe_all([(ip, p) for ip, p in pairs if ip in open_by_ip and p not in open_by_ip[ip]], 2.0)
+    raise_if_cancelled("port discovery")
 
     live_map: list[tuple[str, list[int]]] = [(ip, sorted(ports)) for ip, ports in sorted(open_by_ip.items())]
     disc_dur = round(time.monotonic() - started, 2)
@@ -3500,15 +3543,18 @@ def replay_spool(base_url: str, token: str, worker_id: str) -> None:
     for path in list_spooled_requests(SPOOL_DIR):
         try:
             doc = json.loads(path.read_text(encoding="utf-8"))
-            api_request(
-                base_url,
-                doc["endpoint"],
-                token,
-                method="POST",
-                payload=doc["payload"],
-                timeout=60,
-                extra_headers={"Idempotency-Key": doc["idempotency_key"]},
-            )
+            if doc["endpoint"] == "/api/worker/results":
+                deliver_results(base_url, token, doc["payload"], doc["idempotency_key"], timeout=60)
+            else:
+                api_request(
+                    base_url,
+                    doc["endpoint"],
+                    token,
+                    method="POST",
+                    payload=doc["payload"],
+                    timeout=60,
+                    extra_headers={"Idempotency-Key": doc["idempotency_key"]},
+                )
             path.unlink(missing_ok=True)
             log_worker(worker_id, "SPOOL_REPLAYED", f"Replayed spooled delivery {path.name}")
         except Exception as exc:
@@ -3518,6 +3564,17 @@ def replay_spool(base_url: str, token: str, worker_id: str) -> None:
 
 class JobCancelledError(Exception):
     """Raised when an operator cancels a scan job and the worker acknowledges cancellation."""
+
+
+# Set by the heartbeat thread when the server says the running job was cancelled. Long stages
+# (a subnet sweep, one port after another) check it, so Stop works within seconds instead of
+# only at the next stage boundary.
+CANCEL_EVENT = threading.Event()
+
+
+def raise_if_cancelled(where: str = "") -> None:
+    if CANCEL_EVENT.is_set():
+        raise JobCancelledError(f"Scan cancelled by operator{' during ' + where if where else ''}.")
 
 
 def sync_job_stage_and_control(
@@ -3915,6 +3972,7 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
             parsed, raw_xml, exit_code, duration = run_docker_scan(scan_id, request)
             log_worker(worker_id, "TLS_SCAN_DONE", f"{req_host}:{req_port} completed in {duration}s")
 
+        raise_if_cancelled("scan")  # Stop pressed while the scanner tool was running: do not upload results
         if not parsed.get("actual_asset_name"):
             parsed["actual_asset_name"] = resolve_actual_name(req_host, parsed.get("certificates"))
         if not parsed.get("detected_asset_type"):
@@ -4075,15 +4133,7 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
         idem = idempotency_key(scan_id, "/api/worker/results", sanitized_payload)
         delivery_accepted = False
         try:
-            receipt = api_request(
-                base_url,
-                "/api/worker/results",
-                token,
-                method="POST",
-                payload=sanitized_payload,
-                timeout=60,
-                extra_headers={"Idempotency-Key": idem},
-            )
+            receipt = deliver_results(base_url, token, sanitized_payload, idem, timeout=60)
             delivery_accepted = bool(receipt.get("ingestion_accepted", receipt.get("ok")))
             if not delivery_accepted:
                 raise RuntimeError(f"SaaS did not return ingestion_accepted receipt: {receipt}")
@@ -4108,6 +4158,13 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
         # Section 26: Never mark optimistic 'succeeded' unless SaaS accepted & processed the results!
         bundle.finalize("succeeded" if delivery_accepted else "pending_delivery_retry", tools, coverage, observations, cbom_doc)
     except JobCancelledError as cancel_exc:
+        if CANCEL_EVENT.is_set():
+            # Stopped mid-stage by the heartbeat thread: tell the server here (the stage-boundary path acks itself).
+            try:
+                api_request(base_url, "/api/worker/control-ack", token, method="POST",
+                            payload={"scan_id": scan_id, "worker_id": worker_id, "ack_state": "cancelled"}, timeout=15)
+            except Exception as ack_exc:
+                log_worker(worker_id, "CANCEL_ACK_ERROR", f"Could not acknowledge cancel for {scan_id}: {ack_exc}", level="ERROR")
         bundle.emit_event("job", "job.cancelled", "cancelled", {"reason": str(cancel_exc)})
         bundle.finalize("cancelled", tools, {"status": "cancelled", "reason": str(cancel_exc)}, [], None)
         log_worker(worker_id, "SCAN_CANCELLED_ACK", str(cancel_exc), {"scan_id": scan_id})
@@ -4253,20 +4310,24 @@ def main() -> int:
         if not job_id or not lease_id:
             return
         try:
-            api_request(
+            resp = api_request(
                 args.api_url,
                 f"/api/worker/jobs/{job_id}/lease",
                 args.token,
                 method="POST",
                 payload={"worker_id": args.worker_id, "lease_id": lease_id},
             )
-            log_worker(args.worker_id, "LEASE_RENEWED", f"Lease renewed for {job_id}")
+            # The lease answer carries the operator's control action: this is how Stop reaches a long stage.
+            if str((resp or {}).get("control_action") or "").lower() in ("cancel_requested", "cancelled"):
+                if not CANCEL_EVENT.is_set():
+                    log_worker(args.worker_id, "CANCEL_REQUESTED", f"Stop requested for {job_id}; stopping")
+                CANCEL_EVENT.set()
         except Exception as exc:
             log_worker(args.worker_id, "LEASE_RENEW_ERROR", f"Lease renew failed for {job_id}: {exc}", level="ERROR")
 
     def heartbeat_loop() -> None:
         hb_every = max(5.0, float(args.poll_interval))
-        lease_every = 60.0
+        lease_every = 15.0  # also how quickly a Stop request is noticed
         last_hb = last_lease = time.monotonic()
         while True:
             time.sleep(5.0)
@@ -4291,6 +4352,7 @@ def main() -> int:
             resp = api_request(args.api_url, f"/api/worker/jobs?worker_id={args.worker_id}", args.token)
             job = resp.get("job")
             if job:
+                CANCEL_EVENT.clear()
                 current_job.update({"id": job.get("id"), "lease_id": job.get("lease_id")})
                 try:
                     process_job(args.api_url, args.token, args.worker_id, job, tools=tools)

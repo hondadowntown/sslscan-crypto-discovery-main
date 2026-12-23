@@ -7,6 +7,8 @@ import express from 'express';
 import apiRoutes from './routes/api.js';
 import workerRoutes from './routes/worker.js';
 import { ensureSchema } from './db.js';
+import { globalErrorHandler } from './services/httpErrors.js';
+import { startScheduleRunner } from './services/scheduleRunner.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -71,6 +73,8 @@ if (fs.existsSync(frontendDist)) {
   });
 }
 
+app.use(globalErrorHandler);
+
 app.listen(port, () => {
   console.log(`SSLScan Node.js API listening on http://0.0.0.0:${port}`);
 });
@@ -78,6 +82,7 @@ app.listen(port, () => {
 ensureSchema()
   .then(() => {
     console.log(`MySQL schema verified for database: ${process.env.DB_NAME || 'ssl_app'}`);
+    startScheduleRunner();
   })
   .catch((err) => {
     console.error('MySQL initialization warning:', err.message);

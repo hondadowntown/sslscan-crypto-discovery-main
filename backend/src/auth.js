@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import pool, { hashToken } from './db.js';
+import { sendServerError } from './services/httpErrors.js';
 
 function safeEqual(a, b) {
   const bufA = Buffer.from(String(a || ''), 'utf8');
@@ -79,7 +80,7 @@ export async function requireWorkerAuth(req, res, next) {
 
     return res.status(401).json({ error: 'Invalid or missing worker Bearer token.' });
   } catch (err) {
-    return res.status(500).json({ error: err.message });
+    return sendServerError(res, err);
   }
 }
 
@@ -122,6 +123,6 @@ export async function requireAdminAuth(req, res, next) {
 
     return res.status(401).json({ error: 'Invalid or expired session token.' });
   } catch (err) {
-    return res.status(500).json({ error: err.message });
+    return sendServerError(res, err);
   }
 }

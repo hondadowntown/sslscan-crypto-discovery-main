@@ -1,5 +1,5 @@
 import React from 'react';
-import { formatEvidenceUtc } from '../utils/uiHelpers.js';
+import { formatEvidenceUtc, isScannerOnline } from '../utils/uiHelpers.js';
 
 // Protocols sslscan tests on every TLS endpoint, oldest first.
 export const TLS_PROTOCOLS = [
@@ -28,8 +28,7 @@ const PQC_GROUP_RE = /mlkem|kyber|sntrup/i;
 
 export const RESULT_ORDER = { fail: 0, warn: 1, pass: 2 };
 
-export const isOnline = (w) =>
-  typeof w.connected === 'boolean' ? w.connected : String(w.status || '').toLowerCase() === 'online';
+export { isScannerOnline as isOnline };
 
 export const hasPqc = (s) => s.pqc_status === 'hybrid_advertised_or_negotiated' || s.pqc_status === 'pure_pqc';
 

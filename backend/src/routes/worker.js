@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import pool, { recordAudit, recordWorkerLog, toMysqlDate } from '../db.js';
+import { cleanRiskComponent, riskIdFor } from '../services/riskStore.js';
 import { requireWorkerAuth } from '../auth.js';
 import { buildWorkerBundle } from '../services/workerBundle.js';
 import { loadEnterpriseAnalytics, syncEnterpriseCatalogAfterScan } from '../services/evidenceProcessor.js';
@@ -16,16 +17,10 @@ import {
   validateContractOperation,
 } from '../services/scannerContractValidator.js';
 import { canDispatchJobToScanner, sanitizeUntrustedPayload } from '../services/securityGuard.js';
+import { sendServerError } from '../services/httpErrors.js';
 
 const router = express.Router();
 
-// risks.component is VARCHAR(255). A subnet scan can join the same value once per host
-// ("tls 1.1, tls 1.1, ..."), which made the whole result fail to save and the scan run again.
-function cleanRiskComponent(value) {
-  let text = String(value || '').trim() || 'endpoint';
-  if (text.includes(',')) text = [...new Set(text.split(/\s*,\s*/).filter(Boolean))].join(', ');
-  return text.length > 255 ? `${text.slice(0, 252)}...` : text;
-}
 router.use(requireWorkerAuth);
 
 // Scanner source for the Collection Setup scripts (needs the scanner token).
@@ -38,7 +33,7 @@ router.get('/bundle', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.send(gz);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -100,7 +95,7 @@ router.post('/register', async (req, res) => {
       contract_version: loadScannerSaasContract().contract_version,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -153,7 +148,7 @@ router.post('/heartbeat', async (req, res) => {
       api_compatibility: compat,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -165,6 +160,17 @@ router.get('/jobs', async (req, res) => {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
+
+    // 1a. A stop was asked for but the scanner stopped renewing its lease (crashed, switched off):
+    //     finish the stop here instead of leaving the job in "Cancel Requested" for ever.
+    await conn.execute(
+      `UPDATE scans
+       SET status = 'Cancelled', control_action = 'cancelled', control_ack_at = ?, completed_at = COALESCE(completed_at, ?),
+           lease_id = NULL, lease_expires_at = NULL,
+           message = 'Stopped. The scanner did not confirm the stop before its lease ran out.'
+       WHERE status = 'Cancel Requested' AND lease_expires_at IS NOT NULL AND lease_expires_at < UTC_TIMESTAMP(3)`,
+      [toMysqlDate(), toMysqlDate()]
+    );
 
     // 1. Reclaim stale expired job leases safely back to Queued (Section 26)
     await conn.execute(
@@ -272,7 +278,7 @@ router.get('/jobs', async (req, res) => {
     });
   } catch (err) {
     await conn.rollback();
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   } finally {
     conn.release();
   }
@@ -301,7 +307,7 @@ router.post('/jobs/:id/lease', async (req, res) => {
       control_action: rows[0].control_action || 'none',
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -332,7 +338,7 @@ router.get('/asset-decisions', async (req, res) => {
       exclusions: Array.from(exclSet),
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -372,7 +378,7 @@ router.post('/progress', async (req, res) => {
     );
     res.json({ ok: true, control_action: cur.control_action || 'none', status: cur.status });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -382,7 +388,7 @@ router.get('/control/:id', async (req, res) => {
     if (!rows.length) return res.status(404).json({ error: 'Scan not found.' });
     res.json({ ok: true, status: rows[0].status, control_action: rows[0].control_action || 'none' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -415,11 +421,13 @@ router.post('/control-ack', async (req, res) => {
     await recordAudit(workerId, `worker_ack_${ackState}`, scanId, `Worker ${workerId} acknowledged ${ackState}.`);
     res.json({ ok: true, scan_id: scanId, status, control_action: ctrl, acknowledged_at: nowSql });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
-router.post('/results', async (req, res) => {
+// Shared by POST /results and by the last piece of a chunked upload (POST /results/chunk).
+// Uses only req.body, req.headers and req.scanner.
+async function handleResults(req, res) {
   // Section 28: Treat ALL inbound scanner payloads as untrusted & sanitize before validation/storage!
   const { sanitized: body, stats: secStats } = sanitizeUntrustedPayload(req.body || {});
   const contractVal = validateContractOperation('submit_results', { ...body, scan_id: body.scan_id || 'direct', worker_id: body.worker_id || req.scanner?.id || 'remote-worker' }, 'request');
@@ -467,7 +475,13 @@ router.post('/results', async (req, res) => {
       return res.json({ ...idemCheck.cachedResponse, idempotent_replay: true });
     }
 
-    const [existing] = await conn.execute('SELECT id, worker_id, org_id FROM scans WHERE id = ?', [scanId]);
+    const [existing] = await conn.execute('SELECT id, worker_id, org_id, status FROM scans WHERE id = ?', [scanId]);
+    if (existing.length && existing[0].status === 'Cancelled') {
+      // The operator stopped this scan. Late results (a scan that finished anyway, or a spooled
+      // retry) are acknowledged so the scanner drops them, but they do not reopen the scan.
+      await conn.rollback();
+      return res.json({ ok: true, scan_id: scanId, ignored: true, reason: 'Scan was stopped by an operator; results were not stored.' });
+    }
     if (existing.length && existing[0].org_id && existing[0].org_id !== orgId) {
       await conn.rollback();
       return res.status(403).json({ error: 'Tenant isolation violation: scanner cannot submit results for another organization.' });
@@ -633,11 +647,7 @@ router.post('/results', async (req, res) => {
       for (const r of risks) {
         const ruleId = r.rule || r.rule_id || 'unknown';
         const component = cleanRiskComponent(r.component);
-        const riskId = crypto
-          .createHash('sha256')
-          .update(`${assetId}|${ruleId}|${component}`)
-          .digest('hex')
-          .slice(0, 24);
+        const riskId = riskIdFor(assetId, ruleId, component);
         const autoSev = r.severity || r.automated_severity || 'Unscored';
 
         await conn.execute(
@@ -797,11 +807,14 @@ router.post('/results', async (req, res) => {
     res.json(responsePayload);
   } catch (err) {
     await conn.rollback();
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   } finally {
     conn.release();
   }
-});
+}
+
+router.post('/results', handleResults);
+
 
 router.post('/token/exchange', async (req, res) => {
   try {
@@ -830,12 +843,68 @@ router.post('/token/exchange', async (req, res) => {
       expires_at_utc: expiresDate.toISOString(),
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
+// A result too big for one request is sent as pieces of its JSON text (domain "transport"):
+// { scan_id, worker_id, upload_id, chunk_index, total_chunks, sha256, data }. When the last piece
+// arrives the text is joined, checked against sha256 and handled exactly like POST /results.
+const MAX_TRANSPORT_CHUNKS = 64;
+async function handleTransportChunk(req, res) {
+  const b = req.body || {};
+  const scanId = String(b.scan_id || '').trim();
+  const uploadId = String(b.upload_id || '').trim();
+  const chunkIndex = Number(b.chunk_index);
+  const totalChunks = Number(b.total_chunks);
+  const sha = String(b.sha256 || '').toLowerCase();
+  if (!scanId || !/^[A-Za-z0-9_-]{8,100}$/.test(uploadId) || !/^[0-9a-f]{64}$/.test(sha) || typeof b.data !== 'string'
+    || !Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > MAX_TRANSPORT_CHUNKS
+    || !Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= totalChunks) {
+    return res.status(400).json({ error: `scan_id, upload_id, sha256, data and a valid chunk_index / total_chunks (at most ${MAX_TRANSPORT_CHUNKS}) are required.` });
+  }
+  const workerId = req.scanner?.credential_mode === 'per_scanner_enrolled' ? req.scanner.id : String(b.worker_id || req.scanner?.id || 'remote-worker');
+  const orgId = req.scanner?.org_id || 'org-default';
+  const [scanRows] = await pool.query('SELECT org_id FROM scans WHERE id = ? LIMIT 1', [scanId]);
+  if (scanRows.length && scanRows[0].org_id && scanRows[0].org_id !== orgId) {
+    return res.status(403).json({ error: 'Tenant mismatch on chunk submission.' });
+  }
+  const keyPrefix = `${uploadId}:`;
+  await pool.execute(
+    `INSERT INTO scan_result_chunks
+     (id, scan_id, worker_id, org_id, domain, chunk_index, total_chunks, idempotency_key, collected_at_utc, payload_json, received_at)
+     VALUES (?, ?, ?, ?, 'transport', ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE received_at = received_at`,
+    [`chk-${crypto.randomBytes(6).toString('hex')}`, scanId, workerId, orgId, chunkIndex, totalChunks, `${keyPrefix}${chunkIndex}`, toMysqlDate(), b.data, toMysqlDate()]
+  );
+  const [have] = await pool.query(
+    "SELECT chunk_index, payload_json FROM scan_result_chunks WHERE domain = 'transport' AND scan_id = ? AND idempotency_key LIKE ? ORDER BY chunk_index",
+    [scanId, `${keyPrefix}%`]
+  );
+  if (have.length < totalChunks) {
+    return res.json({ ok: true, chunk_accepted: true, scan_id: scanId, upload_id: uploadId, chunk_index: chunkIndex, total_chunks: totalChunks, received: have.length });
+  }
+  // All pieces are here. Only the request whose DELETE removes them assembles the result.
+  const [del] = await pool.execute("DELETE FROM scan_result_chunks WHERE domain = 'transport' AND scan_id = ? AND idempotency_key LIKE ?", [scanId, `${keyPrefix}%`]);
+  if (del.affectedRows < totalChunks) {
+    return res.json({ ok: true, chunk_accepted: true, scan_id: scanId, upload_id: uploadId, chunk_index: chunkIndex, total_chunks: totalChunks, assembling: true });
+  }
+  const text = have.map((r) => r.payload_json).join('');
+  if (crypto.createHash('sha256').update(text, 'utf8').digest('hex') !== sha) {
+    return res.status(422).json({ error: 'Chunked upload is corrupt: sha256 does not match. Send all pieces again.' });
+  }
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return res.status(422).json({ error: 'Chunked upload is not valid JSON. Send all pieces again.' });
+  }
+  return handleResults({ body, headers: { 'idempotency-key': uploadId }, scanner: req.scanner }, res);
+}
+
 router.post('/results/chunk', async (req, res) => {
   try {
+    if (req.body?.domain === 'transport') return await handleTransportChunk(req, res);
     const b = req.body || {};
     const scanId = String(b.scan_id || '').trim();
     const workerId = req.scanner?.id || String(b.worker_id || '').trim();
@@ -898,7 +967,7 @@ router.post('/results/chunk', async (req, res) => {
       delivery_status: 'chunk_accepted',
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -921,7 +990,7 @@ router.post('/fail', async (req, res) => {
     });
     res.json({ ok: true, scan_id: scanId, final_status: 'Failed' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err);
   }
 });
 

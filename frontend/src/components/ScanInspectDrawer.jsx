@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../api.js';
-import { sevBadge } from '../utils/uiHelpers.js';
+import { fmtDuration, sevBadge } from '../utils/uiHelpers.js';
 import TablePagination, { usePagination } from './TablePagination.jsx';
 
 // ---------------------------------------------------------------------------
@@ -309,14 +309,6 @@ function HostChecks({ checks }) {
       })}
     </ul>
   );
-}
-
-function fmtDuration(sec) {
-  if (sec == null) return '—';
-  const s = Math.round(Number(sec));
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
 function Summary({ v, scan, onTab }) {

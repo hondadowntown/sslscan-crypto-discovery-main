@@ -1,5 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Toaster, toast } from 'sonner';
+import { isActiveScan } from './utils/scanStatus.js';
+import { isScannerOnline } from './utils/uiHelpers.js';
 import { apiDownload, apiFetch, getAdminToken, setAdminToken } from './api.js';
 import QuantumReadinessView from './QuantumReadinessView.jsx';
 import {
@@ -126,11 +128,23 @@ const ALL_TABS = [
   ...NAV_HELP.map((t) => ({ ...t, group: 'Help & Support', stage: 'admin' })),
 ];
 
+// Every 5 s only the scan list and scanner list are fetched (a few KB). The heavy data (assets,
+// risks, dashboard: several MB) is fetched again only when a scan finishes, after a user action,
+// or every 5 minutes as a safety net.
 const LIGHT_POLL_MS = 5000;
-const ENTERPRISE_POLL_MS = 30000;
+const HEAVY_POLL_MS = 5 * 60 * 1000;
+const SCAN_PAGE_SIZE = 100;
 const TERMINAL_SCAN_STATUSES = ['Completed', 'Completed with Warnings', 'Partially Completed', 'Failed', 'Cancelled'];
 
 // Map of scan id -> terminal status, used to detect scans that finished since the last poll.
+// Changes only when a scan reaches a final state: the moment its results reach assets and risks.
+function finishedScansSignature(scanList) {
+  return (scanList || [])
+    .filter((s) => TERMINAL_SCAN_STATUSES.includes(s.status))
+    .map((s) => `${s.id}:${s.status}:${s.completed_at || ''}`)
+    .join('|');
+}
+
 function terminalScanMap(scanList) {
   const m = new Map();
   for (const s of scanList || []) {
@@ -281,12 +295,20 @@ export default function App() {
   const [historyPage, setHistoryPage] = useState(1);
   const [historyPageSize, setHistoryPageSize] = useState(10);
   const [rescanningId, setRescanningId] = useState('');
+  const [stoppingKey, setStoppingKey] = useState('');
+  const [schedules, setSchedules] = useState([]);
+  const [olderScans, setOlderScans] = useState([]);
+  const [hasOlderScans, setHasOlderScans] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const finishedSigRef = useRef(null);
+  const lastHeavyAtRef = useRef(0);
+  const olderLoadedRef = useRef(false); // read inside timers, where state would be stale
+  const loadFailuresRef = useRef(new Set());
+  const loadFailuresShownRef = useRef('');
   const [assets, setAssets] = useState([]);
   const [risks, setRisks] = useState([]);
   const [workers, setWorkers] = useState([]);
-  const [analytics, setAnalytics] = useState(null);
   const [enterpriseDashboard, setEnterpriseDashboard] = useState(null);
-  const [audit, setAudit] = useState([]);
 
   const [scopeForm, setScopeForm] = useState(INITIAL_SCOPE_FORM);
   const [scopes, setScopes] = useState(() => defaultScopesForModel(INITIAL_SCOPE_FORM.deployment_model));
@@ -295,41 +317,100 @@ export default function App() {
   const [editingScopeId, setEditingScopeId] = useState('');
   const [startingScopes, setStartingScopes] = useState(false);
 
-  // `/enterprise/dashboard` is a full analytics rebuild (MBs of JSON), so it is refreshed on a slower
-  // cadence than the light list endpoints. Explicit loadAll() calls after user actions still include it.
-  async function loadEnterpriseDashboard() {
-    const entDash = await apiFetch('/api/enterprise/dashboard').catch(() => null);
-    if (entDash) setEnterpriseDashboard(entDash);
+  // A failed request keeps the data already on screen and says so once, instead of
+  // silently replacing it with an empty list ("no data").
+  function noteLoadResult(names, failed) {
+    const set = loadFailuresRef.current;
+    for (const n of names) set.delete(n);
+    for (const n of failed) set.add(n);
+    const key = [...set].sort().join(', ');
+    if (key === loadFailuresShownRef.current) return;
+    const recovered = !key && loadFailuresShownRef.current;
+    loadFailuresShownRef.current = key;
+    if (key) setMessage({ type: 'warn', text: `Could not refresh: ${key}. Showing the last data received.` });
+    else if (recovered) setMessage({ type: 'ok', text: 'Connection restored. Data is up to date.' });
   }
 
-  async function loadAll(opts) {
-    const includeEnterprise = opts?.includeEnterprise !== false;
+  async function fetchInto(name, path, setter, failed) {
     try {
-      const qAsset = assetFilter ? `asset_id=${encodeURIComponent(assetFilter)}` : '';
-      const ovQuery = [qAsset, `mode=${sevMode}`].filter(Boolean).join('&');
-      const [ov, sc, as, rk, wk, an, au, sp] = await Promise.all([
-        apiFetch(`/api/risk/overview?${ovQuery}`).catch(() => null),
-        apiFetch('/api/scans').catch(() => []),
-        apiFetch('/api/assets').catch(() => []),
-        apiFetch(`/api/risk/register${qAsset ? `?${qAsset}` : ''}`).catch(() => []),
-        apiFetch('/api/workers').catch(() => []),
-        apiFetch('/api/analytics/overview').catch(() => null),
-        apiFetch('/api/audit').catch(() => []),
-        apiFetch('/api/scopes').catch(() => []),
-        includeEnterprise ? loadEnterpriseDashboard() : Promise.resolve(),
-      ]);
-      setOverview(ov);
-      setScans(sc);
-      setAssets(as);
-      setRisks(rk);
-      setWorkers(wk);
-      setAnalytics(an);
-      setAudit(au);
-      setSavedScopes(sp);
-    } catch (err) {
-      setMessage({ type: 'error', text: err.message });
+      const data = await apiFetch(path);
+      setter(data);
+      return data;
+    } catch {
+      failed.push(name);
+      return undefined;
     }
   }
+
+  // `/enterprise/dashboard` is a full analytics rebuild (MBs of JSON): fetched with the heavy data only.
+  async function loadEnterpriseDashboard() {
+    const failed = [];
+    await fetchInto('dashboard', '/api/enterprise/dashboard', setEnterpriseDashboard, failed);
+    noteLoadResult(['dashboard'], failed);
+  }
+
+  async function loadLight() {
+    const failed = [];
+    const [sc] = await Promise.all([
+      fetchInto('scans', `/api/scans?limit=${SCAN_PAGE_SIZE}`, setScans, failed),
+      fetchInto('scanners', '/api/workers', setWorkers, failed),
+    ]);
+    noteLoadResult(['scans', 'scanners'], failed);
+    if (Array.isArray(sc) && !olderLoadedRef.current) setHasOlderScans(sc.length >= SCAN_PAGE_SIZE);
+    return sc;
+  }
+
+  async function loadHeavy({ includeEnterprise = true } = {}) {
+    const failed = [];
+    if (includeEnterprise) lastHeavyAtRef.current = Date.now();
+    const qAsset = assetFilter ? `asset_id=${encodeURIComponent(assetFilter)}` : '';
+    const ovQuery = [qAsset, `mode=${sevMode}`].filter(Boolean).join('&');
+    const names = ['risk overview', 'assets', 'risk register', 'scopes', 'schedules'];
+    await Promise.all([
+      fetchInto('risk overview', `/api/risk/overview?${ovQuery}`, setOverview, failed),
+      fetchInto('assets', '/api/assets', setAssets, failed),
+      fetchInto('risk register', `/api/risk/register${qAsset ? `?${qAsset}` : ''}`, setRisks, failed),
+      fetchInto('scopes', '/api/scopes', setSavedScopes, failed),
+      fetchInto('schedules', '/api/enterprise/schedules', setSchedules, failed),
+      includeEnterprise ? fetchInto('dashboard', '/api/enterprise/dashboard', setEnterpriseDashboard, failed) : null,
+    ]);
+    noteLoadResult(includeEnterprise ? [...names, 'dashboard'] : names, failed);
+  }
+
+  // Everything, now: used at start-up and after user actions.
+  async function loadAll() {
+    const sc = await loadLight();
+    if (Array.isArray(sc)) finishedSigRef.current = finishedScansSignature(sc);
+    await loadHeavy();
+  }
+
+  // Scan History: the next 100 older scans, before the oldest one loaded.
+  async function loadOlderScans() {
+    const loaded = [...scans, ...olderScans];
+    const oldest = loaded.reduce((o, x) => (!o || String(x.created_at) < String(o.created_at) || (x.created_at === o.created_at && x.id < o.id) ? x : o), null);
+    if (!oldest) return;
+    setLoadingOlder(true);
+    try {
+      const page = await apiFetch(`/api/scans?limit=${SCAN_PAGE_SIZE}&before=${encodeURIComponent(oldest.created_at)}&before_id=${encodeURIComponent(oldest.id)}`);
+      // Keep the current newest page too, so scans that later slide out of it do not disappear.
+      setOlderScans((prev) => {
+        const byId = new Map([...prev, ...scans, ...page].map((x) => [x.id, x]));
+        return [...byId.values()];
+      });
+      olderLoadedRef.current = true;
+      setHasOlderScans(page.length >= SCAN_PAGE_SIZE);
+    } catch (err) {
+      setMessage({ type: 'error', text: `Could not load older scans: ${err.message}` });
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  const historyScans = useMemo(() => {
+    if (!olderScans.length) return scans;
+    const fresh = new Set(scans.map((x) => x.id));
+    return [...scans, ...olderScans.filter((x) => !fresh.has(x.id))];
+  }, [scans, olderScans]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -386,7 +467,7 @@ export default function App() {
   // Pop-up when a scanner disconnects or connects again (see Administration → Notifications).
   const prevOnlineWorkersRef = useRef(null);
   useEffect(() => {
-    const online = new Set((workers || []).filter((w) => (typeof w.connected === 'boolean' ? w.connected : String(w.status || '').toLowerCase() === 'online')).map((w) => w.id));
+    const online = new Set((workers || []).filter((w) => isScannerOnline(w)).map((w) => w.id));
     const prev = prevOnlineWorkersRef.current;
     if (prev === null && !(workers || []).length) return; // list not loaded yet
     prevOnlineWorkersRef.current = online;
@@ -422,20 +503,32 @@ export default function App() {
     if (!isAuthenticated) return;
     loadAll();
     const isVisible = () => document.visibilityState === 'visible';
+    const lightTick = async () => {
+      const sc = await loadLight();
+      if (!Array.isArray(sc)) return;
+      const sig = finishedScansSignature(sc);
+      if (finishedSigRef.current !== null && sig !== finishedSigRef.current) {
+        loadHeavy({ includeEnterprise: false }); // the dashboard is refreshed by the "scan finished" effect
+      }
+      finishedSigRef.current = sig;
+    };
+    const heavyDue = () => Date.now() - lastHeavyAtRef.current >= HEAVY_POLL_MS - 1000;
     const lightTimer = setInterval(() => {
-      if (isVisible()) loadAll({ includeEnterprise: false });
+      if (isVisible()) lightTick();
     }, LIGHT_POLL_MS);
-    const enterpriseTimer = setInterval(() => {
-      if (isVisible()) loadEnterpriseDashboard();
-    }, ENTERPRISE_POLL_MS);
-    // Catch up immediately when the user returns to the tab.
+    const heavyTimer = setInterval(() => {
+      if (isVisible() && heavyDue()) loadHeavy();
+    }, 30 * 1000);
+    // Back on the tab: catch up the scan list now, and the heavy data only if it is old.
     const onVisible = () => {
-      if (isVisible()) loadAll();
+      if (!isVisible()) return;
+      lightTick();
+      if (heavyDue()) loadHeavy();
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearInterval(lightTimer);
-      clearInterval(enterpriseTimer);
+      clearInterval(heavyTimer);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [assetFilter, sevMode, isAuthenticated]);
@@ -588,7 +681,7 @@ export default function App() {
 
   // The online scanner that can open logins typed in the scope form (it publishes a public key).
   function getLoginKey(scannerId = null) {
-    const w = workers.find((x) => (typeof x.connected === 'boolean' ? x.connected : String(x.status || '').toLowerCase() === 'online')
+    const w = workers.find((x) => isScannerOnline(x)
       && x.metadata?.cred_public_key && x.metadata?.cred_key_id && (!scannerId || x.id === scannerId));
     return w ? { scanner: w.id, pem: w.metadata.cred_public_key, keyId: w.metadata.cred_key_id } : null;
   }
@@ -597,7 +690,7 @@ export default function App() {
   // Resolves to a scanner id, null (any scanner / only one connected) or false (cancelled).
   const [scannerPick, setScannerPick] = useState(null);
   function chooseScanner({ title, detail, requireKey = false } = {}) {
-    const online = workers.filter((x) => (typeof x.connected === 'boolean' ? x.connected : String(x.status || '').toLowerCase() === 'online'));
+    const online = workers.filter((x) => isScannerOnline(x));
     if (online.length <= 1) return Promise.resolve(online.length === 1 && requireKey ? online[0].id : null);
     return new Promise((resolve) => setScannerPick({ title, detail, requireKey, scanners: online, resolve }));
   }
@@ -919,7 +1012,7 @@ export default function App() {
 
   async function inspectScan(id) {
     const running = (scans || []).find((s) => s.id === id);
-    if (running && ['Request Created', 'Request Sent', 'Queued', 'Running', 'Assessing'].includes(running.status)) {
+    if (running && isActiveScan(running)) {
       setMessage({ type: 'info', text: `Scan ${id} is still ${String(running.status).toLowerCase()}. Results open when it finishes.` });
       return;
     }
@@ -951,6 +1044,56 @@ export default function App() {
       setMessage({ type: 'error', text: err.message });
     } finally {
       setRescanningId('');
+    }
+  }
+
+  // Stop one scan or the unfinished scans of a run. Queued scans stop at once; a running scan
+  // stops when its scanner confirms (within about 15 seconds).
+  async function handleStopScans(key, scanIds, label) {
+    if (!scanIds.length) return;
+    if (!window.confirm(`Stop ${label}? ${scanIds.length > 1 ? `${scanIds.length} unfinished targets will be stopped. ` : ''}Results found so far are not saved.`)) return;
+    setStoppingKey(key);
+    try {
+      const results = await Promise.allSettled(scanIds.map((id) => apiFetch(`/api/scans/${id}/control`, {
+        method: 'POST',
+        body: JSON.stringify({ action: 'cancel' }),
+      })));
+      const failed = results.filter((r) => r.status === 'rejected');
+      const waiting = results.filter((r) => r.status === 'fulfilled' && !r.value?.acknowledged).length;
+      if (failed.length) setMessage({ type: 'error', text: `Could not stop ${failed.length} of ${scanIds.length}: ${failed[0].reason?.message || 'request failed'}` });
+      else setMessage({ type: 'ok', text: waiting ? `Stop sent for ${label}. Waiting for the scanner to confirm.` : `${label} stopped.` });
+      await loadAll();
+    } finally {
+      setStoppingKey('');
+    }
+  }
+
+  // Repeat a run daily / weekly / monthly. The server's scheduler queues it (services/scheduleRunner.js).
+  async function handleCreateSchedule(run, { frequency, firstRunAt }) {
+    const scannerId = await chooseScanner({ title: `Which scanner should run ${run.app} ${run.label} on schedule?`, detail: `${run.scanIds.length} target(s) will be scanned ${frequency}.` });
+    if (scannerId === false) return false;
+    try {
+      const created = await apiFetch('/api/enterprise/schedules', {
+        method: 'POST',
+        body: JSON.stringify({ run_key: run.key, scan_ids: run.scanIds, frequency, first_run_at: firstRunAt, ...(scannerId ? { scanner_id: scannerId } : {}) }),
+      });
+      setSchedules((prev) => [created, ...prev]);
+      setMessage({ type: 'ok', text: `${run.app} ${run.label} will be scanned ${frequency}. First run: ${new Date(created.next_run_at).toLocaleString()}.` });
+      return true;
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+      return false;
+    }
+  }
+
+  async function handleStopSchedule(schedule, label) {
+    if (!window.confirm(`Stop the ${schedule.frequency} schedule for ${label}? Runs already made are kept.`)) return;
+    try {
+      await apiFetch(`/api/enterprise/schedules/${schedule.id}`, { method: 'DELETE' });
+      setSchedules((prev) => prev.map((x) => (x.id === schedule.id ? { ...x, is_active: false } : x)));
+      setMessage({ type: 'ok', text: `Schedule for ${label} stopped.` });
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
     }
   }
 
@@ -1155,9 +1298,7 @@ export default function App() {
               <h1>{currentTab.label}</h1>
               {(() => {
                 const online = workers.filter((w) =>
-                  typeof w.connected === 'boolean'
-                    ? w.connected
-                    : String(w.status || '').toLowerCase() === 'online'
+                  isScannerOnline(w)
                 );
                 if (!online.length) return null;
                 const names = online.map((w) => w.name || w.id || w.hostname).filter(Boolean).join(', ');
@@ -1233,7 +1374,7 @@ export default function App() {
             onImportScopes={handleImportScopes}
             loginKey={getLoginKey()}
             sshLogins={[...new Set(workers
-              .filter((w) => (typeof w.connected === 'boolean' ? w.connected : String(w.status || '').toLowerCase() === 'online'))
+              .filter((w) => isScannerOnline(w))
               .flatMap((w) => (Array.isArray(w.metadata?.ssh_credentials) ? w.metadata.ssh_credentials : [])))]}
           />
         )}
@@ -1278,7 +1419,13 @@ export default function App() {
 
         {tab === 'history' && (
           <ScanHistoryPage
-            scans={scans}
+            scans={historyScans}
+            hasOlderScans={hasOlderScans}
+            loadingOlder={loadingOlder}
+            loadOlderScans={loadOlderScans}
+            schedules={schedules}
+            handleCreateSchedule={handleCreateSchedule}
+            handleStopSchedule={handleStopSchedule}
             historySearch={historySearch}
             setHistorySearch={setHistorySearch}
             historyStatusFilter={historyStatusFilter}
@@ -1291,6 +1438,8 @@ export default function App() {
             inspectScan={inspectScan}
             handleRescan={handleRescan}
             handleRescanRun={handleRescanRun}
+            handleStopScans={handleStopScans}
+            stoppingKey={stoppingKey}
             loadScanIntoForm={loadScanIntoForm}
           />
         )}

@@ -1,23 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { sevBadge } from '../utils/uiHelpers.js';
-
-const ACTIVE = ['Request Created', 'Request Sent', 'Queued', 'Running', 'Assessing'];
-const DONE = ['Completed', 'Completed with Warnings'];
-
-function statusGroup(s) {
-  if (ACTIVE.includes(s.status)) return 'ACTIVE';
-  if (DONE.includes(s.status)) return 'COMPLETED';
-  if (s.status === 'Failed') return 'FAILED';
-  return 'OTHER';
-}
-
-function fmtDuration(sec) {
-  if (sec == null) return '—';
-  const s = Math.round(Number(sec));
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
-}
+import { fmtDuration, sevBadge } from '../utils/uiHelpers.js';
+import { isStopping, scanStatusGroup as statusGroup, scanStatusLabel } from '../utils/scanStatus.js';
 
 // Small 3D cube that turns while a scan is working.
 function ScanCube() {
@@ -36,6 +19,10 @@ const STEP_TEXT = {
   Queued: 'Waiting in the queue',
   Running: 'Scanning now',
   Assessing: 'Assessing results',
+  'Pause Requested': 'Pausing',
+  Paused: 'Paused',
+  'Resume Requested': 'Resuming',
+  'Cancel Requested': 'Stopping, waiting for the scanner',
 };
 
 function elapsedSince(s, now) {
@@ -90,11 +77,17 @@ function buildRuns(scans) {
     const groups = r.scans.map(statusGroup);
     r.done = groups.filter((g) => g !== 'ACTIVE').length;
     r.failed = groups.filter((g) => g === 'FAILED').length;
+    r.stopped = groups.filter((g) => g === 'STOPPED').length;
+    r.activeIds = r.scans.filter((s, i) => groups[i] === 'ACTIVE' && !isStopping(s)).map((s) => s.id);
+    r.stopping = r.scans.some(isStopping);
+    const completed = groups.filter((g) => g === 'COMPLETED').length;
     if (groups.includes('ACTIVE')) r.group = 'ACTIVE';
     else if (r.failed === r.scans.length) r.group = 'FAILED';
+    else if (!completed && r.stopped) r.group = 'STOPPED';
     else r.group = 'COMPLETED';
     const statuses = [...new Set(r.scans.map((s) => s.status))];
-    r.status = statuses.length === 1 ? statuses[0] : (r.failed ? `${r.scans.length - r.failed} of ${r.scans.length} completed` : 'Completed with Warnings');
+    r.status = statuses.length === 1 ? scanStatusLabel(statuses[0])
+      : (r.failed || r.stopped ? `${completed} of ${r.scans.length} completed` : 'Completed with Warnings');
     const starts = r.scans.map((s) => Date.parse(s.started_at || s.created_at || '')).filter((v) => !Number.isNaN(v));
     const ends = r.scans.map((s) => Date.parse(s.completed_at || '')).filter((v) => !Number.isNaN(v));
     r.startMs = starts.length ? Math.min(...starts) : null;
@@ -108,6 +101,65 @@ function buildRuns(scans) {
   return runs.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
 }
 
+function defaultFirstRun() {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  d.setHours(2, 0, 0, 0);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// Small dialog: how often to repeat a run, and when the first repeat starts.
+function ScheduleDialog({ run, onSave, onClose }) {
+  const [frequency, setFrequency] = useState('weekly');
+  const [when, setWhen] = useState(defaultFirstRun);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const at = new Date(when);
+    if (Number.isNaN(at.getTime())) return;
+    setBusy(true);
+    const ok = await onSave(run, { frequency, firstRunAt: at.toISOString() });
+    setBusy(false);
+    if (ok) onClose();
+  };
+  return (
+    <div className="six-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="spx-dialog" role="dialog" aria-modal="true" aria-label="Schedule this run">
+        <header className="six-head">
+          <div>
+            <h3>Repeat {run.app} {run.label}</h3>
+            <p className="esx-muted">{run.scanIds.length} target{run.scanIds.length === 1 ? '' : 's'} will be scanned again on this schedule. Every run is kept in the history.</p>
+          </div>
+          <button type="button" className="six-x" onClick={onClose} aria-label="Close">×</button>
+        </header>
+        <div className="hsx-sched-form">
+          <label>
+            <span>How often</span>
+            <select value={frequency} onChange={(e) => setFrequency(e.target.value)}>
+              <option value="daily">Every day</option>
+              <option value="weekly">Every week</option>
+              <option value="monthly">Every month</option>
+            </select>
+          </label>
+          <label>
+            <span>First run</span>
+            <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
+          </label>
+        </div>
+        <footer className="six-foot">
+          <span className="esx-muted esx-note">A scheduled run is skipped if the previous one is still running.</span>
+          <div className="six-foot-btns">
+            <button type="button" className="esx-btn-ghost" onClick={onClose}>Cancel</button>
+            <button type="button" className="esx-btn-primary" disabled={busy || !when} onClick={save}>{busy ? 'Saving…' : 'Save schedule'}</button>
+          </div>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+const FREQ_TEXT = { daily: 'daily', weekly: 'weekly', monthly: 'monthly' };
+
 export default function ScanHistoryPage({
   scans,
   historySearch,
@@ -118,8 +170,22 @@ export default function ScanHistoryPage({
   inspectScan,
   handleRescan,
   handleRescanRun,
+  handleStopScans,
+  stoppingKey,
+  schedules = [],
+  handleCreateSchedule,
+  handleStopSchedule,
+  hasOlderScans,
+  loadingOlder,
+  loadOlderScans,
 }) {
   const [appFilter, setAppFilter] = useState('');
+  const [schedFor, setSchedFor] = useState(null);
+  const scheduleByRun = useMemo(() => {
+    const m = new Map();
+    for (const sc of schedules) if (sc.is_active && sc.source_run_key) m.set(sc.source_run_key, sc);
+    return m;
+  }, [schedules]);
   const [open, setOpen] = useState(() => new Set());
   const anyActive = scans.some((s) => statusGroup(s) === 'ACTIVE');
   const [now, setNow] = useState(Date.now());
@@ -133,7 +199,7 @@ export default function ScanHistoryPage({
   const runs = useMemo(() => buildRuns(scans), [scans]);
 
   const counts = useMemo(() => {
-    const c = { ALL: runs.length, ACTIVE: 0, COMPLETED: 0, FAILED: 0 };
+    const c = { ALL: runs.length, ACTIVE: 0, COMPLETED: 0, FAILED: 0, STOPPED: 0 };
     for (const r of runs) if (c[r.group] !== undefined) c[r.group] += 1;
     return c;
   }, [runs]);
@@ -168,9 +234,9 @@ export default function ScanHistoryPage({
       status: active ? (
         <div className="hsx-live">
           <ScanCube />
-          <span><strong>{s.status}</strong><small>{STEP_TEXT[s.status] || 'Working'}</small></span>
+          <span><strong>{scanStatusLabel(s.status)}</strong><small>{STEP_TEXT[s.status] || 'Working'}</small></span>
         </div>
-      ) : <span className={sevBadge(s.status)}>{s.status}</span>,
+      ) : <span className={sevBadge(s.status)}>{scanStatusLabel(s.status)}</span>,
       duration: active ? (
         <span className="hsx-elapsed" title="Time since the scan started">
           {fmtDuration(elapsedSince(s, now))}
@@ -187,6 +253,13 @@ export default function ScanHistoryPage({
         <>
           <button type="button" className="rsx-add" disabled={active} onClick={() => inspectScan(s.id)}
             title={active ? 'Available when the scan finishes' : 'Open the scan results'}>Inspect</button>
+          {active && handleStopScans && (
+            <button type="button" className="arx-link hsx-stop" disabled={isStopping(s) || stoppingKey === s.id}
+              onClick={() => handleStopScans(s.id, [s.id], s.id)}
+              title={isStopping(s) ? 'Stop sent; waiting for the scanner to confirm' : 'Stop this scan. Results found so far are not saved.'}>
+              {isStopping(s) || stoppingKey === s.id ? 'Stopping…' : 'Stop'}
+            </button>
+          )}
           {!active && (
             <button type="button" className="arx-link" disabled={rescanningId === s.id} onClick={() => handleRescan(s.id)}
               title="Scan this target again as a new run; this one is kept">
@@ -198,13 +271,35 @@ export default function ScanHistoryPage({
     };
   };
 
-  const runMeta = (r) => (
-    <small>
-      {fmtWhen(r.created_at)}
-      {r.workers.length ? ` · ${r.workers.join(', ')}` : ''}
-      {r.repeats ? <span className="hsx-repeat" title="This run scanned the same targets again"> · again of {r.repeats}</span> : null}
-    </small>
-  );
+  const runMeta = (r) => {
+    const sched = scheduleByRun.get(r.key);
+    const fromSchedule = r.scans[0]?.run_group?.kind === 'schedule';
+    return (
+      <small>
+        {fmtWhen(r.created_at)}
+        {r.workers.length ? ` · ${r.workers.join(', ')}` : ''}
+        {r.repeats ? <span className="hsx-repeat" title="This run scanned the same targets again"> · {fromSchedule ? 'scheduled, ' : ''}again of {r.repeats}</span> : null}
+        {sched ? (
+          <span className="hsx-sched" title={sched.last_error || 'Repeats automatically'}>
+            {' · '}Repeats {FREQ_TEXT[sched.frequency] || sched.frequency}, next {fmtWhen(sched.next_run_at)}{sched.last_error ? ' (last run skipped)' : ''}
+          </span>
+        ) : null}
+      </small>
+    );
+  };
+
+  // Schedule / stop schedule, for runs that are not running.
+  const scheduleAction = (r) => {
+    if (r.group === 'ACTIVE' || !handleCreateSchedule) return null;
+    const sched = scheduleByRun.get(r.key);
+    return sched ? (
+      <button type="button" className="arx-link hsx-stop" onClick={() => handleStopSchedule(sched, `${r.app} ${r.label}`)}
+        title="Stop repeating this run. Runs already made are kept.">Stop schedule</button>
+    ) : (
+      <button type="button" className="arx-link" onClick={() => setSchedFor({ key: r.key, app: r.app, label: r.label, scanIds: r.scans.map((x) => x.id) })}
+        title="Scan these targets again automatically, daily, weekly or monthly">Schedule</button>
+    );
+  };
 
   return (
     <div className="esx">
@@ -215,6 +310,7 @@ export default function ScanHistoryPage({
             ['COMPLETED', 'Completed'],
             ['ACTIVE', 'In progress'],
             ['FAILED', 'Failed'],
+            ['STOPPED', 'Stopped'],
           ].map(([k, label]) => (
             <button key={k} type="button" className={`hsx-filter ${historyStatusFilter === k ? 'is-on' : ''} hsx-${k.toLowerCase()}`} onClick={() => setHistoryStatusFilter(k)}>
               {label}<span>{counts[k]}</span>
@@ -292,7 +388,7 @@ export default function ScanHistoryPage({
                         <td>{cells.status}</td>
                         <td>{cells.duration}</td>
                         <td className="hsx-msg">{cells.result}</td>
-                        <td className="hsx-actions" onClick={(e) => e.stopPropagation()}>{cells.actions}</td>
+                        <td className="hsx-actions" onClick={(e) => e.stopPropagation()}>{cells.actions}{scheduleAction(r)}</td>
                       </tr>
                     );
                   }
@@ -313,7 +409,7 @@ export default function ScanHistoryPage({
                           {active ? (
                             <div className="hsx-live">
                               <ScanCube />
-                              <span><strong>In progress</strong><small>{r.done} of {r.scans.length} targets done</small></span>
+                              <span><strong>{r.stopping && !r.activeIds.length ? 'Stopping' : 'In progress'}</strong><small>{r.done} of {r.scans.length} targets done</small></span>
                             </div>
                           ) : <span className={sevBadge(r.status)}>{r.status}</span>}
                         </td>
@@ -328,9 +424,17 @@ export default function ScanHistoryPage({
                         <td className="hsx-msg">
                           {r.risks != null ? `${r.risks} risk findings, ${r.observations} observations` : '—'}
                           {r.failed > 0 && <small className="hsx-warn">{r.failed} target{r.failed === 1 ? '' : 's'} could not be scanned</small>}
+                          {r.stopped > 0 && <small className="hsx-warn">{r.stopped} target{r.stopped === 1 ? '' : 's'} stopped</small>}
                         </td>
                         <td className="hsx-actions" onClick={(e) => e.stopPropagation()}>
                           <button type="button" className="rsx-add" onClick={() => toggle(r.key)}>{isOpen ? 'Hide' : 'Targets'}</button>
+                          {active && handleStopScans && (
+                            <button type="button" className="arx-link hsx-stop" disabled={!r.activeIds.length || stoppingKey === r.key}
+                              onClick={() => handleStopScans(r.key, r.activeIds, `${r.app} ${r.label}`)}
+                              title={r.activeIds.length ? `Stop the ${r.activeIds.length} unfinished target(s) of this run` : 'Stop sent; waiting for the scanner to confirm'}>
+                              {!r.activeIds.length || stoppingKey === r.key ? 'Stopping…' : 'Stop'}
+                            </button>
+                          )}
                           {!active && handleRescanRun && (
                             <button type="button" className="arx-link" disabled={rescanningId === r.key}
                               onClick={() => handleRescanRun(r.key, r.scans.map((s) => s.id), r.app)}
@@ -338,6 +442,7 @@ export default function ScanHistoryPage({
                               {rescanningId === r.key ? 'Queuing…' : 'Scan again'}
                             </button>
                           )}
+                          {scheduleAction(r)}
                         </td>
                       </tr>
                       {isOpen && r.scans.map((s) => {
@@ -367,8 +472,17 @@ export default function ScanHistoryPage({
               </tbody>
             </table>
           </div>
+          <div className="hsx-more">
+            <span className="esx-muted">{scans.length} scan{scans.length === 1 ? '' : 's'} loaded</span>
+            {hasOlderScans && loadOlderScans && (
+              <button type="button" className="esx-btn-ghost" disabled={loadingOlder} onClick={loadOlderScans}>
+                {loadingOlder ? 'Loading…' : 'Load older scans'}
+              </button>
+            )}
+          </div>
         </section>
       </div>
+      {schedFor && <ScheduleDialog run={schedFor} onSave={handleCreateSchedule} onClose={() => setSchedFor(null)} />}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { apiDownload } from '../api.js';
-import { sevBadge } from '../utils/uiHelpers.js';
+import { isScannerOnline, sevBadge } from '../utils/uiHelpers.js';
 import TablePagination, { usePagination } from '../components/TablePagination.jsx';
 
 function countFlatHosts(assets) {
@@ -49,9 +49,7 @@ export default function ProgressReportingPage({
   const onlineWorkers = useMemo(
     () =>
       (workers || []).filter((w) =>
-        typeof w.connected === 'boolean'
-          ? w.connected
-          : String(w.status || '').toLowerCase() === 'online'
+        isScannerOnline(w)
       ).length,
     [workers]
   );

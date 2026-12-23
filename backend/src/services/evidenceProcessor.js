@@ -20,6 +20,7 @@ import {
 } from './cryptoRulesEngine.js';
 import { buildCycloneDxCbom, extractCertIdentity, validateCbomDocument } from '../cbom.js';
 import { toMysqlDate } from '../db.js';
+import { cleanRiskComponent, riskIdFor } from './riskStore.js';
 
 function shaId(prefix, seed, len = 16) {
   const h = crypto.createHash('sha256').update(String(seed)).digest('hex').slice(0, len);
@@ -2421,7 +2422,8 @@ export async function syncEnterpriseCatalogAfterScan(conn, { scanId, host, port,
         assessmentId = ar[0]?.id || 0;
       }
       for (const sr of saasRisks) {
-        const riskId = crypto.createHash('sha256').update(`${aid}|${sr.rule_id}|${sr.component}`).digest('hex').slice(0, 24);
+        const component = cleanRiskComponent(sr.component);
+        const riskId = riskIdFor(aid, sr.rule_id, component);
         await conn.execute(
           `INSERT INTO risks
            (id, asset_id, rule_id, component, state, observed, automated_severity, effective_severity, first_seen, last_seen, assessment_id, payload_json)
@@ -2430,7 +2432,7 @@ export async function syncEnterpriseCatalogAfterScan(conn, { scanId, host, port,
              observed = TRUE,
              last_seen = VALUES(last_seen),
              payload_json = VALUES(payload_json)`,
-          [riskId, aid, sr.rule_id, String(sr.component || 'endpoint').slice(0, 255), sr.severity, sr.severity, nowSql, nowSql, assessmentId, JSON.stringify(sr)]
+          [riskId, aid, sr.rule_id, component, sr.severity, sr.severity, nowSql, nowSql, assessmentId, JSON.stringify(sr)]
         );
       }
     }
