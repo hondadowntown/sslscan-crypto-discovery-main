@@ -1,5 +1,6 @@
 import React from 'react';
 import { formatEvidenceUtc, isScannerOnline } from '../utils/uiHelpers.js';
+import { isSsh } from '../utils/portPopulation.js';
 
 // Protocols sslscan tests on every TLS endpoint, oldest first.
 export const TLS_PROTOCOLS = [
@@ -32,27 +33,7 @@ export { isScannerOnline as isOnline };
 
 export const hasPqc = (s) => s.pqc_status === 'hybrid_advertised_or_negotiated' || s.pqc_status === 'pure_pqc';
 
-export const isTls = (s) => s.crypto_status === 'confirmed_tls';
-export const isSsh = (s) => s.crypto_status === 'confirmed_ssh';
-
-/**
- * One service per endpoint. A host scanned twice under different records (e.g. by a subnet scan for
- * one application and a direct scan for another) appears twice in the data; count it once.
- */
-export function uniqueEndpoints(services) {
-  const byEp = new Map();
-  for (const s of services || []) {
-    const prev = byEp.get(s.endpoint);
-    if (!prev) {
-      byEp.set(s.endpoint, s);
-      continue;
-    }
-    const apps = [...new Set([prev.application_name, s.application_name].filter((a) => a && a !== 'Unassigned'))].join(', ');
-    const keep = !isTls(prev) && !isSsh(prev) && (isTls(s) || isSsh(s)) ? s : prev;
-    byEp.set(s.endpoint, { ...keep, application_name: apps || keep.application_name });
-  }
-  return Array.from(byEp.values());
-}
+export { isTls, isSsh, uniqueEndpoints, portBucket, portPopulation } from '../utils/portPopulation.js';
 
 /** Key-exchange groups offered by a TLS service (e.g. x25519, secp256r1, X25519MLKEM768). */
 export function keyExchangeGroups(svc) {
@@ -189,11 +170,13 @@ export function StatTile({ label, value, unit, foot, tone, onClick }) {
   );
 }
 
+// The app's top bar already shows the page name as the page's <h1>. Leave `title` out on a page
+// whose name would only repeat it; the header then keeps just the subtitle and the actions.
 export function PageHeader({ title, subtitle, children }) {
   return (
     <section className="zd-top-row">
       <div className="zd-title-wrap">
-        <h1 className="zd-h1">{title}</h1>
+        {title && <h1 className="zd-h1">{title}</h1>}
         {subtitle && <p className="zd-subtitle">{subtitle}</p>}
       </div>
       {children && <div className="zd-actions">{children}</div>}

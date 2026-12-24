@@ -1232,3 +1232,24 @@
 .zd-guide .zd-h4 { margin: 18px 0 6px; font-size: 14px; font-weight: 750; color: #0f172a; }
 .zd-guide details summary { cursor: pointer; margin-bottom: 8px; }
 .zd-guide .zd-kv td .zd-code { margin: 4px 0 6px; }
+
+/* Executive Dashboard (PAGE-001) */
+.z-dash .zd-pop-note { margin: -4px 0 0; }
+.z-dash .zd-card-compact { justify-content: flex-start; align-self: start; }
+.z-dash ul.zd-bars { list-style: none; margin: 0; padding: 0; gap: 8px; }
+.z-dash .zd-card-compact .zd-bar-row { grid-template-columns: 64px 1fr auto; }
+.z-dash .zd-bar-of { font-weight: 500; color: var(--zd-on-surface-variant); }
+.z-dash .zd-focus-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+  margin: 0 0 10px; padding: 8px 12px; border-radius: 8px;
+  background: var(--zd-surface-container); color: var(--zd-on-surface); font-size: 13px;
+}
+.z-dash .zd-sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.z-dash .zd-link-btn:focus-visible,
+.z-dash .zd-seg-btn:focus-visible { outline: 2px solid var(--zd-primary); outline-offset: 2px; border-radius: 4px; }
+/* TLS check table: keep columns readable on small screens; the table scrolls inside its panel. */
+.z-dash #zd-protocols .zd-table { min-width: 960px; }
+.z-dash #zd-protocols .zd-table-scroll:focus-visible { outline: 2px solid var(--zd-primary); outline-offset: -2px; }

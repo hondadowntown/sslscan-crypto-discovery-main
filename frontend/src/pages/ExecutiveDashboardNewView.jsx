@@ -12,35 +12,43 @@ import {
   TLS_PROTOCOLS,
   Tag,
   checkSsh,
-  uniqueEndpoints,
   checkTls,
   hasPqc,
   isOnline,
-  isSsh,
-  isTls,
   lastScanLabel,
+  portPopulation,
 } from './dashboardShared.jsx';
+import { requestCoverageList } from '../utils/portPopulation.js';
 import '../stitch-dashboards.css';
 
 const ROW_LIMIT = 10;
 
-function buildFindings({ tlsRows, sshRows, plainHttp, unchecked, certs, k }) {
+// Each finding that opens the TLS table names the exact rows it counted, so the table shows
+// the same services as the number in the finding.
+const TLS_FOCUS = {
+  old_protocols: { label: 'allow SSL / TLS 1.0 / TLS 1.1', test: (r) => r.weak.length > 0 },
+  weak_ciphers: { label: 'accept weak ciphers', test: (r) => r.ciphers.length > 0 },
+  no_tls13: { label: 'do not support TLS 1.3', test: (r) => !r.enabled.has('TLS 1.3') },
+  failed: { label: 'failed the check', test: (r) => r.result === 'fail' },
+};
+
+function buildFindings({ tlsRows, sshRows, plain, unchecked, certs, k }) {
   const list = [];
-  const oldProto = tlsRows.filter((r) => r.weak.length > 0);
-  if (oldProto.length) {
+  const n = (key) => tlsRows.filter(TLS_FOCUS[key].test).length;
+  if (n('old_protocols')) {
     list.push({
       tone: 'bad',
-      text: `${oldProto.length} of ${tlsRows.length} TLS services still allow old protocols (SSL / TLS 1.0 / TLS 1.1).`,
-      action: ['Show', 'protocols'],
+      text: `${n('old_protocols')} of ${tlsRows.length} TLS services still allow old protocols (SSL / TLS 1.0 / TLS 1.1).`,
+      action: { label: `Show ${n('old_protocols')}`, focus: 'old_protocols' },
     });
   }
-  const weakCipher = tlsRows.filter((r) => r.ciphers.length > 0);
+  const weakCipher = tlsRows.filter(TLS_FOCUS.weak_ciphers.test);
   if (weakCipher.length) {
     const names = [...new Set(weakCipher.flatMap((r) => r.ciphers))].join(', ');
     list.push({
       tone: 'bad',
-      text: `${weakCipher.length} TLS services accept weak ciphers (${names}).`,
-      action: ['Show', 'protocols'],
+      text: `${weakCipher.length} of ${tlsRows.length} TLS services accept weak ciphers (${names}).`,
+      action: { label: `Show ${weakCipher.length}`, focus: 'weak_ciphers' },
     });
   }
   const weakKeys = certs.filter((c) => /RSA/i.test(c.pk_algorithm) && c.pk_bits && c.pk_bits < 2048);
@@ -48,7 +56,7 @@ function buildFindings({ tlsRows, sshRows, plainHttp, unchecked, certs, k }) {
     list.push({
       tone: 'bad',
       text: `${weakKeys.length} certificates use RSA keys shorter than 2048 bits.`,
-      action: ['Certificates', 'certificate_inventory'],
+      action: { label: 'Certificates', tab: 'certificate_inventory' },
     });
   }
   const expired = k.expired_certificates?.value ?? 0;
@@ -57,36 +65,36 @@ function buildFindings({ tlsRows, sshRows, plainHttp, unchecked, certs, k }) {
     list.push({
       tone: expired ? 'bad' : 'warn',
       text: `${expired} expired and ${expiring} expiring certificates (30 days).`,
-      action: ['Certificates', 'certificate_inventory'],
+      action: { label: 'Certificates', tab: 'certificate_inventory' },
     });
   }
-  const noTls13 = tlsRows.filter((r) => !r.enabled.has('TLS 1.3'));
-  if (noTls13.length) {
+  if (n('no_tls13')) {
     list.push({
       tone: 'warn',
-      text: `${noTls13.length} of ${tlsRows.length} TLS services do not support TLS 1.3.`,
-      action: ['Show', 'protocols'],
+      text: `${n('no_tls13')} of ${tlsRows.length} TLS services do not support TLS 1.3.`,
+      action: { label: `Show ${n('no_tls13')}`, focus: 'no_tls13' },
     });
   }
-  if (plainHttp.length) {
+  if (plain.length) {
     list.push({
       tone: 'warn',
-      text: `${plainHttp.length} ports serve plain HTTP without encryption.`,
-      action: ['Details', 'assessment_coverage'],
+      text: `${plain.length} open ports answer without encryption (plain HTTP or no TLS).`,
+      action: { label: `Show ${plain.length}`, coverage: 'plain' },
     });
   }
   if (unchecked.length) {
     list.push({
       tone: 'neutral',
       text: `${unchecked.length} open ports could not be checked.`,
-      action: ['Details', 'assessment_coverage'],
+      action: { label: `Show ${unchecked.length}`, coverage: 'unchecked' },
     });
   }
+  const encrypted = tlsRows.length + sshRows.length;
   const pqc = tlsRows.filter((r) => hasPqc(r.svc)).length + sshRows.filter((r) => hasPqc(r.svc)).length;
   list.push({
     tone: pqc > 0 ? 'good' : 'warn',
-    text: `${pqc} of ${tlsRows.length + sshRows.length} encrypted services offer quantum-safe (post-quantum) key exchange.`,
-    action: ['Quantum', 'quantum_readiness'],
+    text: `${pqc} of ${encrypted} encrypted services offer quantum-safe (post-quantum) key exchange.`,
+    action: { label: 'Quantum', tab: 'quantum_readiness' },
   });
   return list;
 }
@@ -99,11 +107,13 @@ export default function ExecutiveDashboardNewView({
   onNavigate,
 }) {
   const [filter, setFilter] = useState('all');
+  const [focus, setFocus] = useState(null);
   const [showAll, setShowAll] = useState(false);
 
   const k = enterpriseData?.kpis || {};
   const assets = Array.isArray(enterpriseData?.assets) ? enterpriseData.assets : [];
-  const services = useMemo(() => uniqueEndpoints(enterpriseData?.services), [enterpriseData]);
+  // Same population as the Assessment Coverage page: each host:port once, hosts not scanned yet excluded.
+  const pop = useMemo(() => portPopulation(enterpriseData?.services), [enterpriseData]);
   const certs = Array.isArray(enterpriseData?.certificates?.items) ? enterpriseData.certificates.items : [];
 
   const onlineWorkers = (workers || []).filter(isOnline).length;
@@ -112,36 +122,42 @@ export default function ExecutiveDashboardNewView({
 
   const tlsRows = useMemo(
     () =>
-      services
-        .filter(isTls)
+      pop.tls
         .map((s) => ({ svc: s, ...checkTls(s) }))
         .sort((a, b) => RESULT_ORDER[a.result] - RESULT_ORDER[b.result] || a.svc.endpoint.localeCompare(b.svc.endpoint)),
-    [services]
+    [pop]
   );
-  const sshRows = useMemo(
-    () => services.filter(isSsh).map((s) => ({ svc: s, ...checkSsh(s) })),
-    [services]
-  );
-  const plainHttp = services.filter((s) => ['identified_service', 'confirmed_plaintext'].includes(s.crypto_status));
-  const unchecked = services.filter((s) =>
-    ['failed_handshake', 'unsupported_protocol', 'open_port_only', 'not_assessed'].includes(s.crypto_status)
-  );
+  const sshRows = useMemo(() => pop.ssh.map((s) => ({ svc: s, ...checkSsh(s) })), [pop]);
+  const encrypted = tlsRows.length + sshRows.length;
 
   const protocolCounts = TLS_PROTOCOLS.map((p) => ({ ...p, count: tlsRows.filter((r) => r.enabled.has(p.label)).length }));
+  const tlsCount = (result) => tlsRows.filter((r) => r.result === result).length;
+  const sshCount = (result) => sshRows.filter((r) => r.result === result).length;
   const counts = {
-    fail: tlsRows.filter((r) => r.result === 'fail').length + sshRows.filter((r) => r.result === 'fail').length,
-    warn: tlsRows.filter((r) => r.result === 'warn').length + sshRows.filter((r) => r.result === 'warn').length,
-    pass: tlsRows.filter((r) => r.result === 'pass').length + sshRows.filter((r) => r.result === 'pass').length,
+    fail: tlsCount('fail') + sshCount('fail'),
+    warn: tlsCount('warn') + sshCount('warn'),
+    pass: tlsCount('pass') + sshCount('pass'),
   };
 
-  const findings = buildFindings({ tlsRows, sshRows, plainHttp, unchecked, certs, k });
+  const findings = buildFindings({ tlsRows, sshRows, plain: pop.plain, unchecked: pop.unchecked, certs, k });
 
-  const visibleTls = filter === 'all' ? tlsRows : tlsRows.filter((r) => r.result === filter);
+  const focused = focus ? TLS_FOCUS[focus] : null;
+  const visibleTls = focused
+    ? tlsRows.filter(focused.test)
+    : filter === 'all' ? tlsRows : tlsRows.filter((r) => r.result === filter);
   const shownTls = showAll ? visibleTls : visibleTls.slice(0, ROW_LIMIT);
 
-  const goToProtocols = () => {
-    setFilter('fail');
+  const showTls = (key) => {
+    setFocus(key);
+    setShowAll(false);
     document.getElementById('zd-protocols')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const openFinding = (action) => {
+    if (action.focus) showTls(action.focus);
+    else if (action.coverage) {
+      requestCoverageList(action.coverage);
+      onNavigate?.('assessment_coverage');
+    } else onNavigate?.(action.tab);
   };
 
   const handleDownload = () => {
@@ -153,13 +169,14 @@ export default function ExecutiveDashboardNewView({
 
   if (loading && !enterpriseData) return <Loading />;
 
+  const noData = encrypted + pop.ports.length === 0;
+
   return (
     <div className="z-dash">
       <PageHeader
-        title="Executive Dashboard"
         subtitle={
           <>
-            Last scan <span className="zd-mono">{lastScanLabel(enterpriseData, scans)}</span>
+            Results as of <span className="zd-mono">{lastScanLabel(enterpriseData, scans)}</span>
             <span className="zd-dot-sep" />
             <span className={`zd-status-dot ${onlineWorkers > 0 ? 'is-on' : 'is-off'}`} />
             {onlineWorkers}/{workers.length} scanner{workers.length === 1 ? '' : 's'} online
@@ -174,39 +191,44 @@ export default function ExecutiveDashboardNewView({
         <StatTile
           label="Hosts scanned"
           value={hostsScanned}
-          unit={`/ ${hostsTotal}`}
-          foot={`${services.length} open ports found`}
+          unit={`/ ${hostsTotal} hosts`}
+          foot={`${pop.ports.length} open ports on scanned hosts`}
           onClick={() => onNavigate?.('assessment_coverage')}
         />
         <StatTile
           label="Encrypted services"
-          value={tlsRows.length + sshRows.length}
-          foot={`${tlsRows.length} TLS · ${sshRows.length} SSH · ${plainHttp.length} plain HTTP`}
+          value={encrypted}
+          unit={`/ ${pop.ports.length} open ports`}
+          foot={`${tlsRows.length} TLS · ${sshRows.length} SSH · ${pop.plain.length} without encryption`}
           onClick={() => onNavigate?.('assessment_coverage')}
         />
         <StatTile
           label="Failed security checks"
           value={counts.fail}
-          unit={`/ ${tlsRows.length + sshRows.length}`}
+          unit={`/ ${encrypted} encrypted services`}
           tone={counts.fail > 0 ? 'error' : 'success'}
           foot={counts.fail > 0 ? 'Old protocols or weak ciphers enabled' : 'No outdated protocols or ciphers'}
-          onClick={goToProtocols}
+          onClick={() => showTls('failed')}
         />
         <StatTile
           label="Quantum-safe services"
           value={tlsRows.filter((r) => hasPqc(r.svc)).length + sshRows.filter((r) => hasPqc(r.svc)).length}
-          unit={`/ ${tlsRows.length + sshRows.length}`}
-          foot="Offer hybrid ML-KEM key exchange"
+          unit={`/ ${encrypted} encrypted services`}
+          foot="Offer hybrid or pure ML-KEM key exchange"
           onClick={() => onNavigate?.('quantum_readiness')}
         />
       </section>
+      <p className="zd-panel-hint zd-pop-note">
+        Each host:port is counted once across all applications, the same as on Assessment Coverage.
+        Hosts that have not been scanned yet are counted as hosts, not as open ports.
+      </p>
 
       <section className="zd-split-12">
         <article className="zd-card-lg zd-col-7">
           <header className="zd-card-head">
             <h2 className="zd-h2">Key findings</h2>
           </header>
-          {tlsRows.length + sshRows.length + services.length === 0 ? (
+          {noData ? (
             <p className="zd-empty-text">No scan results yet. Connect a scanner and run your first scan.</p>
           ) : (
             <ul className="zd-findings">
@@ -214,12 +236,8 @@ export default function ExecutiveDashboardNewView({
                 <li key={f.text} className="zd-finding">
                   <span className={`zd-sev zd-sev-${f.tone}`} aria-hidden="true" />
                   <span className="zd-finding-text">{f.text}</span>
-                  <button
-                    type="button"
-                    className="zd-link-btn"
-                    onClick={() => (f.action[1] === 'protocols' ? goToProtocols() : onNavigate?.(f.action[1]))}
-                  >
-                    {f.action[0]} →
+                  <button type="button" className="zd-link-btn" onClick={() => openFinding(f.action)}>
+                    {f.action.label} →
                   </button>
                 </li>
               ))}
@@ -227,29 +245,39 @@ export default function ExecutiveDashboardNewView({
           )}
         </article>
 
-        <article className="zd-card-lg zd-col-5">
+        <article className="zd-card-lg zd-col-5 zd-card-compact" aria-labelledby="zd-proto-title">
           <header className="zd-card-head">
-            <h2 className="zd-h2">Protocols in use</h2>
+            <h2 className="zd-h2" id="zd-proto-title">Protocols in use</h2>
             <span className="zd-panel-hint">{tlsRows.length} TLS services</span>
           </header>
-          <div className="zd-bars">
-            {protocolCounts.map((p) => {
-              const tone = p.deprecated ? (p.count > 0 ? 'error' : 'muted') : 'success';
-              return (
-                <div key={p.label} className="zd-bar-row">
-                  <span className="zd-bar-label">{p.label}</span>
-                  <div className="zd-meter">
-                    <div
-                      className={`zd-meter-fill zd-meter-${tone}`}
-                      style={{ width: `${tlsRows.length ? (p.count / tlsRows.length) * 100 : 0}%` }}
-                    />
-                  </div>
-                  <span className={`zd-bar-val ${p.deprecated && p.count > 0 ? 'zd-tone-error' : ''}`}>{p.count}</span>
-                </div>
-              );
-            })}
-          </div>
-          <p className="zd-panel-hint">Red = outdated protocol that should be disabled.</p>
+          {tlsRows.length === 0 ? (
+            <p className="zd-empty-text">No TLS services found yet.</p>
+          ) : (
+            <ul className="zd-bars" aria-label={`TLS versions enabled, out of ${tlsRows.length} TLS services`}>
+              {protocolCounts.map((p) => {
+                const tone = p.deprecated ? (p.count > 0 ? 'error' : 'muted') : 'success';
+                return (
+                  <li key={p.label} className="zd-bar-row">
+                    <span className="zd-bar-label">{p.label}</span>
+                    <div className="zd-meter" aria-hidden="true">
+                      <div
+                        className={`zd-meter-fill zd-meter-${tone}`}
+                        style={{ width: `${(p.count / tlsRows.length) * 100}%` }}
+                      />
+                    </div>
+                    <span className={`zd-bar-val ${p.deprecated && p.count > 0 ? 'zd-tone-error' : ''}`}>
+                      {p.count}
+                      <span className="zd-bar-of"> of {tlsRows.length}</span>
+                      {p.deprecated && p.count > 0 && <span className="zd-sr-only"> (outdated, should be disabled)</span>}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <p className="zd-panel-hint">
+            A service can have several versions on, so the rows do not add up to {tlsRows.length}. Red = outdated version that should be disabled.
+          </p>
         </article>
       </section>
 
@@ -259,13 +287,13 @@ export default function ExecutiveDashboardNewView({
           hint="Per service: SSL 2.0 – TLS 1.1 should be Off, TLS 1.3 should be On, no weak ciphers."
           right={
             <Segmented
-              value={filter}
-              onChange={(v) => { setFilter(v); setShowAll(false); }}
+              value={focused ? '' : filter}
+              onChange={(v) => { setFocus(null); setFilter(v); setShowAll(false); }}
               options={[
                 ['all', `All ${tlsRows.length}`],
-                ['fail', `Fail ${tlsRows.filter((r) => r.result === 'fail').length}`],
-                ['warn', `Warning ${counts.warn}`],
-                ['pass', `Pass ${tlsRows.filter((r) => r.result === 'pass').length}`],
+                ['fail', `Fail ${tlsCount('fail')}`],
+                ['warn', `Warning ${tlsCount('warn')}`],
+                ['pass', `Pass ${tlsCount('pass')}`],
               ]}
             />
           }
@@ -277,7 +305,14 @@ export default function ExecutiveDashboardNewView({
             )
           }
         >
-          <div className="zd-table-scroll">
+          {focused && (
+            <p className="zd-focus-bar" role="status">
+              Showing the {visibleTls.length} TLS service{visibleTls.length === 1 ? '' : 's'} that {focused.label}.
+              {focus === 'failed' && sshCount('fail') > 0 && ` ${sshCount('fail')} failed SSH service${sshCount('fail') === 1 ? ' is' : 's are'} in SSH check below.`}
+              <button type="button" className="zd-link-btn" onClick={() => setFocus(null)}>Show all</button>
+            </p>
+          )}
+          <div className="zd-table-scroll" tabIndex={0} role="region" aria-label="TLS security check per service (scrolls sideways on small screens)">
             <table className="zd-table">
               <thead>
                 <tr>

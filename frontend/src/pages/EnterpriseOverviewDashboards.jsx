@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { apiFetch } from '../api.js';
 import {
@@ -19,7 +19,10 @@ import {
   shortDate,
   uncheckedReason,
   uniqueEndpoints,
+  portBucket,
+  portPopulation,
 } from './dashboardShared.jsx';
+import { takeCoverageList } from '../utils/portPopulation.js';
 import '../stitch-dashboards.css';
 
 const cn = (subject) => {
@@ -352,17 +355,16 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
 /* Assessment Coverage                                                        */
 /* ========================================================================== */
 
-const STATUS_BUCKET = (s) => {
-  if (s.crypto_status === 'confirmed_tls' || s.crypto_status === 'confirmed_ssh') return 'checked';
-  if (s.crypto_status === 'identified_service' || s.crypto_status === 'confirmed_plaintext') return 'plain';
-  return 'unchecked';
-};
+// Same buckets and population as the Executive Dashboard (utils/portPopulation.js).
+const STATUS_BUCKET = portBucket;
 
 const BUCKET_TONE = { checked: 'good', plain: 'warn', unchecked: 'neutral' };
 
 export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], loading, onNavigate }) {
   const [hostQuery, setHostQuery] = useState('');
-  const [gapFilter, setGapFilter] = useState('unchecked');
+  // A link from another dashboard (e.g. a key finding) can ask for one list.
+  const [requestedList] = useState(() => takeCoverageList());
+  const [gapFilter, setGapFilter] = useState(requestedList || 'unchecked');
   const [busy, setBusy] = useState({});
 
   const k = enterpriseData?.kpis || {};
@@ -379,10 +381,12 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
   }, [services]);
 
   // Per-application rows use every record; page totals count each endpoint once.
-  const endpoints = useMemo(() => uniqueEndpoints(services), [services]);
-  const checked = endpoints.filter((s) => STATUS_BUCKET(s) === 'checked');
-  const plain = endpoints.filter((s) => STATUS_BUCKET(s) === 'plain');
-  const unchecked = endpoints.filter((s) => STATUS_BUCKET(s) === 'unchecked' && s.port !== 0);
+  const pop = useMemo(() => portPopulation(services), [services]);
+  const { checked, plain, unchecked } = pop;
+
+  useEffect(() => {
+    if (requestedList) document.getElementById('zd-coverage-gaps')?.scrollIntoView({ block: 'start' });
+  }, [requestedList]);
 
   const hostsTotal = k.discovered_assets?.value ?? assets.length;
   const hostsScanned = k.assessed_assets?.value ?? assets.filter((a) => a.is_assessed).length;
@@ -431,7 +435,7 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
 
   if (loading && !enterpriseData) return <Loading />;
 
-  const bar = (n) => `${services.length ? (n / services.length) * 100 : 0}%`;
+  const bar = (n) => `${pop.ports.length ? (n / pop.ports.length) * 100 : 0}%`;
 
   return (
     <div className="z-dash">
@@ -445,7 +449,7 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
 
       <section className="zd-kpi-grid zd-kpi-grid-5" aria-label="Summary">
         <StatTile label="Hosts scanned" value={hostsScanned} unit={`/ ${hostsTotal}`} foot={`${hostsTotal - hostsScanned} not scanned yet`} />
-        <StatTile label="Open ports" value={endpoints.filter((s) => s.port !== 0).length} foot="Found on scanned hosts" />
+        <StatTile label="Open ports" value={pop.ports.length} foot="Found on scanned hosts" />
         <StatTile label="Encryption checked" value={checked.length} tone="success" foot="TLS / SSH verified" />
         <StatTile label="Plain HTTP" value={plain.length} tone={plain.length ? 'warning' : undefined} foot="No encryption on port" onClick={() => setGapFilter('plain')} />
         <StatTile label="Could not check" value={unchecked.length} tone={unchecked.length ? 'error' : undefined} foot="Needs follow-up" onClick={() => setGapFilter('unchecked')} />
@@ -472,6 +476,7 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
         </div>
       </article>
 
+      <div id="zd-coverage-gaps">
       <Panel
         title="Ports that need attention"
         right={
@@ -518,6 +523,7 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
           </table>
         </div>
       </Panel>
+      </div>
 
       <Panel title="By application">
         <div className="zd-table-scroll">
