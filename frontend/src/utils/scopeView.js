@@ -23,7 +23,7 @@ function readableName(name, host) {
   return n;
 }
 
-function scanKey(name) {
+export function scanKey(name) {
   return String(name || '').replace(/[^a-z0-9]/gi, '').toLowerCase();
 }
 
@@ -43,22 +43,11 @@ export function manualTypesByHost(assets) {
   return map;
 }
 
-export function buildScopeView(scope, scans, assets) {
-  const items = scope.items || scope.items_json || [];
-  const key = scanKey(scope.application_name);
-  const scopeScans = (scans || [])
-    .filter((s) => {
-      const app = s.asset_metadata?.application_name;
-      if (app) return app === scope.application_name;
-      return scanKey(String(s.id).replace(/-\d+$/, '')) === key;
-    })
-    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
-  const scanIds = new Set(scopeScans.map((s) => s.id));
-
-  // One entry per host, merged across ports.
+// One entry per host, merged across ports. Asset rows of subnet targets are skipped.
+// The last row of a host decides its scanId (callers put the preferred row last).
+export function mergeHosts(assetRows) {
   const hostMap = new Map();
-  for (const a of assets || []) {
-    if (!scanIds.has(a.latest_scan_id)) continue;
+  for (const a of assetRows || []) {
     if (String(a.host).includes('/')) continue;
     const latest = a.latest || {};
     const prev = hostMap.get(a.host);
@@ -86,9 +75,24 @@ export function buildScopeView(scope, scans, assets) {
       scanId: a.latest_scan_id,
     });
   }
-  const hosts = [...hostMap.values()].sort((a, b) =>
+  return [...hostMap.values()].sort((a, b) =>
     a.host.localeCompare(b.host, undefined, { numeric: true }),
   );
+}
+
+export function buildScopeView(scope, scans, assets) {
+  const items = scope.items || scope.items_json || [];
+  const key = scanKey(scope.application_name);
+  const scopeScans = (scans || [])
+    .filter((s) => {
+      const app = s.asset_metadata?.application_name;
+      if (app) return app === scope.application_name;
+      return scanKey(String(s.id).replace(/-\d+$/, '')) === key;
+    })
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  const scanIds = new Set(scopeScans.map((s) => s.id));
+
+  const hosts = mergeHosts((assets || []).filter((a) => scanIds.has(a.latest_scan_id)));
 
   // Hosting zones and the targets the user put in the scope.
   const zoneMap = new Map();

@@ -300,6 +300,9 @@ export default function App() {
   const [historyStatusFilter, setHistoryStatusFilter] = useState('ALL');
   const [historyPage, setHistoryPage] = useState(1);
   const [historyPageSize, setHistoryPageSize] = useState(10);
+  // Scan History context kept while Inspect is open: application filter, open runs, the scan inspected, scroll.
+  const [historyUi, setHistoryUi] = useState({ app: '', open: [], lastScanId: '', scrollY: 0 });
+  const [scansLoad, setScansLoad] = useState('loading');
   const [inspectId, setInspectId] = useState(getInspectIdFromHash);
   const [pageScan, setPageScan] = useState(null);
   const [stoppingKey, setStoppingKey] = useState('');
@@ -313,6 +316,7 @@ export default function App() {
   const loadFailuresRef = useRef(new Set());
   const loadFailuresShownRef = useRef('');
   const [assets, setAssets] = useState([]);
+  const [assetsLoad, setAssetsLoad] = useState('loading');
   const [risks, setRisks] = useState([]);
   const [workers, setWorkers] = useState([]);
   const [savedLogins, setSavedLogins] = useState([]); // named logins (ciphertext only), see /api/saved-logins
@@ -323,6 +327,8 @@ export default function App() {
   const [savedScopes, setSavedScopes] = useState([]);
   // 'loading' until the first /api/scopes answer, then 'ok'; 'error' if that first request failed.
   const [scopesLoad, setScopesLoad] = useState('loading');
+  // GET /api/workers: 'loading' until the first answer, then 'ok' or 'error' after each poll.
+  const [workersLoad, setWorkersLoad] = useState('loading');
   const [activeScopeId, setActiveScopeId] = useState('');
   const [editingScopeId, setEditingScopeId] = useState('');
   const [startingScopes, setStartingScopes] = useState(false);
@@ -362,9 +368,11 @@ export default function App() {
   async function loadLight() {
     const failed = [];
     const [sc] = await Promise.all([
-      fetchInto('scans', `/api/scans?limit=${SCAN_PAGE_SIZE}`, setScans, failed),
-      fetchInto('scanners', '/api/workers', setWorkers, failed),
+      fetchInto('scans', `/api/scans?limit=${SCAN_PAGE_SIZE}`, (d) => { setScans(d); setScansLoad('ok'); }, failed),
+      fetchInto('scanners', '/api/workers', (d) => { setWorkers(d); setWorkersLoad('ok'); }, failed),
     ]);
+    if (failed.includes('scanners')) setWorkersLoad('error');
+    if (failed.includes('scans')) setScansLoad('error');
     noteLoadResult(['scans', 'scanners'], failed);
     if (Array.isArray(sc) && !olderLoadedRef.current) setHasOlderScans(sc.length >= SCAN_PAGE_SIZE);
     return sc;
@@ -378,13 +386,14 @@ export default function App() {
     const names = ['risk overview', 'assets', 'risk register', 'scopes', 'schedules'];
     await Promise.all([
       fetchInto('risk overview', `/api/risk/overview?${ovQuery}`, setOverview, failed),
-      fetchInto('assets', '/api/assets', setAssets, failed),
+      fetchInto('assets', '/api/assets', (d) => { setAssets(d); setAssetsLoad('ok'); }, failed),
       fetchInto('risk register', `/api/risk/register${qAsset ? `?${qAsset}` : ''}`, setRisks, failed),
       fetchInto('scopes', '/api/scopes', (d) => { setSavedScopes(d); setScopesLoad('ok'); }, failed),
       fetchInto('schedules', '/api/enterprise/schedules', setSchedules, failed),
       includeEnterprise ? fetchInto('dashboard', '/api/enterprise/dashboard', setEnterpriseDashboard, failed) : null,
     ]);
     if (failed.includes('scopes')) setScopesLoad((v) => (v === 'loading' ? 'error' : v));
+    if (failed.includes('assets')) setAssetsLoad((v) => (v === 'loading' ? 'error' : v));
     noteLoadResult(includeEnterprise ? [...names, 'dashboard'] : names, failed);
   }
 
@@ -1436,7 +1445,9 @@ export default function App() {
           <ArchitectureDiwsPage
             savedScopes={savedScopes}
             assets={assets}
-            scans={scans}
+            scans={historyScans}
+            hasOlderScans={hasOlderScans}
+            scopesLoad={scopesLoad}
             activeScopeId={activeScopeId}
             setActiveScopeId={setActiveScopeId}
             inspectScan={inspectScan}
@@ -1454,7 +1465,9 @@ export default function App() {
             onSetHostType={handleSetHostType}
             savedLogins={savedLogins}
             onDeleteSavedLogin={handleDeleteSavedLogin}
-            scans={scans}
+            scans={historyScans}
+            hasOlderScans={hasOlderScans}
+            scopesLoad={scopesLoad}
             assets={assets}
             workers={workers}
             loginKey={getLoginKey()}
@@ -1493,6 +1506,9 @@ export default function App() {
             setHistoryPage={setHistoryPage}
             historyPageSize={historyPageSize}
             setHistoryPageSize={setHistoryPageSize}
+            historyUi={historyUi}
+            setHistoryUi={setHistoryUi}
+            scansLoad={scansLoad}
             inspectScan={openScanPage}
             handleStopScans={handleStopScans}
             stoppingKey={stoppingKey}
@@ -1500,7 +1516,7 @@ export default function App() {
           />
         )}
 
-        {tab === 'assets' && <AssetsPage assets={assets} setMessage={setMessage} inspectScan={inspectScan} />}
+        {tab === 'assets' && <AssetsPage assets={assets} assetsLoad={assetsLoad} setMessage={setMessage} inspectScan={inspectScan} />}
 
         {tab === 'inventory' && <CryptoInventoryPage assets={assets} inspectScan={inspectScan} />}
 
@@ -1515,6 +1531,7 @@ export default function App() {
         {tab === 'setup' && (
           <ScannerSetupPage
             workers={workers}
+            workersLoad={workersLoad}
             onRefresh={loadAll}
             setMessage={setMessage}
           />

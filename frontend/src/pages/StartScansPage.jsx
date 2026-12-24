@@ -1,6 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ASSET_TYPE_PROFILES, DEVICE_OS_OPTIONS } from '../utils/uiHelpers.js';
-import { POSTURE, buildScopeView, fmtDate } from '../utils/scopeView.js';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ASSET_TYPE_PROFILES, DEVICE_OS_OPTIONS, isScannerOnline } from '../utils/uiHelpers.js';
+import { POSTURE, fmtDate } from '../utils/scopeView.js';
+import { EVIDENCE, SCOPE_STATE, buildArchitectureView } from '../utils/architectureView.js';
+import { baseScanFor, canStart, emptyHostsText, scanWarnings, startReview } from '../utils/runScanView.js';
+import { scanStatusLabel } from '../utils/scanStatus.js';
 
 const SYSTEMS = [
   { id: 'linux', label: 'Linux' },
@@ -77,11 +80,15 @@ function guessSystem(type) {
   return 'linux';
 }
 
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
 export default function StartScansPage({
   savedScopes,
   scans,
   assets,
   workers,
+  hasOlderScans = false,
+  scopesLoad = 'ok',
   loginKey,
   startingScopes,
   onStartScopes,
@@ -95,6 +102,8 @@ export default function StartScansPage({
 }) {
   const [activeId, setActiveId] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [ack, setAck] = useState(false);
   const [picked, setPicked] = useState([]); // hosts chosen for a login scan
   const [panelOpen, setPanelOpen] = useState(false);
   const [login, setLogin] = useState(EMPTY_LOGIN);
@@ -102,16 +111,35 @@ export default function StartScansPage({
   const [hostQuery, setHostQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [typeSaving, setTypeSaving] = useState(false);
+  const reviewRef = useRef(null);
+  const panelRef = useRef(null);
+  const bulkRef = useRef(null);
+  const memory = useRef(new Map()); // per scope: host selection, search and type filter
 
   const views = useMemo(
-    () => (savedScopes || []).map((s) => buildScopeView(s, scans, assets)),
-    [savedScopes, scans, assets],
+    () => (savedScopes || []).map((s) => buildArchitectureView(s, scans, assets, { scansTruncated: hasOlderScans })),
+    [savedScopes, scans, assets, hasOlderScans],
   );
   const view = views.find((v) => v.scope.id === activeId) || views[0] || null;
-  const scanned = (v) => Boolean(v?.latestScan) || String(v?.scope.status || '').toLowerCase() === 'started';
-  const startable = views.filter((v) => !scanned(v));
+  const startable = views.filter(canStart);
+  const review = useMemo(() => startReview(views, selectedIds, workers, isScannerOnline), [views, selectedIds, workers]);
 
-  useEffect(() => { setPicked([]); setPanelOpen(false); setHostQuery(''); setTypeFilter(''); }, [view?.scope.id]);
+  // Switching scopes keeps each scope's own host selection, search and filter.
+  const shownId = view?.scope.id || '';
+  const lastId = useRef(shownId);
+  useEffect(() => {
+    if (lastId.current === shownId) return;
+    memory.current.set(lastId.current, { picked, hostQuery, typeFilter });
+    const m = memory.current.get(shownId) || { picked: [], hostQuery: '', typeFilter: '' };
+    setPicked(m.picked); setHostQuery(m.hostQuery); setTypeFilter(m.typeFilter);
+    setPanelOpen(false);
+    lastId.current = shownId;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownId]);
+
+  useEffect(() => { if (reviewOpen) reviewRef.current?.focus(); }, [reviewOpen]);
+  useEffect(() => { if (panelOpen) panelRef.current?.focus(); }, [panelOpen]);
+  useEffect(() => { if (!review.scopes.length) setReviewOpen(false); setAck(false); }, [review.scopes.length, review.pending.length]);
 
   // Logins kept in config/credentials.json on a scanner (names only; the secret stays on the scanner).
   const scannerLogins = useMemo(() => {
@@ -119,6 +147,7 @@ export default function StartScansPage({
     for (const w of workers || []) for (const n of w.metadata?.ssh_credentials || []) names.add(n);
     return [...names];
   }, [workers]);
+  const onlineScanners = (workers || []).filter((w) => isScannerOnline(w));
 
   const pending = (view?.scans || []).filter((s) => !/completed|failed|cancel/i.test(String(s.status || '')));
 
@@ -128,7 +157,7 @@ export default function StartScansPage({
     if (view.hosts.length) return view.hosts;
     return view.zones.flatMap((z) => z.targets)
       .filter((t) => t.scan && !String(t.address).includes('/'))
-      .map((t) => ({ host: t.address, name: t.name, type: t.type, ports: [], posture: 'notls', login: { state: 'none' }, scanId: t.scan.id }));
+      .map((t) => ({ host: t.address, name: t.name, type: t.type, ports: [], posture: 'notls', login: { state: 'none' }, scanId: t.scan.id, evidence: null }));
   }, [view]);
   const q = hostQuery.trim().toLowerCase();
   const hostTypes = useMemo(() => [...new Set(hosts.map((h) => h.type || 'Unknown'))].sort(), [hosts]);
@@ -137,6 +166,8 @@ export default function StartScansPage({
   const withLogin = hosts.filter((h) => h.login?.state === 'ok').length;
   const targets = hosts.filter((h) => picked.includes(h.host));
   const allShownPicked = shownHosts.length > 0 && shownHosts.every((h) => picked.includes(h.host));
+  const warn = scanWarnings(view?.latestScan);
+  const notLatest = view ? view.hosts.length - view.evidenceCounts.latest : 0;
 
   // What the scan found, by host type: the summary above the host list.
   const typeSummary = useMemo(() => {
@@ -173,19 +204,12 @@ export default function StartScansPage({
   const togglePickShown = () => setPicked((p) => (allShownPicked
     ? p.filter((x) => !shownHosts.some((h) => h.host === x))
     : [...new Set([...p, ...shownHosts.map((h) => h.host)])]));
-  const closePanel = () => { setPanelOpen(false); setLogin(EMPTY_LOGIN); };
+  const closePanel = () => { setPanelOpen(false); setLogin(EMPTY_LOGIN); setTimeout(() => bulkRef.current?.focus(), 0); };
   const set = (patch) => setLogin((l) => ({ ...l, ...patch }));
   const chosenSaved = savedLogins.find((l) => l.id === login.savedLoginId) || null;
   const pickSaved = (id) => {
     const sl = savedLogins.find((l) => l.id === id);
     set({ savedLoginId: id, ...(sl ? { system: sl.system, deviceOs: sl.device_os || '' } : {}) });
-  };
-
-  // The scan the new one is based on: the host's own scan, or the scope scan that covered it.
-  const baseScanId = (h) => {
-    const own = (view?.scans || []).find((s) => s.id === h.scanId);
-    if (own) return own.id;
-    return view?.latestScan?.id;
   };
 
   const saveNameOk = !login.save || /^[A-Za-z0-9._-]{2,64}$/.test(login.saveAs.trim());
@@ -202,7 +226,7 @@ export default function StartScansPage({
     setSending(true);
     try {
       const ok = await onLoginScan(
-        targets.map((h) => ({ scanId: baseScanId(h), host: h.host, asset_type: assetTypeFor(h, login) })),
+        targets.map((h) => ({ scanId: baseScanFor(view, h), host: h.host, asset_type: assetTypeFor(h, login) })),
         {
           system: login.system,
           deviceOs: login.deviceOs,
@@ -224,31 +248,94 @@ export default function StartScansPage({
     }
   };
 
-  const startSelected = async () => {
-    if (!selectedIds.length) return;
-    await onStartScopes(selectedIds);
+  // Start is two steps: review what will be queued, then confirm. Nothing is sent from the first click.
+  const canConfirm = review.scopes.length > 0 && !startingScopes && (review.pending.length === 0 || ack);
+  const confirmStart = async () => {
+    if (!canConfirm) return;
+    await onStartScopes(review.scopes.map((s) => s.id));
     setSelectedIds([]);
+    setReviewOpen(false);
   };
+  const toggleSelect = (id) => setSelectedIds((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+
+  const startReason = startable.length === 0
+    ? 'Every scope has been scanned. Re-scan from Scan History, or create a new scope.'
+    : selectedIds.length === 0
+      ? `Tick a scope marked Not scanned (${startable.length} available) to start it.`
+      : `${plural(selectedIds.length, 'scope')} selected. Review before anything starts.`;
+
+  const tag = (v) => (canStart(v) ? SCOPE_STATE.none : SCOPE_STATE[v.state] || SCOPE_STATE.ok);
 
   return (
-    <div className="esx">
+    <div className="esx esx-define arx-page csx-page rsx-page" onKeyDown={(e) => { if (e.key === 'Escape') { if (panelOpen) closePanel(); else if (reviewOpen) setReviewOpen(false); } }}>
       <div className="esx-bar">
         <div className="csx-title">
-          <span>Start a scan for a saved scope. After the first scan, add a read-only login to a host and scan it again to read its configuration too.</span>
+          <span>Start the first scan of a saved scope. After it, add a read-only login to hosts and scan them again to read their configuration too.</span>
         </div>
         <div className="esx-bar-right">
+          <span id="rsx-start-reason" className="esx-save-reason is-ok">{startReason}</span>
           <button type="button" className="esx-btn-ghost" onClick={() => navigate('new', 'define-scope')}>+ New scope</button>
-          <button type="button" className="esx-btn-primary" disabled={!selectedIds.length || startingScopes} onClick={startSelected}>
-            {startingScopes ? 'Starting…' : `Start selected (${selectedIds.length})`}
+          <button
+            type="button"
+            className="esx-btn-primary"
+            aria-disabled={!selectedIds.length || startingScopes}
+            aria-describedby="rsx-start-reason"
+            aria-expanded={reviewOpen}
+            aria-controls="rsx-review"
+            onClick={() => { if (selectedIds.length && !startingScopes) setReviewOpen(true); }}
+          >
+            {startingScopes ? 'Starting…' : `Review & start (${selectedIds.length})`}
           </button>
         </div>
       </div>
 
-      <div className="rsx-grid">
-        {/* Scopes */}
-        <section className="esx-card">
+      {reviewOpen && review.scopes.length > 0 && (
+        <section id="rsx-review" className="esx-card rsx-review" aria-labelledby="rsx-review-title">
           <div className="esx-head">
-            <h3>Scopes</h3>
+            <h3 id="rsx-review-title" tabIndex={-1} ref={reviewRef}>Review before starting {plural(review.scopes.length, 'scan')}</h3>
+            <button type="button" className="arx-link esx-head-action" onClick={() => setReviewOpen(false)}>Cancel</button>
+          </div>
+          <div className="csx-body">
+            <ul className="rsx-review-list">
+              {review.scopes.map((s) => (
+                <li key={s.id}>
+                  <div>
+                    <strong>{s.name}</strong>
+                    <span>{s.environment} · {plural(s.targets, 'target')}: {s.addresses.slice(0, 4).join(', ')}{s.addresses.length > 4 ? ` +${s.addresses.length - 4} more` : ''}</span>
+                  </div>
+                  <span className={`esx-pill bp-state bp-state-${s.auth.key}`}>{s.auth.label}</span>
+                </li>
+              ))}
+            </ul>
+            <p className={`rsx-scanner-line ${review.online.length ? '' : 'is-warn'}`}>{review.scannerText}</p>
+            {review.pending.length > 0 && (
+              <div className="rsx-ack">
+                <p>
+                  {review.pending.map((s) => s.name).join(', ')} {review.pending.length === 1 ? 'has' : 'have'} no authorization recorded.
+                  Confirm it on <button type="button" className="arx-link" onClick={() => navigate('priorities', 'define-priorities')}>Business Priorities</button>, or confirm here.
+                </p>
+                <label className="esx-check">
+                  <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
+                  <span>I am authorized to scan the targets of {review.pending.map((s) => s.name).join(', ')}.</span>
+                </label>
+              </div>
+            )}
+            <div className="rsx-review-actions">
+              <button type="button" className="esx-btn-ghost" onClick={() => setReviewOpen(false)}>Cancel</button>
+              <button type="button" className="esx-btn-primary" aria-disabled={!canConfirm} onClick={confirmStart}>
+                {startingScopes ? 'Starting…' : `Start ${plural(review.scopes.length, 'scan')} now`}
+              </button>
+            </div>
+            {!canConfirm && review.pending.length > 0 && !ack && <small className="rsx-hint">Tick the authorization above to start.</small>}
+          </div>
+        </section>
+      )}
+
+      <div className="rsx-layout">
+        {/* Selection rail */}
+        <nav className="esx-card rsx-rail" aria-labelledby="rsx-scopes-title">
+          <div className="esx-head">
+            <h3 id="rsx-scopes-title">Scopes</h3>
             <span className="esx-num">{views.length}</span>
             {startable.length > 0 && (
               <button
@@ -261,219 +348,264 @@ export default function StartScansPage({
             )}
           </div>
           {views.length === 0 ? (
-            <div className="csx-body"><div className="csx-empty">No scopes yet. Create one in Engagement &amp; Scope.</div></div>
+            <div className="csx-body">
+              <div className="csx-empty" role={scopesLoad === 'error' ? 'alert' : 'status'}>
+                {scopesLoad === 'loading' ? 'Loading scopes…'
+                  : scopesLoad === 'error' ? 'Scopes could not be loaded. Reload the page to try again.'
+                    : 'No scopes yet. Create one in Engagement & Scope.'}
+              </div>
+            </div>
           ) : (
             <ul className="arx-scopes">
               {views.map((v) => {
-                const done = scanned(v);
+                const t = tag(v);
+                const startOk = canStart(v);
+                const extra = v.hosts.length - v.evidenceCounts.latest;
                 return (
-                  <li key={v.scope.id}>
-                    <div
-                      role="button"
-                      tabIndex={0}
+                  <li key={v.scope.id} className="rsx-rail-item">
+                    {startOk && (
+                      <input
+                        type="checkbox"
+                        className="rsx-rail-check"
+                        checked={selectedIds.includes(v.scope.id)}
+                        onChange={() => toggleSelect(v.scope.id)}
+                        aria-label={`Select ${v.scope.application_name} to start`}
+                      />
+                    )}
+                    <button
+                      type="button"
                       className={`arx-scope ${v.scope.id === view?.scope.id ? 'is-on' : ''}`}
+                      aria-current={v.scope.id === view?.scope.id ? 'true' : undefined}
                       onClick={() => setActiveId(v.scope.id)}
-                      onKeyDown={(e) => { if (e.key === 'Enter') setActiveId(v.scope.id); }}
                     >
-                      <div className="arx-scope-top">
-                        <span className="rsx-scope-name">
-                          {!done && (
-                            <input
-                              type="checkbox"
-                              checked={selectedIds.includes(v.scope.id)}
-                              onClick={(e) => e.stopPropagation()}
-                              onChange={() => setSelectedIds((p) => (p.includes(v.scope.id) ? p.filter((x) => x !== v.scope.id) : [...p, v.scope.id]))}
-                              aria-label={`Select ${v.scope.application_name}`}
-                            />
-                          )}
-                          <strong>{v.scope.application_name}</strong>
-                        </span>
-                        <span className={done ? 'arx-tag arx-tag-ok' : 'arx-tag'}>{done ? 'Scanned' : 'Not scanned'}</span>
-                      </div>
-                      <div className="arx-scope-meta">
-                        {v.scope.environment} · {v.items.length} target{v.items.length === 1 ? '' : 's'}
+                      <span className="arx-scope-top">
+                        <strong>{v.scope.application_name}</strong>
+                        <span className={t.cls}>{t.label}</span>
+                      </span>
+                      <span className="arx-scope-meta">
+                        {v.scope.environment} · {plural(v.items.length, 'target')}
                         {v.latestScan ? ` · ${fmtDate(v.latestScan.created_at)}` : ''}
-                      </div>
-                      {done && (
-                        <div className="arx-scope-nums">
-                          <span>{v.hosts.length} host{v.hosts.length === 1 ? '' : 's'}</span>
-                          <span>{v.scans.length} scan{v.scans.length === 1 ? '' : 's'}</span>
-                          <span className={v.hosts.some((h) => h.login?.state === 'ok') ? 'arx-c-pqc' : ''}>
-                            {v.hosts.filter((h) => h.login?.state === 'ok').length} with login
-                          </span>
-                        </div>
+                      </span>
+                      {!startOk && (
+                        <span className="arx-scope-nums">
+                          <span>{plural(v.hosts.length, 'host')}</span>
+                          <span>{plural(v.scans.length, 'scan')}{v.state === 'unknown' ? ' loaded' : ''}</span>
+                          {extra > 0 && <span className="arx-c-ev">{extra} not from latest scan</span>}
+                        </span>
                       )}
-                    </div>
+                    </button>
                   </li>
                 );
               })}
             </ul>
           )}
-        </section>
+        </nav>
 
-        {/* Selected scope: targets, hosts, logins */}
+        {/* Main workspace */}
         {view ? (
-          <section className="esx-card">
-            <div className="esx-head">
-              <h3>{view.scope.application_name}</h3>
-              <span className="arx-chip">{view.scope.environment}</span>
-              <span className="arx-chip">{view.scope.deployment_model}</span>
-              <div className="esx-head-action rsx-head-btns">
-                {scanned(view) ? (
-                  <button type="button" className="esx-btn-ghost" onClick={() => navigate('history', 'disc-history')}>Scan history →</button>
-                ) : (
-                  // Scans start from "Start selected" at the top (tick the scope in the list).
-                  !view.scope.last_started_at && (
-                    <button type="button" className="arx-link rsx-danger" onClick={() => onDeleteScope(view.scope.id)}>Delete</button>
-                  )
-                )}
-              </div>
-            </div>
-
-            <div className="rsx-targets">
-              <span className="csx-sub">Targets</span>
-              {view.zones.flatMap((z) => z.targets).map((t, i) => (
-                <span className="rsx-target" key={`${t.address}-${i}`}>
-                  <code>{t.address}</code> {t.type}
-                  <em className={t.scan ? 'arx-c-ok' : 'arx-c-muted'}>{t.scan ? t.scan.status : 'not scanned'}</em>
-                </span>
-              ))}
-            </div>
-
-            {pending.length > 0 && (
-              <div className="rsx-pending">
-                {pending.map((s) => (
-                  <span key={s.id}>⏳ <button type="button" className="arx-link" onClick={() => inspectScan(s.id)}>{s.id}</button> {s.host} · {s.status}</span>
-                ))}
-              </div>
-            )}
-
-            {!scanned(view) ? (
-              <div className="csx-body">
-                <div className="rsx-steps">
-                  <div><b>1</b><span><strong>First scan, no login.</strong> Finds hosts and open ports, and reads TLS, certificates, SSH algorithms and post-quantum key exchange from the network.</span></div>
-                  <div><b>2</b><span><strong>Then add a login where you want more.</strong> Pick a host here after the scan, enter a read-only login and scan it again. The scanner then also reads the host&apos;s crypto configuration.</span></div>
+          <div className={`rsx-main ${panelOpen && targets.length ? 'has-panel' : ''}`}>
+            <section className="esx-card rsx-work" aria-labelledby="rsx-work-title">
+              <div className="esx-head">
+                <h3 id="rsx-work-title">{view.scope.application_name}</h3>
+                <span className="arx-chip">{view.scope.environment}</span>
+                <span className="arx-chip">{view.scope.deployment_model}</span>
+                <div className="esx-head-action rsx-head-btns">
+                  {!canStart(view) ? (
+                    <button type="button" className="esx-btn-ghost" onClick={() => navigate('history', 'disc-history')}>Scan history →</button>
+                  ) : (
+                    !view.scope.last_started_at && (
+                      <button type="button" className="arx-link rsx-danger" onClick={() => onDeleteScope(view.scope.id)}>Delete scope</button>
+                    )
+                  )}
                 </div>
               </div>
-            ) : (
-              <>
-                {typeSummary.length > 0 && (
-                  <div className="rsx-sum" aria-label="What the scan found">
-                    {typeSummary.map((g) => (
-                      <button type="button" key={g.type} className={`rsx-sum-card${typeFilter === g.type ? ' is-on' : ''}`}
-                        title={typeFilter === g.type ? 'Show all types' : `Show only ${g.type}`}
-                        onClick={() => setTypeFilter(typeFilter === g.type ? '' : g.type)}>
-                        <strong>{g.total}</strong>
-                        <span>{g.type}</span>
-                        <small>{g.withLogin} with login{g.pqc ? ` · ${g.pqc} PQC` : ''}{g.manual ? ` · ${g.manual} set by you` : ''}</small>
-                      </button>
-                    ))}
+
+              <div className="rsx-targets">
+                <span className="csx-sub">Targets</span>
+                {view.zones.flatMap((z) => z.targets).map((t, i) => (
+                  <span className="rsx-target" key={`${t.address}-${i}`}>
+                    <code>{t.address}</code> {t.type}
+                    <em className={t.scan ? 'arx-c-ok' : 'arx-c-muted'}>{t.scan ? `${scanStatusLabel(t.scan.status)} · ${t.scan.id}` : view.state === 'unknown' ? 'scan not loaded' : 'not scanned'}</em>
+                  </span>
+                ))}
+              </div>
+
+              {pending.length > 0 && (
+                <div className="rsx-pending" role="status">
+                  {pending.map((s) => (
+                    <span key={s.id}><button type="button" className="arx-link" onClick={() => inspectScan(s.id)}>{s.id}</button> {s.host} · {scanStatusLabel(s.status)}</span>
+                  ))}
+                </div>
+              )}
+
+              {(warn.count > 0 || notLatest > 0 || (view.latestScan && view.hosts.length === 0)) && (
+                <div className="rsx-why">
+                  {view.latestScan && view.hosts.length === 0 && (
+                    <p className="arx-status arx-status-warn" role="status">
+                      {emptyHostsText(view)}{hosts.length > 0 ? ' The rows below are the scope\'s targets, not discovered hosts.' : ''}
+                    </p>
+                  )}
+                  {notLatest > 0 && (
+                    <p className="arx-status arx-status-info">
+                      {plural(notLatest, 'host')} {notLatest === 1 ? 'is' : 'are'} shown from {view.evidenceCounts.other ? "another scope's scan of the same addresses" : 'an earlier or unloaded scan'}. The Evidence column names the scan.
+                    </p>
+                  )}
+                  {warn.count > 0 && (
+                    <details className="esx-details rsx-warn">
+                      <summary>{plural(warn.count, 'warning')} in {view.latestScan.id}</summary>
+                      <ul>
+                        {warn.items.map((w) => <li key={w.text}>{w.target && <code>{w.target}</code>} {w.text}</li>)}
+                        {warn.more > 0 && <li>+{warn.more} more in the scan results.</li>}
+                      </ul>
+                      <button type="button" className="arx-link" onClick={() => inspectScan(view.latestScan.id)}>Open the scan results →</button>
+                    </details>
+                  )}
+                </div>
+              )}
+
+              {canStart(view) ? (
+                <div className="csx-body">
+                  <div className="rsx-steps">
+                    <div><b>1</b><span><strong>First scan, no login.</strong> Tick this scope in the list, then press <strong>Review &amp; start</strong>. The scan finds hosts and open ports and reads TLS, certificates, SSH algorithms and post-quantum key exchange from the network.</span></div>
+                    <div><b>2</b><span><strong>Then add a login where you want more.</strong> Pick hosts here after the scan, enter a read-only login and scan them again. The scanner then also reads each host&apos;s crypto configuration.</span></div>
                   </div>
-                )}
-                <div className="rsx-hosts-head">
-                  <span className="csx-sub">Hosts found · {withLogin} of {hosts.length} scanned with a login</span>
-                  <div className="rsx-hosts-tools">
-                    <select className="rsx-filter" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} aria-label="Filter by type">
-                      <option value="">All types ({hosts.length})</option>
-                      {hostTypes.map((t) => <option key={t} value={t}>{t} ({hosts.filter((h) => (h.type || 'Unknown') === t).length})</option>)}
-                    </select>
-                    <input className="arx-search" type="search" placeholder="Search host…" value={hostQuery} onChange={(e) => setHostQuery(e.target.value)} />
-                    {onSetHostType && (
-                      <select className="rsx-filter" value="" disabled={!targets.length || typeSaving} aria-label="Set the type of the selected hosts"
-                        onChange={(e) => { if (e.target.value !== '-') changeType(targets.map((h) => h.host), e.target.value === '*' ? '' : e.target.value); }}>
-                        <option value="-">Set type of selected ({targets.length})…</option>
-                        <option value="*">Back to the scanner&apos;s type</option>
-                        {HOST_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                  <p className={`rsx-scanner-line ${onlineScanners.length ? '' : 'is-warn'}`}>
+                    {onlineScanners.length ? `${plural(onlineScanners.length, 'scanner')} connected.` : 'No scanner is connected. Scans wait in the queue until one signs in (Collection Setup).'}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {typeSummary.length > 0 && (
+                    <div className="rsx-sum" role="group" aria-label="Hosts found, by type">
+                      {typeSummary.map((g) => (
+                        <button type="button" key={g.type} className={`rsx-sum-card${typeFilter === g.type ? ' is-on' : ''}`}
+                          aria-pressed={typeFilter === g.type}
+                          onClick={() => setTypeFilter(typeFilter === g.type ? '' : g.type)}>
+                          <strong>{g.total}</strong>
+                          <span>{g.type}</span>
+                          <small>{g.withLogin} with login{g.pqc ? ` · ${g.pqc} PQC` : ''}{g.manual ? ` · ${g.manual} set by you` : ''}</small>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="rsx-hosts-head">
+                    <span className="csx-sub">Hosts · {withLogin} of {hosts.length} scanned with a login</span>
+                    <p className="rsx-hint rsx-how">Tick hosts (filter by type to pick a group), then add one read-only login to all of them.</p>
+                    <div className="rsx-hosts-tools">
+                      <label className="arx-sr" htmlFor="rsx-type-filter">Filter by type</label>
+                      <select id="rsx-type-filter" className="rsx-filter" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+                        <option value="">All types ({hosts.length})</option>
+                        {hostTypes.map((t) => <option key={t} value={t}>{t} ({hosts.filter((h) => (h.type || 'Unknown') === t).length})</option>)}
                       </select>
-                    )}
-                    <button type="button" className="esx-btn-primary rsx-bulk" disabled={!targets.length} onClick={() => openPanel(targets)}>
-                      Add login to selected ({targets.length})
-                    </button>
+                      <label className="arx-sr" htmlFor="rsx-host-search">Search hosts</label>
+                      <input id="rsx-host-search" className="arx-search" type="search" placeholder="Search host…" value={hostQuery} onChange={(e) => setHostQuery(e.target.value)} />
+                      {onSetHostType && (
+                        <select className="rsx-filter" value="" disabled={!targets.length || typeSaving} aria-label="Set the type of the selected hosts"
+                          onChange={(e) => { if (e.target.value !== '-') changeType(targets.map((h) => h.host), e.target.value === '*' ? '' : e.target.value); }}>
+                          <option value="-">Set type of selected ({targets.length})…</option>
+                          <option value="*">Back to the scanner&apos;s type</option>
+                          {HOST_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                        </select>
+                      )}
+                      <button ref={bulkRef} type="button" className="esx-btn-primary rsx-bulk" disabled={!targets.length} onClick={() => openPanel(targets)}>
+                        Add login to selected ({targets.length})
+                      </button>
+                    </div>
                   </div>
-                </div>
-                <div className="arx-table">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th className="rsx-check">
-                          <input type="checkbox" checked={allShownPicked} disabled={!shownHosts.length} onChange={togglePickShown} aria-label="Select all shown hosts" />
-                        </th>
-                        <th>Host</th><th>Type</th><th>Key exchange</th><th>Login</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {shownHosts.length === 0 ? (
-                        <tr><td colSpan={5} className="arx-empty">{hosts.length ? 'No host matches.' : 'The scan found no hosts.'}</td></tr>
-                      ) : shownHosts.map((h) => (
-                        <tr key={h.host} className={picked.includes(h.host) ? 'rsx-row-on' : ''}>
-                          <td className="rsx-check">
-                            <input type="checkbox" checked={picked.includes(h.host)} onChange={() => togglePick(h)} aria-label={`Select ${h.host}`} />
-                          </td>
-                          <td><button type="button" className="rsx-host" title="Open the scan results" onClick={() => inspectScan(h.scanId)}>{h.host}</button><small className="rsx-name">{[h.name, h.ports.length ? `ports ${h.ports.join(', ')}` : ''].filter(Boolean).join(' · ')}</small></td>
-                          <td>
-                            {onSetHostType ? (
-                              <select className="rsx-type-sel" value={h.manualType || ''} disabled={typeSaving} aria-label={`Type of ${h.host}`} title={h.type}
-                                onChange={(e) => changeType([h.host], e.target.value)}>
-                                <option value="">{h.detectedType || h.type} (found by scan)</option>
-                                {HOST_TYPES.filter((t) => t !== (h.detectedType || h.type)).map((t) => <option key={t} value={t}>{t}</option>)}
-                              </select>
-                            ) : h.type}
-                            {h.manualType && <small className="rsx-type-note" title="Set by a person; later scans keep it">set by you · scan found {h.detectedType}</small>}
-                          </td>
-                          <td><span className={`arx-pill ${POSTURE[h.posture].cls}`}>{h.posture === 'pqc' ? h.groups[0] : POSTURE[h.posture].label}</span></td>
-                          <td className="rsx-actions">
-                            {h.login?.state === 'ok' && <span className="rsx-login ok" title={h.login.summary}>✓ Used</span>}
-                            {h.login?.state === 'failed' && <span className="rsx-login bad" title={h.login.summary}>✕ Failed</span>}
-                            {(!h.login || h.login.state === 'none') && <span className="rsx-login">No login</span>}
-                            <button type="button" className="rsx-add" onClick={() => openPanel([h])}>
-                              {h.login?.state === 'ok' ? 'Scan again' : h.login?.state === 'failed' ? 'Fix login' : '+ Add login'}
-                            </button>
-                          </td>
+                  <div className="arx-table rsx-table" tabIndex={0} role="region" aria-label={`Hosts of ${view.scope.application_name}`}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th scope="col" className="rsx-check">
+                            <input type="checkbox" checked={allShownPicked} disabled={!shownHosts.length} onChange={togglePickShown} aria-label="Select all shown hosts" />
+                          </th>
+                          <th scope="col">Host</th><th scope="col">Type</th><th scope="col">Key exchange</th><th scope="col">Evidence</th><th scope="col">Login</th>
                         </tr>
+                      </thead>
+                      <tbody>
+                        {shownHosts.length === 0 ? (
+                          <tr><td colSpan={6} className="arx-empty">{hosts.length ? 'No host matches the search or filter.' : emptyHostsText(view)}</td></tr>
+                        ) : shownHosts.map((h) => {
+                          const ev = h.evidence ? EVIDENCE[h.evidence.kind] : null;
+                          return (
+                            <tr key={h.host} className={picked.includes(h.host) ? 'rsx-row-on' : ''}>
+                              <td className="rsx-check">
+                                <input type="checkbox" checked={picked.includes(h.host)} onChange={() => togglePick(h)} aria-label={`Select ${h.host}`} />
+                              </td>
+                              <td><button type="button" className="rsx-host" aria-label={`Open the scan results of ${h.host}`} onClick={() => inspectScan(h.scanId)}>{h.host}</button><small className="rsx-name">{[h.name, h.ports.length ? `ports ${h.ports.join(', ')}` : ''].filter(Boolean).join(' · ')}</small></td>
+                              <td>
+                                {onSetHostType ? (
+                                  <select className="rsx-type-sel" value={h.manualType || ''} disabled={typeSaving} aria-label={`Type of ${h.host}`} title={h.type}
+                                    onChange={(e) => changeType([h.host], e.target.value)}>
+                                    <option value="">{h.detectedType || h.type} (found by scan)</option>
+                                    {HOST_TYPES.filter((t) => t !== (h.detectedType || h.type)).map((t) => <option key={t} value={t}>{t}</option>)}
+                                  </select>
+                                ) : h.type}
+                                {h.manualType && <small className="rsx-type-note" title="Set by a person; later scans keep it">set by you · scan found {h.detectedType}</small>}
+                              </td>
+                              <td><span className={`arx-pill ${POSTURE[h.posture].cls}`}>{h.posture === 'pqc' ? h.groups[0] : POSTURE[h.posture].label}</span></td>
+                              <td>
+                                {ev ? (
+                                  <span title={`${ev.label}${h.evidence.app ? ` (${h.evidence.app})` : ''}`}>
+                                    <span className={`arx-ev ${ev.cls}`}>{ev.short}</span>
+                                    <small className="rsx-name">{h.evidence.scanId}</small>
+                                  </span>
+                                ) : <small className="rsx-name">Target · {h.scanId}</small>}
+                              </td>
+                              <td className="rsx-actions">
+                                {h.login?.state === 'ok' && <span className="rsx-login ok" title={h.login.summary}>✓ Used</span>}
+                                {h.login?.state === 'failed' && <span className="rsx-login bad" title={h.login.summary}>✕ Failed</span>}
+                                {(!h.login || h.login.state === 'none') && <span className="rsx-login">No login</span>}
+                                <button type="button" className="rsx-add" aria-label={`${h.login?.state === 'ok' ? 'Scan again' : h.login?.state === 'failed' ? 'Fix login' : 'Add login'} for ${h.host}`} onClick={() => openPanel([h])}>
+                                  {h.login?.state === 'ok' ? 'Scan again' : h.login?.state === 'failed' ? 'Fix login' : '+ Add login'}
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <details className="esx-details rsx-help">
+                    <summary>What a read-only login adds{savedLogins.length ? ` · ${plural(savedLogins.length, 'saved login')}` : ''}</summary>
+                    <p className="rsx-p">
+                      A scan without a login sees only what the network shows. A <strong>read-only</strong> login lets the
+                      scanner also read the host&apos;s crypto settings. The secret is encrypted in the browser for one scanner.
+                    </p>
+                    <div className="rsx-help-grid">
+                      {SYSTEMS.map((s) => (
+                        <div className="rsx-adds" key={s.id}>
+                          <strong>{s.id === 'device' ? 'VPN, firewall or router' : s.label}</strong>
+                          <ul>{LOGIN_ADDS[s.id].map((x) => <li key={x}>{x}</li>)}</ul>
+                        </div>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </section>
-        ) : <section className="esx-card" />}
+                    </div>
+                    {savedLogins.length > 0 && (
+                      <div className="rsx-adds">
+                        <strong>Saved logins</strong>
+                        <ul className="rsx-saved">
+                          {savedLogins.map((l) => (
+                            <li key={l.id}>
+                              <span><b>{l.name}</b> · {SYSTEM_LABEL[l.system] || l.system}{l.device_os ? ` (${l.device_os})` : ''} · {l.username || 'user'} · scanner {l.scanner_id}{l.usable ? '' : ' · needs to be saved again'}</span>
+                              <button type="button" className="arx-link rsx-danger" aria-label={`Delete saved login ${l.name}`} onClick={() => onDeleteSavedLogin(l)}>Delete</button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </details>
+                </>
+              )}
+            </section>
 
-        {/* Login panel */}
-        <section className="esx-card">
-          <div className="esx-head">
-            <h3>{panelOpen ? `Scan ${targets.length === 1 ? 'again' : `${targets.length} hosts`} with a login` : 'Read-only login'}</h3>
-          </div>
-          <div className="csx-body">
-            {!panelOpen || !targets.length ? (
-              <>
-                <p className="rsx-p">
-                  A scan without a login sees only what the network shows. A <strong>read-only</strong> login lets the
-                  scanner also read the host&apos;s crypto settings. Press <strong>+ Add login</strong> on a host, or tick
-                  several hosts (filter by type, e.g. all Linux servers) and press <strong>Add login to selected</strong>.
-                </p>
-                {savedLogins.length > 0 && (
-                  <div className="rsx-adds">
-                    <strong>Saved logins</strong>
-                    <ul className="rsx-saved">
-                      {savedLogins.map((l) => (
-                        <li key={l.id}>
-                          <span><b>{l.name}</b> · {SYSTEM_LABEL[l.system] || l.system}{l.device_os ? ` (${l.device_os})` : ''} · {l.username || 'user'} · scanner {l.scanner_id}{l.usable ? '' : ' · needs to be saved again'}</span>
-                          <button type="button" className="arx-link rsx-danger" onClick={() => onDeleteSavedLogin(l)}>Delete</button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {SYSTEMS.map((s) => (
-                  <div className="rsx-adds" key={s.id}>
-                    <strong>{s.id === 'device' ? 'VPN, firewall or router' : s.label}: a login adds</strong>
-                    <ul>{LOGIN_ADDS[s.id].map((x) => <li key={x}>{x}</li>)}</ul>
-                  </div>
-                ))}
-              </>
-            ) : (
-              <>
+            {/* Login drawer: opens from a host row or "Add login to selected" */}
+            {panelOpen && targets.length > 0 && (
+              <aside className="esx-card rsx-drawer" aria-labelledby="rsx-drawer-title">
+                <div className="esx-head">
+                  <h3 id="rsx-drawer-title" tabIndex={-1} ref={panelRef}>{`Scan ${targets.length === 1 ? 'again' : `${targets.length} hosts`} with a login`}</h3>
+                  <button type="button" className="arx-link esx-head-action" onClick={closePanel}>Close</button>
+                </div>
+                <div className="csx-body">
                 <div className="rsx-target-box">
                   {targets.length === 1 ? (
                     <>
@@ -492,10 +624,10 @@ export default function StartScansPage({
                   <small className="rsx-hint">These hosts have different types. One login is used on all of them; filter by type to send the right login to each group.</small>
                 )}
 
-                <label className="rsx-label">System on {targets.length === 1 ? 'this host' : 'these hosts'}</label>
-                <div className="esx-seg esx-seg-sm">
+                <span className="rsx-label" id="rsx-sys-label">System on {targets.length === 1 ? 'this host' : 'these hosts'}</span>
+                <div className="esx-seg esx-seg-sm" role="group" aria-labelledby="rsx-sys-label">
                   {SYSTEMS.map((s) => (
-                    <button key={s.id} type="button" disabled={login.method === 'saved'} className={login.system === s.id ? 'is-on' : ''} onClick={() => set({ system: s.id })}>{s.label}</button>
+                    <button key={s.id} type="button" disabled={login.method === 'saved'} className={login.system === s.id ? 'is-on' : ''} aria-pressed={login.system === s.id} onClick={() => set({ system: s.id })}>{s.label}</button>
                   ))}
                 </div>
 
@@ -522,10 +654,10 @@ export default function StartScansPage({
                   <a className="arx-link" href={`#/user_guide/${NEEDS[login.system].guide}`}>Full steps in the User Guide →</a>
                 </div>
 
-                <label className="rsx-label">Login</label>
-                <div className="esx-seg esx-seg-sm">
+                <span className="rsx-label" id="rsx-method-label">Login</span>
+                <div className="esx-seg esx-seg-sm" role="group" aria-labelledby="rsx-method-label">
                   {[['password', 'Password'], ['key', 'Private key'], ['saved', `Saved login${savedLogins.length ? ` (${savedLogins.length})` : ''}`], ['scanner', 'On scanner']].map(([id, lb]) => (
-                    <button key={id} type="button" className={login.method === id ? 'is-on' : ''} onClick={() => (id === 'saved' && savedLogins[0] ? setLogin((l) => {
+                    <button key={id} type="button" className={login.method === id ? 'is-on' : ''} aria-pressed={login.method === id} onClick={() => (id === 'saved' && savedLogins[0] ? setLogin((l) => {
                       const sl = savedLogins.find((x) => x.id === l.savedLoginId) || savedLogins[0];
                       return { ...l, method: id, secret: '', savedLoginId: sl.id, system: sl.system, deviceOs: sl.device_os || '' };
                     }) : set({ method: id, secret: '' }))}>{lb}</button>
@@ -601,10 +733,13 @@ export default function StartScansPage({
                   {sending ? 'Sending…' : targets.length === 1 ? `Scan ${targets[0].host} again with this login →` : `Scan ${targets.length} hosts again with this login →`}
                 </button>
                 <small className="rsx-hint">All network checks run again, plus the login checks. The earlier scan is kept.</small>
-              </>
+                </div>
+              </aside>
             )}
           </div>
-        </section>
+        ) : (
+          <div className="esx-card rsx-work"><div className="csx-body"><div className="csx-empty">{scopesLoad === 'loading' ? 'Loading scopes…' : 'Choose or create a scope.'}</div></div></div>
+        )}
       </div>
     </div>
   );
