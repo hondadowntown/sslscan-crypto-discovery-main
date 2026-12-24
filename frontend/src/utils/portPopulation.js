@@ -9,16 +9,19 @@ export const isSsh = (s) => s.crypto_status === 'confirmed_ssh';
  * one application and a direct scan for another) appears twice in the data; count it once.
  */
 export function uniqueEndpoints(services) {
+  // `application_name` is a display string ("A, B"); `applications` keeps each real name, in the
+  // order seen, for anything that must send one application back to the API.
   const byEp = new Map();
   for (const s of services || []) {
     const prev = byEp.get(s.endpoint);
     if (!prev) {
-      byEp.set(s.endpoint, s);
+      byEp.set(s.endpoint, { ...s, applications: s.application_name ? [s.application_name] : [] });
       continue;
     }
-    const apps = [...new Set([prev.application_name, s.application_name].filter((a) => a && a !== 'Unassigned'))].join(', ');
+    const applications = [...new Set([...prev.applications, s.application_name].filter(Boolean))];
+    const named = applications.filter((a) => a !== 'Unassigned');
     const keep = !isTls(prev) && !isSsh(prev) && (isTls(s) || isSsh(s)) ? s : prev;
-    byEp.set(s.endpoint, { ...keep, application_name: apps || keep.application_name });
+    byEp.set(s.endpoint, { ...keep, applications, application_name: named.join(', ') || keep.application_name });
   }
   return Array.from(byEp.values());
 }

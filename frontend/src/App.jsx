@@ -321,6 +321,8 @@ export default function App() {
   const [scopeForm, setScopeForm] = useState(INITIAL_SCOPE_FORM);
   const [scopes, setScopes] = useState(() => defaultScopesForModel(INITIAL_SCOPE_FORM.deployment_model));
   const [savedScopes, setSavedScopes] = useState([]);
+  // 'loading' until the first /api/scopes answer, then 'ok'; 'error' if that first request failed.
+  const [scopesLoad, setScopesLoad] = useState('loading');
   const [activeScopeId, setActiveScopeId] = useState('');
   const [editingScopeId, setEditingScopeId] = useState('');
   const [startingScopes, setStartingScopes] = useState(false);
@@ -378,10 +380,11 @@ export default function App() {
       fetchInto('risk overview', `/api/risk/overview?${ovQuery}`, setOverview, failed),
       fetchInto('assets', '/api/assets', setAssets, failed),
       fetchInto('risk register', `/api/risk/register${qAsset ? `?${qAsset}` : ''}`, setRisks, failed),
-      fetchInto('scopes', '/api/scopes', setSavedScopes, failed),
+      fetchInto('scopes', '/api/scopes', (d) => { setSavedScopes(d); setScopesLoad('ok'); }, failed),
       fetchInto('schedules', '/api/enterprise/schedules', setSchedules, failed),
       includeEnterprise ? fetchInto('dashboard', '/api/enterprise/dashboard', setEnterpriseDashboard, failed) : null,
     ]);
+    if (failed.includes('scopes')) setScopesLoad((v) => (v === 'loading' ? 'error' : v));
     noteLoadResult(includeEnterprise ? [...names, 'dashboard'] : names, failed);
   }
 
@@ -1006,8 +1009,10 @@ export default function App() {
       });
       await loadAll();
       navigate('architecture', 'define-arch');
+      return { ok: true };
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
+      return { ok: false, error: err.message };
     }
   }
 
@@ -1418,10 +1423,12 @@ export default function App() {
         {tab === 'priorities' && (
           <BusinessPrioritiesPage
             savedScopes={savedScopes}
+            scopesLoad={scopesLoad}
             activeScopeId={activeScopeId}
             setActiveScopeId={setActiveScopeId}
             onSavePriorities={handleSavePriorities}
             navigate={navigate}
+            methodology={enterpriseDashboard?.methodology}
           />
         )}
 

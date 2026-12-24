@@ -22,10 +22,11 @@ export default function ScopeImportDialog({ open, onClose, savedScopes = [], onC
   const [authorized, setAuthorized] = useState(false);
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
+  const [expanded, setExpanded] = useState({});
   const inputRef = useRef(null);
 
   useEffect(() => {
-    if (!open) { setFile(null); setResult(null); setReadError(''); setAuthorized(false); setBusy(false); }
+    if (!open) { setFile(null); setResult(null); setReadError(''); setAuthorized(false); setBusy(false); setExpanded({}); }
   }, [open]);
   useEffect(() => {
     if (!open) return undefined;
@@ -41,6 +42,7 @@ export default function ScopeImportDialog({ open, onClose, savedScopes = [], onC
   const readFile = async (f) => {
     setResult(null);
     setReadError('');
+    setExpanded({});
     if (!f) return;
     if (f.size > 2 * 1024 * 1024) { setReadError('The file is larger than 2 MB.'); return; }
     if (!/\.(csv|json|txt)$/i.test(f.name)) { setReadError('Choose a .csv or .json file.'); return; }
@@ -131,13 +133,28 @@ export default function ScopeImportDialog({ open, onClose, savedScopes = [], onC
                         <em>{s.exists ? 'Already exists, skipped' : `${s.targets.length} target${s.targets.length === 1 ? '' : 's'}`}</em>
                       </div>
                       <ul>
-                        {s.targets.slice(0, 6).map((t) => (
+                        {(expanded[s.application_name] ? s.targets : s.targets.slice(0, 6)).map((t) => (
                           <li key={t.target}><code>{t.target}</code> {t.isSubnet ? 'Subnet' : t.asset_type}{t.ports.length ? ` · ${t.ports.join(', ')}` : ''}{t.type_params.device_os ? ` · ${t.type_params.device_os}` : ''}{t.type_params.db_engine ? ` · ${t.type_params.db_engine}` : ''}</li>
                         ))}
-                        {s.targets.length > 6 && <li className="six-more">+ {s.targets.length - 6} more</li>}
+                        {s.targets.length > 6 && (
+                          <li className="six-more">
+                            <button type="button" className="esx-link" aria-expanded={Boolean(expanded[s.application_name])}
+                              onClick={() => setExpanded((x) => ({ ...x, [s.application_name]: !x[s.application_name] }))}>
+                              {expanded[s.application_name] ? 'Show fewer' : `Show all ${s.targets.length} targets`}
+                            </button>
+                          </li>
+                        )}
                       </ul>
                     </div>
                   ))}
+                  {result.duplicates?.length > 0 && (
+                    <div className="six-dupes">
+                      <strong>{result.duplicates.length} duplicate target{result.duplicates.length === 1 ? '' : 's'} kept once</strong>
+                      <span>The same target was listed again for the same application. Only the first row is used, so it is scanned once.</span>
+                      <ul>{result.duplicates.slice(0, 12).map((d, i) => <li key={i}>Row {d.row}: <code>{d.target}</code> for {d.application_name}, already in row {d.first}</li>)}</ul>
+                      {result.duplicates.length > 12 && <span>+ {result.duplicates.length - 12} more</span>}
+                    </div>
+                  )}
                   {result.errors.length > 0 && (
                     <div className="six-errors">
                       <strong>{result.errors.length} problem{result.errors.length === 1 ? '' : 's'} (those rows are left out or use the default):</strong>

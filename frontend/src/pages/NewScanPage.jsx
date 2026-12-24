@@ -16,6 +16,20 @@ import {
 } from '../utils/uiHelpers.js';
 import EngagementSteps from '../components/EngagementSteps.jsx';
 import ScopeImportDialog, { downloadScopeTemplate } from '../components/ScopeImportDialog.jsx';
+import { reviewScope } from '../utils/scopeValidation.js';
+
+const KIND_LABEL = { ipv4: 'IPv4', ipv6: 'IPv6', host: 'Host name', subnet: 'Subnet', invalid: 'Not valid' };
+
+// The message next to a field does not repeat the zone and host it sits under.
+const localMessage = (m) => {
+  const s = m.replace(/^Zone \d+(?:, [^:]+)?: /, '');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+
+function FieldError({ id, text }) {
+  if (!text) return null;
+  return <small id={`${id}-err`} className="esx-err">{text}</small>;
+}
 
 const DEPLOYMENT_META = {
   'On-premises': {
@@ -217,41 +231,55 @@ export default function NewScanPage({
     );
   };
 
-  const liveStats = useMemo(() => {
-    let subnets = 0;
-    let assets = 0;
-    const perScope = scopes.map((sc, idx) => {
-      const useSub = sc.discovery_method === 'subnet' || sc.discovery_method === 'both';
-      const useInd = sc.discovery_method === 'individual' || sc.discovery_method === 'both';
-      const subN = useSub ? countCidrs(sc.subnet_cidr) : 0;
-      const indN = useInd ? sc.assets.filter((a) => (a.ip_address || a.asset_name || '').trim()).length : 0;
-      subnets += subN;
-      assets += indN;
-      return {
-        index: idx + 1,
-        platform: hostingOptions.includes(sc.hosting_platform) ? sc.hosting_platform : hostingOptions[0],
-        location: sc.location?.trim() || 'Unspecified zone',
-        method: sc.discovery_method,
-        subN,
-        indN,
-      };
-    });
-    return {
-      scopeCount: scopes.length,
-      subnets,
-      assets,
-      totalTargets: subnets + assets,
-      perScope,
-      hasAppName: Boolean(scopeForm.application_name?.trim()),
-    };
-  }, [scopes, scopeForm.application_name, hostingOptions]);
 
   const METHOD_SHORT = { individual: 'Hosts', subnet: 'Subnets', both: 'Both' };
-  const ready = liveStats.hasAppName && liveStats.totalTargets > 0;
+  const review = useMemo(() => reviewScope(scopeForm, scopes), [scopeForm, scopes]);
+  const ready = review.ready;
+  // Counts in the top bar come from the same review list that is saved.
+  const fromSubnetBox = review.targets.filter((t) => t.fieldId.endsWith('-cidr')).length;
+  const liveStats = { scopeCount: scopes.length, subnets: fromSubnetBox, assets: review.count - fromSubnetBox, totalTargets: review.count };
   const [importOpen, setImportOpen] = useState(false);
+  // Empty required fields are flagged after the first save attempt; wrong values at once.
+  const [showAll, setShowAll] = useState(false);
+  const shownProblems = review.problems.filter((p) => showAll || !p.required);
+
+  const fieldError = (id) => shownProblems.filter((p) => p.fieldId === id).map((p) => localMessage(p.message)).join(' ');
+  const fieldProps = (id) => {
+    const err = fieldError(id);
+    return { id, 'aria-invalid': err ? true : undefined, 'aria-describedby': err ? `${id}-err` : undefined };
+  };
+  const focusField = (id) => {
+    const el = id && document.getElementById(id);
+    if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); }
+  };
+
+  const blockedReason = !review.hasName
+    ? 'Add an application name.'
+    : review.problems.length
+      ? `Fix ${review.problems.length} problem${review.problems.length === 1 ? '' : 's'} first.`
+      : 'Add at least one target.';
+
+  const onSubmit = (e) => {
+    if (!ready) {
+      e.preventDefault();
+      setShowAll(true);
+      const first = review.problems.find((p) => p.fieldId);
+      if (first) setTimeout(() => focusField(first.fieldId), 0);
+      return;
+    }
+    setShowAll(false);
+    handleStartScan(e);
+  };
+
+  const zonesForReview = scopes.map((sc, zi) => ({
+    zone: zi + 1,
+    platform: hostingOptions.includes(sc.hosting_platform) ? sc.hosting_platform : hostingOptions[0],
+    location: sc.location?.trim() || '',
+    targets: review.targets.filter((t) => t.zone === zi + 1),
+  }));
 
   return (
-    <form onSubmit={handleStartScan} className="esx">
+    <form onSubmit={onSubmit} className="esx esx-define" noValidate>
       {/* Step bar */}
       <div className="esx-bar">
         <EngagementSteps active={0} />
@@ -270,7 +298,10 @@ export default function NewScanPage({
           {editingScopeId && (
             <button type="button" className="esx-btn-ghost" onClick={onCancelEdit}>Cancel edit</button>
           )}
-          <button type="submit" className="esx-btn-primary" disabled={!ready} title={ready ? '' : 'Add an application name and at least one target'}>
+          <span id="esx-save-reason" className={`esx-save-reason ${ready ? 'is-ok' : ''}`}>
+            {ready ? `${review.count} target${review.count === 1 ? '' : 's'} ready to save` : blockedReason}
+          </span>
+          <button type="submit" className={`esx-btn-primary ${ready ? '' : 'is-blocked'}`} aria-disabled={ready ? undefined : true} aria-describedby="esx-save-reason">
             {editingScopeId ? 'Update scope' : 'Save scope & continue'} →
           </button>
         </div>
@@ -284,7 +315,8 @@ export default function NewScanPage({
             <div className="esx-body">
               <label className="esx-field">
                 <span>Application / system name *</span>
-                <input type="text" required placeholder="e.g. Core Banking Gateway" value={scopeForm.application_name} onChange={(e) => setScopeForm({ ...scopeForm, application_name: e.target.value })} />
+                <input type="text" required {...fieldProps('esx-app-name')} placeholder="e.g. Core Banking Gateway" value={scopeForm.application_name} onChange={(e) => setScopeForm({ ...scopeForm, application_name: e.target.value })} />
+                <FieldError id="esx-app-name" text={fieldError('esx-app-name')} />
               </label>
               <label className="esx-field">
                 <span>Environment *</span>
@@ -329,7 +361,7 @@ export default function NewScanPage({
                       <li key={sc.id} className={editing ? 'is-editing' : ''}>
                         <div className="esx-saved-main">
                           <strong>{sc.application_name || 'Untitled scope'}</strong>
-                          <small>{sc.environment || 'Production'} · {sc.deployment_model || 'Hybrid'} · {sc.target_count ?? (sc.items?.length || 0)} target(s)</small>
+                          <small>{sc.environment || 'Production'} · {sc.deployment_model || 'Hybrid'} · {sc.target_count ?? (sc.items?.length || 0)} target(s){scanned ? '' : ' · saved, not scanned yet'}</small>
                         </div>
                         {scanned ? (
                           <span className="esx-pill esx-pill-muted" title="This scope has been scanned. Its targets are kept as evidence; use Scan again in Scan History.">Scanned</span>
@@ -361,7 +393,7 @@ export default function NewScanPage({
         <section className="esx-card">
           <header className="esx-head">
             <span className="esx-num">2</span>
-            <h3>Targets</h3>
+            <h3>Zones &amp; targets</h3>
             <span className="esx-pill">{liveStats.totalTargets} target{liveStats.totalTargets === 1 ? '' : 's'}</span>
             <button type="button" className="esx-link esx-head-action" onClick={addScope}>+ Add zone</button>
           </header>
@@ -397,11 +429,16 @@ export default function NewScanPage({
 
                   {useSub && (
                     <div className="esx-sub">
-                      <span className="esx-sub-label">Subnets (CIDR) · {cidrCount}</span>
-                      <textarea className="esx-cidr" rows={2} placeholder={'10.10.10.0/24\n192.168.100.0/24'} value={scope.subnet_cidr} onChange={(e) => updateScope(scopeIdx, { subnet_cidr: e.target.value })} />
-                      <span className="esx-sub-label">Do not scan (optional) · {String(scope.subnet_exclude || '').split(/[\s,;]+/).filter(Boolean).length}</span>
-                      <textarea className="esx-cidr" rows={1} placeholder="192.168.100.1, 192.168.100.200/29" value={scope.subnet_exclude || ''} onChange={(e) => updateScope(scopeIdx, { subnet_exclude: e.target.value })} aria-label="Addresses to leave out of the subnet scan" />
-                      <small className="esx-muted">IPv4 addresses or ranges in CIDR form that the scan must skip, for example fragile devices or hosts you are not allowed to scan.</small>
+                      <label className="esx-sub-label" htmlFor={`esx-z${scopeIdx}-cidr`}>Subnets (CIDR) · {cidrCount}</label>
+                      <textarea className="esx-cidr" rows={2} placeholder={'10.10.10.0/24\n192.168.100.0/24'} value={scope.subnet_cidr} onChange={(e) => updateScope(scopeIdx, { subnet_cidr: e.target.value })}
+                        {...fieldProps(`esx-z${scopeIdx}-cidr`)} aria-describedby={[`esx-z${scopeIdx}-cidr-hint`, fieldError(`esx-z${scopeIdx}-cidr`) && `esx-z${scopeIdx}-cidr-err`].filter(Boolean).join(' ')} />
+                      <small id={`esx-z${scopeIdx}-cidr-hint`} className="esx-muted">One per line. IPv4 with a prefix of /24 to /32, for example 10.10.10.0/24.</small>
+                      <FieldError id={`esx-z${scopeIdx}-cidr`} text={fieldError(`esx-z${scopeIdx}-cidr`)} />
+                      <label className="esx-sub-label" htmlFor={`esx-z${scopeIdx}-excl`}>Do not scan (optional) · {String(scope.subnet_exclude || '').split(/[\s,;]+/).filter(Boolean).length}</label>
+                      <textarea className="esx-cidr" rows={1} placeholder="192.168.100.1, 192.168.100.200/29" value={scope.subnet_exclude || ''} onChange={(e) => updateScope(scopeIdx, { subnet_exclude: e.target.value })}
+                        {...fieldProps(`esx-z${scopeIdx}-excl`)} aria-describedby={[`esx-z${scopeIdx}-excl-hint`, fieldError(`esx-z${scopeIdx}-excl`) && `esx-z${scopeIdx}-excl-err`].filter(Boolean).join(' ')} />
+                      <small id={`esx-z${scopeIdx}-excl-hint`} className="esx-muted">IPv4 addresses or ranges (/16 to /32) the scan must skip, for example fragile devices or hosts you are not allowed to scan.</small>
+                      <FieldError id={`esx-z${scopeIdx}-excl`} text={fieldError(`esx-z${scopeIdx}-excl`)} />
                     </div>
                   )}
 
@@ -424,7 +461,7 @@ export default function NewScanPage({
                         return (
                         <div className="esx-host" key={assetIdx}>
                         <div className="esx-asset">
-                          <input type="text" required aria-label="IP address or FQDN" placeholder="IP or hostname" value={asset.ip_address} onChange={(e) => updateAsset(scopeIdx, assetIdx, { ip_address: e.target.value })} />
+                          <input type="text" required aria-label={`Zone ${scopeIdx + 1}, host ${assetIdx + 1}: IP address or host name`} placeholder="IP or hostname" value={asset.ip_address} onChange={(e) => updateAsset(scopeIdx, assetIdx, { ip_address: e.target.value })} {...fieldProps(`esx-z${scopeIdx}-h${assetIdx}-target`)} />
                           <input type="text" aria-label="Asset name" placeholder="Name" value={asset.asset_name} onChange={(e) => updateAsset(scopeIdx, assetIdx, { asset_name: e.target.value })} />
                           <select aria-label="Asset type" value={asset.asset_type} onChange={(e) => changeAssetType(scopeIdx, assetIdx, e.target.value)}>
                             {ASSET_TYPES.map((opt) => (
@@ -435,6 +472,7 @@ export default function NewScanPage({
                             <button type="button" className="esx-x" onClick={() => removeAsset(scopeIdx, assetIdx)} title="Remove host" aria-label="Remove host">×</button>
                           ) : <span />}
                         </div>
+                        <FieldError id={`esx-z${scopeIdx}-h${assetIdx}-target`} text={fieldError(`esx-z${scopeIdx}-h${assetIdx}-target`)} />
                         <div className={`esx-asset-extra ${field ? 'has-field' : ''}`}>
                           <label>
                             <span>Ports</span>
@@ -444,7 +482,9 @@ export default function NewScanPage({
                               placeholder={profile ? '' : 'All common ports'}
                               value={asset.service_ports || ''}
                               onChange={(e) => updateAsset(scopeIdx, assetIdx, { service_ports: e.target.value })}
+                              {...fieldProps(`esx-z${scopeIdx}-h${assetIdx}-ports`)}
                             />
+                            <FieldError id={`esx-z${scopeIdx}-h${assetIdx}-ports`} text={fieldError(`esx-z${scopeIdx}-h${assetIdx}-ports`)} />
                           </label>
                           {field && (
                             <label>
@@ -553,78 +593,143 @@ export default function NewScanPage({
           </div>
         </section>
 
-        {/* Column 3: what the scan covers + readiness */}
-        <section className="esx-card">
+        {/* Column 3: review of exactly what is saved, then the save checklist */}
+        <section className="esx-card esx-review" aria-labelledby="esx-review-title">
           <header className="esx-head">
             <span className="esx-num">3</span>
-            <h3>What the scan finds</h3>
+            <h3 id="esx-review-title">Review &amp; save</h3>
+            <span className={`esx-pill ${editingScopeId ? '' : 'esx-pill-muted'}`}>{editingScopeId ? 'Editing a saved scope' : 'Draft, not saved'}</span>
           </header>
           <div className="esx-body esx-scroll">
-            <span className="esx-sub-label">Every target, without a login</span>
-            <ul className="esx-covers">
-              {NETWORK_CHECKS.map((c) => (
-                <li key={c.name}>
-                  <span className="esx-covers-tick" aria-hidden="true">✓</span>
-                  <div><strong>{c.name}</strong><small>{c.desc}</small></div>
-                </li>
-              ))}
-            </ul>
-            <p className="esx-muted esx-note">No login or agent is needed on the targets for these.</p>
-
-            <span className="esx-sub-label">For a subnet, first</span>
-            <ul className="esx-covers">
-              {SUBNET_CHECKS.map((c) => (
-                <li key={c.name}>
-                  <span className="esx-covers-tick" aria-hidden="true">✓</span>
-                  <div><strong>{c.name}</strong><small>{c.desc}</small></div>
-                </li>
-              ))}
-            </ul>
-
-            <span className="esx-sub-label">By host type</span>
-            <ul className="esx-covers">
-              {TYPE_CHECKS.map((c) => (
-                <li key={c.name}>
-                  <span className="esx-covers-tick" aria-hidden="true">✓</span>
-                  <div><strong>{c.name}</strong><small>{c.desc}</small></div>
-                </li>
-              ))}
-            </ul>
-
-            <span className="esx-sub-label">Also with a read-only SSH login</span>
-            <ul className="esx-covers is-login">
-              {SSH_CHECKS.map((c) => (
-                <li key={c.name}>
-                  <span className="esx-covers-tick" aria-hidden="true">🔑</span>
-                  <div><strong>{c.name}</strong><small>{c.desc}</small></div>
-                </li>
-              ))}
-            </ul>
-            <p className="esx-login-note">
-              Optional: click <b>+ Add read-only SSH login</b> under a Linux host. Use a <b>read-only</b> account
-              (no sudo / admin). The password or key is encrypted in your browser for the scanner; the app cannot read it.
-              Logins can also be kept only on the scanner. You can skip this now: after the first scan, open
-              <b> Start Scans</b>, tick the hosts it found (for example all Linux servers) and add one login to all of them.
-              {' '}<a href="#/user_guide/ssh-logins">How it works →</a>
-            </p>
-            <p className="esx-muted esx-note">
-              Without a login these stay unknown: the scan only sees what the host shows on the network.
+            <p className="esx-review-lead">
+              {review.count === 0
+                ? 'No targets yet. Add hosts or subnets in step 2.'
+                : review.problems.length
+                  ? <><b>{review.count}</b> target{review.count === 1 ? '' : 's'} entered. Nothing is saved until the problems below are fixed.</>
+                  : <>These <b>{review.count}</b> target{review.count === 1 ? '' : 's'} will be saved for <b>{scopeForm.application_name?.trim() || 'this application'}</b> ({scopeForm.environment}, {scopeForm.deployment_model}). Only these are scanned.</>}
             </p>
 
-            <span className="esx-sub-label">Not available yet</span>
-            <ul className="esx-covers is-off">
-              {ACCESS_CHECKS.map((c) => (
-                <li key={c.name}>
-                  <span className="esx-covers-tick" aria-hidden="true">–</span>
-                  <div><strong>{c.name}</strong><small>{c.needs ? `Needs: ${c.needs}` : c.desc}</small></div>
-                </li>
-              ))}
-            </ul>
+            {review.problems.length > 0 && (
+              <div className="esx-problems" role={showAll ? 'alert' : undefined}>
+                <strong>Fix before saving ({review.problems.length})</strong>
+                <ul>
+                  {review.problems.map((p, i) => (
+                    <li key={i}>
+                      {p.fieldId
+                        ? <button type="button" className="esx-link" onClick={() => focusField(p.fieldId)}>{p.message}</button>
+                        : p.message}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {(review.duplicates.length > 0 || review.overlaps.length > 0) && (
+              <div className="esx-dupes">
+                <strong>Listed more than once</strong>
+                <ul>
+                  {review.duplicates.map((d) => (
+                    <li key={`d-${d.target}`}><code>{d.target}</code> is entered {d.count} times (zone {d.zones.join(', ')}). Each entry is saved and scanned separately; remove the extra rows to scan it once.</li>
+                  ))}
+                  {review.overlaps.map((o) => (
+                    <li key={`o-${o.target}-${o.subnet}`}><code>{o.target}</code> (zone {o.zone}) is inside subnet <code>{o.subnet}</code> (zone {o.subnetZone}), so it is scanned by both.</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {zonesForReview.map((z) => (
+              <div key={z.zone} className="esx-review-zone">
+                <span className="esx-sub-label">Zone {z.zone} · {z.platform}{z.location ? ` · ${z.location}` : ''} · {z.targets.length}</span>
+                {z.targets.length === 0 ? (
+                  <p className="esx-muted">No targets in this zone.</p>
+                ) : (
+                  <ul className="esx-review-list">
+                    {z.targets.map((t, i) => (
+                      <li key={i} className={t.kind === 'invalid' ? 'is-bad' : ''}>
+                        <code>{t.target}</code>
+                        <span>
+                          {KIND_LABEL[t.kind]}
+                          {t.kind === 'subnet'
+                            ? ` · ${t.size} addresses${t.exclusions ? ` · ${t.exclusions} skipped` : ''}`
+                            : t.kind !== 'invalid' && ` · ${t.ports.length ? `ports ${t.ports.join(', ')}` : 'common ports'}${t.assetType && t.assetType !== 'Auto-detect' ? ` · ${t.assetType}` : ''}`}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))}
+
+            <details className="esx-details">
+              <summary>What the scan checks</summary>
+              <span className="esx-sub-label">Every target, without a login</span>
+              <ul className="esx-covers">
+                {NETWORK_CHECKS.map((c) => (
+                  <li key={c.name}>
+                    <span className="esx-covers-tick" aria-hidden="true">✓</span>
+                    <div><strong>{c.name}</strong><small>{c.desc}</small></div>
+                  </li>
+                ))}
+              </ul>
+              <p className="esx-muted esx-note">No login or agent is needed on the targets for these.</p>
+
+              <span className="esx-sub-label">For a subnet, first</span>
+              <ul className="esx-covers">
+                {SUBNET_CHECKS.map((c) => (
+                  <li key={c.name}>
+                    <span className="esx-covers-tick" aria-hidden="true">✓</span>
+                    <div><strong>{c.name}</strong><small>{c.desc}</small></div>
+                  </li>
+                ))}
+              </ul>
+
+              <span className="esx-sub-label">By host type</span>
+              <ul className="esx-covers">
+                {TYPE_CHECKS.map((c) => (
+                  <li key={c.name}>
+                    <span className="esx-covers-tick" aria-hidden="true">✓</span>
+                    <div><strong>{c.name}</strong><small>{c.desc}</small></div>
+                  </li>
+                ))}
+              </ul>
+
+              <span className="esx-sub-label">Also with a read-only SSH login</span>
+              <ul className="esx-covers is-login">
+                {SSH_CHECKS.map((c) => (
+                  <li key={c.name}>
+                    <span className="esx-covers-tick" aria-hidden="true">🔑</span>
+                    <div><strong>{c.name}</strong><small>{c.desc}</small></div>
+                  </li>
+                ))}
+              </ul>
+              <p className="esx-login-note">
+                Optional: click <b>+ Add read-only SSH login</b> under a Linux host. Use a <b>read-only</b> account
+                (no sudo / admin). The password or key is encrypted in your browser for the scanner; the app cannot read it.
+                Logins can also be kept only on the scanner. You can skip this now: after the first scan, open
+                <b> Start Scans</b>, tick the hosts it found (for example all Linux servers) and add one login to all of them.
+                {' '}<a href="#/user_guide/ssh-logins">How it works →</a>
+              </p>
+              <p className="esx-muted esx-note">
+                Without a login these stay unknown: the scan only sees what the host shows on the network.
+              </p>
+
+              <span className="esx-sub-label">Not available yet</span>
+              <ul className="esx-covers is-off">
+                {ACCESS_CHECKS.map((c) => (
+                  <li key={c.name}>
+                    <span className="esx-covers-tick" aria-hidden="true">–</span>
+                    <div><strong>{c.name}</strong><small>{c.needs ? `Needs: ${c.needs}` : c.desc}</small></div>
+                  </li>
+                ))}
+              </ul>
+            </details>
           </div>
           <footer className="esx-foot">
             <ul className="esx-ready">
-              <li className={liveStats.hasAppName ? 'ok' : ''}>{liveStats.hasAppName ? '✓' : '○'} Application name</li>
-              <li className={liveStats.totalTargets > 0 ? 'ok' : ''}>{liveStats.totalTargets > 0 ? '✓' : '○'} At least one target ({liveStats.totalTargets})</li>
+              <li className={review.hasName ? 'ok' : ''}>{review.hasName ? '✓' : '○'} Application name</li>
+              <li className={review.count > 0 ? 'ok' : ''}>{review.count > 0 ? '✓' : '○'} At least one target ({review.count})</li>
+              <li className={review.problems.length === 0 ? 'ok' : ''}>{review.problems.length === 0 ? '✓' : '○'} No problems{review.problems.length ? ` (${review.problems.length} to fix)` : ''}</li>
             </ul>
           </footer>
         </section>

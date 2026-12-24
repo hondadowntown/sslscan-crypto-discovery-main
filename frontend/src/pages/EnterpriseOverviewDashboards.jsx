@@ -9,7 +9,6 @@ import {
   Segmented,
   StatTile,
   Tag,
-  hasPqc,
   isPqcGroup,
   isSsh,
   isTls,
@@ -18,11 +17,23 @@ import {
   pct,
   shortDate,
   uncheckedReason,
-  uniqueEndpoints,
   portBucket,
   portPopulation,
 } from './dashboardShared.jsx';
 import { takeCoverageList } from '../utils/portPopulation.js';
+import {
+  appCounts,
+  appState,
+  belongsToApp,
+  hndlCoverage,
+  isPqcCertificate,
+  kexStatus,
+  loadView,
+  saveView,
+  scoredDimensionCount,
+  sortDimensions,
+} from '../utils/readinessView.js';
+import { coverageMath, reasonGroups, rescanError, rescanPayload, share } from '../utils/coverageView.js';
 import '../stitch-dashboards.css';
 
 const cn = (subject) => {
@@ -61,22 +72,40 @@ const DIMENSION_LINKS = {
 
 const scoreToneOf = (s) => (s == null ? 'muted' : s >= 75 ? 'success' : s >= 45 ? 'warning' : 'error');
 
-function appStatus(app, pqcServices) {
-  const st = String(app.readiness_state || '');
-  if ((app.crypto_services_total ?? 0) === 0 || st.startsWith('Unknown')) return ['neutral', 'No encrypted services'];
-  if (st === 'Verified Hybrid/PQC') return ['good', 'Ready'];
-  if (pqcServices > 0 || st.includes('Transitioning')) return ['warn', 'Partly ready'];
-  return ['bad', 'Not ready'];
+const KEX_FILTER_LABEL = { pqc: 'offer PQC key exchange', classical: 'offer only classical key exchange', unknown: 'did not report key exchange' };
+
+function hndlTile(h) {
+  if (h.state === 'none') return { value: '—', unit: undefined, tone: undefined, foot: 'No hosts yet' };
+  if (h.state === 'unknown') {
+    return { value: 'Not scored', unit: undefined, tone: undefined, foot: `Data lifetime set on 0 of ${h.total} hosts. Set it in Business Priorities.` };
+  }
+  return {
+    value: h.exposed,
+    unit: `/ ${h.withLifetime} hosts scored`,
+    tone: h.exposed > 0 ? 'error' : 'success',
+    foot: h.state === 'partial'
+      ? `Data lifetime set on ${h.withLifetime} of ${h.total} hosts; the other ${h.total - h.withLifetime} are not scored`
+      : 'Data that must stay secret beyond the quantum horizon',
+  };
 }
 
 export function QuantumReadinessDashboardView({ enterpriseData, scans = [], loading, onNavigate }) {
-  const [svcFilter, setSvcFilter] = useState('all');
+  const [view, setView] = useState(() => loadView(typeof sessionStorage === 'undefined' ? null : sessionStorage));
+  const svcFilter = view.filter;
+  const appFilter = view.app;
+  const updateView = (next) => setView((prev) => {
+    const v = { ...prev, ...next };
+    saveView(typeof sessionStorage === 'undefined' ? null : sessionStorage, v);
+    return v;
+  });
 
   const k = enterpriseData?.kpis || {};
   const readiness = enterpriseData?.readiness || {};
   const dims = Array.isArray(readiness.dimensions) ? readiness.dimensions : [];
   const apps = Array.isArray(readiness.application_comparison) ? readiness.application_comparison : [];
-  const services = useMemo(() => uniqueEndpoints(enterpriseData?.services), [enterpriseData]);
+  const assets = Array.isArray(enterpriseData?.assets) ? enterpriseData.assets : [];
+  // Same service population as the Executive and Coverage dashboards.
+  const pop = useMemo(() => portPopulation(enterpriseData?.services), [enterpriseData]);
   const certs = Array.isArray(enterpriseData?.certificates?.items) ? enterpriseData.certificates.items : [];
 
   const certByEndpoint = useMemo(() => {
@@ -88,41 +117,49 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
     return m;
   }, [certs]);
 
+  const ORDER = { pqc: 0, classical: 1, unknown: 2 };
   const rows = useMemo(
     () =>
-      services
-        .filter((s) => isTls(s) || isSsh(s))
-        .map((s) => {
-          const groups = keyExchangeGroups(s);
-          const tls13 = (s.tls_ssh_versions || []).includes('TLS 1.3');
-          let status = 'bad';
-          if (hasPqc(s)) status = 'good';
-          else if (s.pqc_status === 'unknown') status = 'unknown';
-          return { svc: s, groups, tls13, cert: certByEndpoint.get(s.endpoint), status };
-        })
-        .sort((a, b) => ({ good: 0, bad: 1, unknown: 2 }[a.status] - { good: 0, bad: 1, unknown: 2 }[b.status])),
-    [services, certByEndpoint]
+      [...pop.tls, ...pop.ssh]
+        .map((s) => ({
+          svc: s,
+          // PQC groups first: they are the evidence for the status, so they must not hide behind "+N more".
+          groups: [...keyExchangeGroups(s)].sort((x, y) => Number(isPqcGroup(y)) - Number(isPqcGroup(x))),
+          tls13: (s.tls_ssh_versions || []).includes('TLS 1.3'),
+          cert: certByEndpoint.get(s.endpoint),
+          status: kexStatus(s),
+        }))
+        .sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.svc.endpoint.localeCompare(b.svc.endpoint)),
+    [pop, certByEndpoint]
   );
 
-  const tlsCount = rows.filter((r) => isTls(r.svc)).length;
-  const pqcCount = rows.filter((r) => r.status === 'good').length;
+  const tlsCount = pop.tls.length;
+  const count = (status, list = rows) => list.filter((r) => r.status === status).length;
   const tls13Count = rows.filter((r) => r.tls13).length;
-  const unknownCount = rows.filter((r) => r.status === 'unknown').length;
-  const hndl = k.hndl_exposed_assets?.value ?? 0;
+  const hndl = hndlCoverage(assets, k.hndl_exposed_assets?.value);
+  const hTile = hndlTile(hndl);
 
   const score = readiness.overall_suppressed ? null : readiness.overall_score;
+  const scored = scoredDimensionCount(dims);
+  const sortedDims = sortDimensions(dims);
 
-  const visible = svcFilter === 'all' ? rows : rows.filter((r) => r.status === svcFilter);
+  const appRows = appFilter ? rows.filter((r) => belongsToApp(r.svc, appFilter)) : rows;
+  const visible = svcFilter === 'all' ? appRows : appRows.filter((r) => r.status === svcFilter);
 
   const leafCerts = certs.filter((c) => !c.chain_role || c.chain_role === 'leaf');
+  const pqcCerts = leafCerts.filter(isPqcCertificate).length;
+
+  const showApp = (app) => {
+    updateView({ app, filter: 'all' });
+    document.getElementById('zd-qr-services')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   if (loading && !enterpriseData) return <Loading />;
 
   return (
     <div className="z-dash">
       <PageHeader
-        title="Quantum Readiness"
-        subtitle={<>Can your encrypted services resist future quantum attacks? · Last scan <span className="zd-mono">{lastScanLabel(enterpriseData, scans)}</span></>}
+        subtitle={<>Can your encrypted services resist future quantum attacks? · Results as of <span className="zd-mono">{lastScanLabel(enterpriseData, scans)}</span></>}
       >
         <button type="button" className="zd-btn-secondary" onClick={() => onNavigate?.('pqc_discovery')}>PQC details</button>
         <button type="button" className="zd-btn-primary" onClick={() => onNavigate?.('migration_roadmap')}>Migration roadmap</button>
@@ -134,121 +171,140 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
           value={score ?? '—'}
           unit={score != null ? '/ 100' : undefined}
           tone={scoreToneOf(score) === 'muted' ? undefined : scoreToneOf(score)}
-          foot={score != null ? 'Average of the areas below' : 'Not enough scan data yet'}
+          foot={score != null
+            ? `Average of the ${scored} of ${dims.length} areas with enough evidence`
+            : 'Not enough scan data yet'}
         />
         <StatTile
-          label="Quantum-safe key exchange"
-          value={pqcCount}
-          unit={`/ ${rows.length}`}
-          tone={pqcCount === 0 ? 'error' : pqcCount < rows.length ? 'warning' : 'success'}
-          foot="Services offering post-quantum key exchange"
-          onClick={() => setSvcFilter('good')}
+          label="PQC key exchange offered"
+          value={count('pqc')}
+          unit={`/ ${rows.length} encrypted services`}
+          tone={count('pqc') === 0 ? 'error' : count('pqc') < rows.length ? 'warning' : 'success'}
+          foot="Hybrid or pure ML-KEM seen in the handshake"
+          onClick={() => updateView({ filter: 'pqc', app: null })}
         />
         <StatTile
           label="TLS 1.3 support"
           value={tls13Count}
-          unit={`/ ${tlsCount}`}
+          unit={`/ ${tlsCount} TLS services`}
           tone={tls13Count < tlsCount ? 'warning' : 'success'}
-          foot="Required before PQC can be used"
+          foot="Required before PQC key exchange can be used"
           onClick={() => onNavigate?.('executive_dashboard')}
         />
         <StatTile
           label="Long-term data at risk"
-          value={hndl}
-          unit={hndl === 1 ? 'host' : 'hosts'}
-          tone={hndl > 0 ? 'error' : undefined}
-          foot="Data that must stay secret beyond the quantum horizon"
+          value={hTile.value}
+          unit={hTile.unit}
+          tone={hTile.tone}
+          foot={hTile.foot}
           onClick={() => onNavigate?.('hndl_assessment')}
         />
       </section>
+      <p className="zd-panel-hint zd-pop-note">
+        PQC key exchange protects session keys against "harvest now, decrypt later". It is not a full
+        migration: {pqcCerts} of {leafCerts.length} server certificates use a post-quantum key, and
+        signatures, stored keys and software elsewhere still need checking.
+      </p>
 
-      <Panel
-        title="Encrypted services"
-        hint="Classical key exchange (x25519, secp256r1, RSA) can be broken by a quantum computer. ML-KEM groups, alone or in a hybrid, are quantum-safe."
-        right={
-          <Segmented
-            value={svcFilter}
-            onChange={setSvcFilter}
-            options={[
-              ['all', `All ${rows.length}`],
-              ['good', `Quantum-safe ${pqcCount}`],
-              ['bad', `Vulnerable ${rows.filter((r) => r.status === 'bad').length}`],
-              ['unknown', `Not reported ${unknownCount}`],
-            ]}
-          />
-        }
-      >
-        <div className="zd-table-scroll">
-          <table className="zd-table">
-            <thead>
-              <tr>
-                <th scope="col">Endpoint</th>
-                <th scope="col" className="zd-center">TLS 1.3</th>
-                <th scope="col">Key exchange offered</th>
-                <th scope="col">Certificate key</th>
-                <th scope="col">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.length === 0 ? (
-                <tr><td colSpan={5} className="zd-empty">{rows.length ? 'Nothing in this filter.' : 'No encrypted services found yet.'}</td></tr>
-              ) : (
-                visible.map((r) => (
-                  <tr key={r.svc.id || r.svc.endpoint}>
-                    <td>
-                      <p className="zd-mono zd-strong">{r.svc.endpoint}</p>
-                      <p className="zd-cell-sub">{r.svc.application_name || '—'}</p>
-                    </td>
-                    <td className="zd-center">
-                      {isSsh(r.svc) ? <span className="zd-cell-sub">SSH</span> : r.tls13 ? <Tag tone="good">Yes</Tag> : <Tag tone="warn">No</Tag>}
-                    </td>
-                    <td>
-                      {r.groups.length ? (
-                        <div className="zd-tag-wrap">
-                          {r.groups.slice(0, 4).map((g) => (
-                            <Tag key={g} tone={isPqcGroup(g) ? 'good' : 'neutral'}>{g}</Tag>
-                          ))}
-                          {r.groups.length > 4 && <span className="zd-cell-sub">+{r.groups.length - 4} more</span>}
-                        </div>
-                      ) : (
-                        <span className="zd-cell-sub">{isTls(r.svc) && !r.tls13 ? 'No PQC possible without TLS 1.3' : 'Not reported by scanner'}</span>
-                      )}
-                    </td>
-                    <td>
-                      {r.cert ? (
-                        <span className="zd-mono">
-                          {r.cert.pk_algorithm}{r.cert.pk_bits ? ` ${r.cert.pk_bits}` : ''}
-                        </span>
-                      ) : (
-                        <span className="zd-cell-sub">—</span>
-                      )}
-                    </td>
-                    <td>
-                      {r.status === 'good' && <span className="zd-pill zd-pill-success">Quantum-safe</span>}
-                      {r.status === 'bad' && <span className="zd-pill zd-pill-error">Vulnerable</span>}
-                      {r.status === 'unknown' && <span className="zd-pill zd-pill-neutral">Not reported</span>}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
+      <div id="zd-qr-services">
+        <Panel
+          title="Encrypted services"
+          hint="Classical key exchange (x25519, secp256r1, RSA) can be broken by a quantum computer. ML-KEM groups, alone or in a hybrid, are quantum-safe."
+          right={
+            <Segmented
+              value={svcFilter}
+              onChange={(v) => updateView({ filter: v })}
+              options={[
+                ['all', `All ${appRows.length}`],
+                ['pqc', `PQC key exchange ${count('pqc', appRows)}`],
+                ['classical', `Classical only ${count('classical', appRows)}`],
+                ['unknown', `Not reported ${count('unknown', appRows)}`],
+              ]}
+            />
+          }
+        >
+          {(appFilter || svcFilter !== 'all') && (
+            <p className="zd-focus-bar" role="status">
+              <span>
+                {`Showing ${visible.length} encrypted service${visible.length === 1 ? '' : 's'}`}
+                {appFilter && <> of <strong>{appFilter}</strong></>}
+                {`${svcFilter !== 'all' ? ` that ${KEX_FILTER_LABEL[svcFilter]}` : ''}.`}
+              </span>
+              <button type="button" className="zd-link-btn" onClick={() => updateView({ filter: 'all', app: null })}>Show all</button>
+            </p>
+          )}
+          <div className="zd-table-scroll" tabIndex={0} role="region" aria-label="Encrypted services and their key exchange">
+            <table className="zd-table">
+              <thead>
+                <tr>
+                  <th scope="col">Endpoint</th>
+                  <th scope="col" className="zd-center">TLS 1.3</th>
+                  <th scope="col">Key exchange offered</th>
+                  <th scope="col">Certificate key</th>
+                  <th scope="col">Key exchange</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.length === 0 ? (
+                  <tr><td colSpan={5} className="zd-empty">{rows.length ? 'Nothing in this filter.' : 'No encrypted services found yet.'}</td></tr>
+                ) : (
+                  visible.map((r) => (
+                    <tr key={r.svc.id || r.svc.endpoint}>
+                      <td>
+                        <p className="zd-mono zd-strong">{r.svc.endpoint}</p>
+                        <p className="zd-cell-sub">{r.svc.application_name || '—'}</p>
+                      </td>
+                      <td className="zd-center">
+                        {isSsh(r.svc) ? <span className="zd-cell-sub">SSH</span> : r.tls13 ? <Tag tone="good">Yes</Tag> : <Tag tone="warn">No</Tag>}
+                      </td>
+                      <td>
+                        {r.groups.length ? (
+                          <div className="zd-tag-wrap">
+                            {r.groups.slice(0, 4).map((g) => (
+                              <Tag key={g} tone={isPqcGroup(g) ? 'good' : 'neutral'}>{g}</Tag>
+                            ))}
+                            {r.groups.length > 4 && <span className="zd-cell-sub">+{r.groups.length - 4} more</span>}
+                          </div>
+                        ) : (
+                          <span className="zd-cell-sub">{isTls(r.svc) && !r.tls13 ? 'No PQC possible without TLS 1.3' : 'Not reported by scanner'}</span>
+                        )}
+                      </td>
+                      <td>
+                        {r.cert ? (
+                          <span className="zd-mono">
+                            {r.cert.pk_algorithm}{r.cert.pk_bits ? ` ${r.cert.pk_bits}` : ''}
+                          </span>
+                        ) : (
+                          <span className="zd-cell-sub">—</span>
+                        )}
+                      </td>
+                      <td>
+                        {r.status === 'pqc' && <span className="zd-pill zd-pill-success">PQC offered</span>}
+                        {r.status === 'classical' && <span className="zd-pill zd-pill-error">Classical only</span>}
+                        {r.status === 'unknown' && <span className="zd-pill zd-pill-neutral">Not reported</span>}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      </div>
 
       <section className="zd-split-12">
-        <article className="zd-card-lg zd-col-7">
+        <article className="zd-card-lg zd-col-7 zd-card-compact">
           <header className="zd-card-head">
             <h2 className="zd-h2">By application</h2>
           </header>
-          <div className="zd-table-scroll">
+          <div className="zd-table-scroll" tabIndex={0} role="region" aria-label="Key exchange by application">
             <table className="zd-table zd-table-flat">
               <thead>
                 <tr>
                   <th scope="col">Application</th>
                   <th scope="col">Criticality</th>
-                  <th scope="col" className="zd-center">Encrypted services</th>
-                  <th scope="col" className="zd-center">Quantum-safe</th>
+                  <th scope="col">Data lifetime</th>
+                  <th scope="col" className="zd-center">PQC key exchange</th>
                   <th scope="col">Status</th>
                 </tr>
               </thead>
@@ -257,14 +313,21 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
                   <tr><td colSpan={5} className="zd-empty">No applications yet.</td></tr>
                 ) : (
                   apps.map((a) => {
-                    const appPqc = rows.filter((r) => r.svc.application_name === a.application && r.status === 'good').length;
-                    const [tone, label] = appStatus(a, appPqc);
+                    const c = appCounts(rows, a.application);
+                    const [tone, label] = appState(c);
+                    const life = a.confidentiality_lifetime && a.confidentiality_lifetime !== 'Unknown' ? a.confidentiality_lifetime : null;
                     return (
-                      <tr key={a.application}>
-                        <td className="zd-strong">{a.application}</td>
-                        <td>{a.criticality && a.criticality !== 'Unknown' ? a.criticality : '—'}</td>
-                        <td className="zd-center zd-tabular">{a.crypto_services_verified ?? 0}</td>
-                        <td className="zd-center zd-tabular">{appPqc}</td>
+                      <tr key={a.application} className={appFilter === a.application ? 'zd-row-selected' : undefined}>
+                        <td className="zd-strong">
+                          {c.encrypted > 0 ? (
+                            <button type="button" className="zd-link-btn" aria-pressed={appFilter === a.application} onClick={() => showApp(a.application)}>
+                              {a.application}
+                            </button>
+                          ) : a.application}
+                        </td>
+                        <td>{a.criticality && a.criticality !== 'Unknown' ? a.criticality : <span className="zd-cell-sub">Not set</span>}</td>
+                        <td>{life || <span className="zd-cell-sub">Not set</span>}</td>
+                        <td className="zd-center zd-tabular">{c.encrypted ? `${c.pqc} / ${c.encrypted}` : '—'}</td>
                         <td><Tag tone={tone}>{label}</Tag></td>
                       </tr>
                     );
@@ -273,25 +336,35 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
               </tbody>
             </table>
           </div>
+          <p className="zd-panel-hint">Click an application to list its services above. Counts: encrypted services that offer PQC key exchange / all its encrypted services.</p>
         </article>
 
-        <article className="zd-card-lg zd-col-5">
+        <article className="zd-card-lg zd-col-5 zd-card-compact">
           <header className="zd-card-head">
             <h2 className="zd-h2">Score by area</h2>
+            <span className="zd-panel-hint">Lowest first</span>
           </header>
           {dims.length === 0 ? (
             <p className="zd-empty-text">Run a scan to calculate the score.</p>
           ) : (
             <ul className="zd-dim-list">
-              {dims.map((d) => {
+              {sortedDims.map((d) => {
                 const s = d.suppressed ? null : d.score;
                 const tone = scoreToneOf(s);
+                const evidence = d.suppressed ? d.suppression_reason : d.summary;
                 return (
                   <li key={d.id}>
-                    <button type="button" className="zd-dim" onClick={() => onNavigate?.(DIMENSION_LINKS[d.id] || 'quantum_readiness')} title={d.suppressed ? d.suppression_reason : d.summary}>
+                    <button
+                      type="button"
+                      className="zd-dim"
+                      onClick={() => onNavigate?.(DIMENSION_LINKS[d.id] || 'quantum_readiness')}
+                      title={evidence || undefined}
+                      aria-describedby={evidence ? `zd-dim-ev-${d.id}` : undefined}
+                    >
                       <span className="zd-dim-name">{DIMENSION_NAMES[d.id] || d.title}</span>
-                      <span className={`zd-dim-score zd-tone-${tone}`}>{s ?? 'No data'}</span>
+                      <span className={`zd-dim-score zd-tone-${tone}`}>{s ?? 'Not scored'}</span>
                       <Meter value={s ?? 0} tone={tone} />
+                      {evidence && <span className="zd-dim-ev" id={`zd-dim-ev-${d.id}`}>{evidence}</span>}
                     </button>
                   </li>
                 );
@@ -303,9 +376,9 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
 
       <Panel
         title="Certificates"
-        hint="RSA and ECC certificate keys are not quantum-safe; ML-DSA and SLH-DSA keys are. RSA below 2048 bits is already weak today."
+        hint={`RSA and ECC certificate keys are not quantum-safe; ML-DSA and SLH-DSA keys are (${pqcCerts} of ${leafCerts.length} here). RSA below 2048 bits is already weak today.`}
       >
-        <div className="zd-table-scroll">
+        <div className="zd-table-scroll" tabIndex={0} role="region" aria-label="Server certificates">
           <table className="zd-table">
             <thead>
               <tr>
@@ -360,12 +433,30 @@ const STATUS_BUCKET = portBucket;
 
 const BUCKET_TONE = { checked: 'good', plain: 'warn', unchecked: 'neutral' };
 
+function SegmentBar({ label, total, segments }) {
+  const shown = segments.filter((s) => s.n > 0);
+  return (
+    <figure className="zd-seg-figure">
+      <figcaption className="zd-sr-only">{`${label}: ${segments.map((s) => `${s.label} ${s.n}`).join(', ')}, total ${total}.`}</figcaption>
+      <div className="zd-stack-bar" aria-hidden="true">
+        {shown.map((s) => <div key={s.label} style={{ width: share(s.n, total), background: s.color }} title={`${s.label}: ${s.n} of ${total}`} />)}
+      </div>
+      <div className="zd-legend" aria-hidden="true">
+        {segments.map((s) => <span key={s.label}><i style={{ background: s.color }} />{s.label} {s.n} of {total}</span>)}
+      </div>
+    </figure>
+  );
+}
+
 export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], loading, onNavigate }) {
   const [hostQuery, setHostQuery] = useState('');
   // A link from another dashboard (e.g. a key finding) can ask for one list.
   const [requestedList] = useState(() => takeCoverageList());
   const [gapFilter, setGapFilter] = useState(requestedList || 'unchecked');
+  const [reasonFilter, setReasonFilter] = useState(null);
+  const [confirming, setConfirming] = useState(null);
   const [busy, setBusy] = useState({});
+  const [queued, setQueued] = useState({});
 
   const k = enterpriseData?.kpis || {};
   const assets = Array.isArray(enterpriseData?.assets) ? enterpriseData.assets : [];
@@ -383,6 +474,7 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
   // Per-application rows use every record; page totals count each endpoint once.
   const pop = useMemo(() => portPopulation(services), [services]);
   const { checked, plain, unchecked } = pop;
+  const cov = coverageMath(pop);
 
   useEffect(() => {
     if (requestedList) document.getElementById('zd-coverage-gaps')?.scrollIntoView({ block: 'start' });
@@ -390,8 +482,6 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
 
   const hostsTotal = k.discovered_assets?.value ?? assets.length;
   const hostsScanned = k.assessed_assets?.value ?? assets.filter((a) => a.is_assessed).length;
-  const coverageDenom = checked.length + unchecked.length;
-  const coveragePct = pct(checked.length, coverageDenom);
 
   const byApp = useMemo(() => {
     const m = new Map();
@@ -416,18 +506,21 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
       .sort((x, y) => String(x.host).localeCompare(String(y.host), undefined, { numeric: true }));
   }, [assets, hostQuery]);
 
-  const gaps = gapFilter === 'plain' ? plain : unchecked;
+  const listAll = gapFilter === 'plain' ? plain : unchecked;
+  const groups = reasonGroups(listAll, uncheckedReason);
+  const gaps = reasonFilter ? listAll.filter((s) => uncheckedReason(s) === reasonFilter) : listAll;
+  const pickList = (v) => { setGapFilter(v); setReasonFilter(null); setConfirming(null); };
 
+  // Re-scan queues a real scan, so it takes two clicks: "Re-scan…" then "Queue scan".
   const rescan = async (s) => {
+    setConfirming(null);
     setBusy((b) => ({ ...b, [s.endpoint]: true }));
     try {
-      const res = await apiFetch('/api/enterprise/reassess', {
-        method: 'POST',
-        body: JSON.stringify({ host: s.address, port: s.port, application: s.application_name }),
-      });
+      const res = await apiFetch('/api/enterprise/reassess', { method: 'POST', body: JSON.stringify(rescanPayload(s)) });
+      setQueued((q) => ({ ...q, [s.endpoint]: res.scan_id }));
       toast.success(`Re-scan queued for ${s.endpoint} (job ${res.scan_id}).`);
     } catch (err) {
-      toast.error(`Could not queue re-scan for ${s.endpoint}: ${err.message}`);
+      toast.error(`Could not queue re-scan for ${s.endpoint}: ${rescanError(err)}`);
     } finally {
       setBusy((b) => ({ ...b, [s.endpoint]: false }));
     }
@@ -435,54 +528,74 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
 
   if (loading && !enterpriseData) return <Loading />;
 
-  const bar = (n) => `${pop.ports.length ? (n / pop.ports.length) * 100 : 0}%`;
+  const C = { ok: 'var(--zd-success)', plain: 'var(--zd-warning)', none: 'var(--zd-outline)' };
 
   return (
     <div className="z-dash">
       <PageHeader
-        title="Assessment Coverage"
-        subtitle={<>What was scanned and what still needs checking · Last scan <span className="zd-mono">{lastScanLabel(enterpriseData, scans)}</span></>}
+        subtitle={<>What was scanned and what still needs checking · Results as of <span className="zd-mono">{lastScanLabel(enterpriseData, scans)}</span></>}
       >
         <button type="button" className="zd-btn-secondary" onClick={() => onNavigate?.('scan_history')}>Scan history</button>
         <button type="button" className="zd-btn-primary" onClick={() => onNavigate?.('scan_jobs')}>Run scan</button>
       </PageHeader>
 
       <section className="zd-kpi-grid zd-kpi-grid-5" aria-label="Summary">
-        <StatTile label="Hosts scanned" value={hostsScanned} unit={`/ ${hostsTotal}`} foot={`${hostsTotal - hostsScanned} not scanned yet`} />
-        <StatTile label="Open ports" value={pop.ports.length} foot="Found on scanned hosts" />
-        <StatTile label="Encryption checked" value={checked.length} tone="success" foot="TLS / SSH verified" />
-        <StatTile label="Plain HTTP" value={plain.length} tone={plain.length ? 'warning' : undefined} foot="No encryption on port" onClick={() => setGapFilter('plain')} />
-        <StatTile label="Could not check" value={unchecked.length} tone={unchecked.length ? 'error' : undefined} foot="Needs follow-up" onClick={() => setGapFilter('unchecked')} />
+        <StatTile label="Hosts scanned" value={hostsScanned} unit={`/ ${hostsTotal} hosts`} foot={`${hostsTotal - hostsScanned} not scanned yet`} />
+        <StatTile label="Open ports" value={cov.all} foot={`On scanned hosts; each host:port once`} />
+        <StatTile label="Encryption verified" value={cov.verified} unit={`/ ${cov.eligible} ports`} tone="success" foot="TLS / SSH read, of ports that use or should use it" />
+        <StatTile label="Plain HTTP" value={cov.plain} unit={`/ ${cov.all} open ports`} tone={cov.plain ? 'warning' : undefined} foot="Answered without encryption" onClick={() => pickList('plain')} />
+        <StatTile label="Could not check" value={cov.unchecked} unit={`/ ${cov.eligible} ports`} tone={cov.unchecked ? 'error' : undefined} foot="Reason listed below" onClick={() => pickList('unchecked')} />
       </section>
 
-      <article className="zd-card-lg">
-        <header className="zd-card-head">
-          <div>
-            <h2 className="zd-h2">Encryption coverage {coveragePct}%</h2>
-            <p className="zd-panel-hint">
-              {checked.length} of {coverageDenom} ports that should be encrypted were checked. Plain HTTP ports are listed separately.
-            </p>
-          </div>
-        </header>
-        <div className="zd-stack-bar">
-          {checked.length > 0 && <div style={{ width: bar(checked.length), background: 'var(--zd-success)' }} title={`Checked: ${checked.length}`} />}
-          {plain.length > 0 && <div style={{ width: bar(plain.length), background: 'var(--zd-warning)' }} title={`Plain HTTP: ${plain.length}`} />}
-          {unchecked.length > 0 && <div style={{ width: bar(unchecked.length), background: 'var(--zd-outline)' }} title={`Could not check: ${unchecked.length}`} />}
-        </div>
-        <div className="zd-legend">
-          <span><i style={{ background: 'var(--zd-success)' }} />Checked ({checked.length})</span>
-          <span><i style={{ background: 'var(--zd-warning)' }} />Plain HTTP ({plain.length})</span>
-          <span><i style={{ background: 'var(--zd-outline)' }} />Could not check ({unchecked.length})</span>
-        </div>
-      </article>
+      <section className="zd-split-12">
+        <article className="zd-card-lg zd-col-6 zd-card-compact">
+          <header className="zd-card-head">
+            <div>
+              <h2 className="zd-h2">Encryption coverage {cov.pct == null ? '—' : `${cov.pct}%`}</h2>
+              <p className="zd-panel-hint">
+                {cov.eligible === 0
+                  ? 'No ports that use or should use encryption yet.'
+                  : `${cov.verified} of ${cov.eligible} ports that use or should use encryption were verified. The ${cov.plain} plain HTTP ports are not part of this figure.`}
+              </p>
+            </div>
+          </header>
+          <SegmentBar
+            label="Encryption coverage"
+            total={cov.eligible}
+            segments={[
+              { label: 'Verified', n: cov.verified, color: C.ok },
+              { label: 'Could not check', n: cov.unchecked, color: C.none },
+            ]}
+          />
+        </article>
+
+        <article className="zd-card-lg zd-col-6 zd-card-compact">
+          <header className="zd-card-head">
+            <div>
+              <h2 className="zd-h2">All {cov.all} open ports</h2>
+              <p className="zd-panel-hint">How every open port answered. Adds up to {cov.all}.</p>
+            </div>
+          </header>
+          <SegmentBar
+            label="All open ports"
+            total={cov.all}
+            segments={[
+              { label: 'Verified', n: cov.verified, color: C.ok },
+              { label: 'Plain HTTP', n: cov.plain, color: C.plain },
+              { label: 'Could not check', n: cov.unchecked, color: C.none },
+            ]}
+          />
+        </article>
+      </section>
 
       <div id="zd-coverage-gaps">
       <Panel
         title="Ports that need attention"
+        hint="Grouped by reason. Re-scan asks for confirmation and queues one new scan; choosing a list or reason never starts a scan."
         right={
           <Segmented
             value={gapFilter}
-            onChange={setGapFilter}
+            onChange={pickList}
             options={[
               ['unchecked', `Could not check ${unchecked.length}`],
               ['plain', `Plain HTTP ${plain.length}`],
@@ -490,31 +603,61 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
           />
         }
       >
-        <div className="zd-table-scroll">
-          <table className="zd-table">
+        {groups.length > 0 && (
+          <div className="zd-reason-row" role="group" aria-label="Filter by reason">
+            <button type="button" className={`zd-reason ${reasonFilter ? '' : 'is-active'}`} aria-pressed={!reasonFilter} onClick={() => setReasonFilter(null)}>
+              All reasons <b>{listAll.length}</b>
+            </button>
+            {groups.map((g) => (
+              <button key={g.reason} type="button" className={`zd-reason ${reasonFilter === g.reason ? 'is-active' : ''}`} aria-pressed={reasonFilter === g.reason} onClick={() => setReasonFilter(g.reason)}>
+                {g.reason} <b>{g.count}</b>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="zd-table-scroll" tabIndex={0} role="region" aria-label="Ports that need attention">
+          <table className="zd-table zd-gap-table">
             <thead>
               <tr>
                 <th scope="col">Endpoint</th>
                 <th scope="col">Application</th>
                 <th scope="col">Service</th>
                 <th scope="col">Reason</th>
-                <th scope="col" style={{ textAlign: 'right' }}>Action</th>
+                <th scope="col">Last seen</th>
+                <th scope="col" style={{ textAlign: 'right' }}>Follow-up</th>
               </tr>
             </thead>
             <tbody>
               {gaps.length === 0 ? (
-                <tr><td colSpan={5} className="zd-empty">Nothing here.</td></tr>
+                <tr><td colSpan={6} className="zd-empty">{listAll.length ? 'Nothing for this reason.' : gapFilter === 'plain' ? 'No plain HTTP ports.' : 'Every port that should be encrypted was checked.'}</td></tr>
               ) : (
                 gaps.map((s) => (
                   <tr key={s.id || s.endpoint}>
                     <td className="zd-mono zd-strong">{s.endpoint}</td>
                     <td>{s.application_name || '—'}</td>
                     <td className="zd-mono">{s.detected_protocol || '—'}</td>
-                    <td title={s.limitations || ''}>{uncheckedReason(s)}</td>
+                    <td>
+                      {uncheckedReason(s)}
+                      {s.limitations && <p className="zd-cell-sub">{s.limitations}</p>}
+                    </td>
+                    <td className="zd-mono">
+                      {shortDate(s.last_observed)}
+                      {s.scan_id && <p className="zd-cell-sub">{s.scan_id}</p>}
+                    </td>
                     <td style={{ textAlign: 'right' }}>
-                      <button type="button" className="zd-link-btn" disabled={busy[s.endpoint]} onClick={() => rescan(s)}>
-                        {busy[s.endpoint] ? 'Queuing…' : 'Re-scan'}
-                      </button>
+                      {queued[s.endpoint] ? (
+                        <span className="zd-cell-sub" role="status">Queued as {queued[s.endpoint]}</span>
+                      ) : confirming === s.endpoint ? (
+                        <span className="zd-confirm" role="group" aria-label={`Confirm re-scan of ${s.endpoint}`}>
+                          <span className="zd-cell-sub">Queue a new scan of {s.endpoint}?</span>
+                          <button type="button" className="zd-link-btn" onClick={() => rescan(s)}>Queue scan</button>
+                          <button type="button" className="zd-link-btn zd-link-muted" onClick={() => setConfirming(null)}>Cancel</button>
+                        </span>
+                      ) : (
+                        <button type="button" className="zd-link-btn" disabled={busy[s.endpoint]} onClick={() => setConfirming(s.endpoint)}>
+                          {busy[s.endpoint] ? 'Queuing…' : 'Re-scan…'}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -525,17 +668,17 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
       </Panel>
       </div>
 
-      <Panel title="By application">
-        <div className="zd-table-scroll">
+      <Panel title="By application" hint="Coverage per application = verified / (verified + could not check), counted on that application's own ports.">
+        <div className="zd-table-scroll" tabIndex={0} role="region" aria-label="Coverage by application">
           <table className="zd-table">
             <thead>
               <tr>
                 <th scope="col">Application</th>
                 <th scope="col" className="zd-center">Hosts scanned</th>
-                <th scope="col" className="zd-center">Checked</th>
+                <th scope="col" className="zd-center">Verified</th>
                 <th scope="col" className="zd-center">Plain HTTP</th>
                 <th scope="col" className="zd-center">Could not check</th>
-                <th scope="col" style={{ width: 200 }}>Coverage</th>
+                <th scope="col" style={{ width: 220 }}>Coverage</th>
               </tr>
             </thead>
             <tbody>
@@ -554,11 +697,11 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
                       <td className="zd-center zd-tabular">{r.unchecked}</td>
                       <td>
                         {none ? (
-                          <span className="zd-cell-sub">No encrypted ports</span>
+                          <span className="zd-cell-sub">No ports that use encryption</span>
                         ) : (
                           <div className="zd-meter-row">
                             <Meter value={p} tone={p >= 80 ? 'success' : p >= 50 ? 'warning' : 'error'} />
-                            <span className="zd-tabular">{p}%</span>
+                            <span className="zd-tabular">{p}% <span className="zd-cell-sub">({r.checked}/{r.checked + r.unchecked})</span></span>
                           </div>
                         )}
                       </td>
@@ -578,12 +721,13 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
             type="search"
             className="zd-search"
             placeholder="Search host, application…"
+            aria-label="Search hosts"
             value={hostQuery}
             onChange={(e) => setHostQuery(e.target.value)}
           />
         }
       >
-        <div className="zd-table-scroll">
+        <div className="zd-table-scroll" tabIndex={0} role="region" aria-label="Hosts">
           <table className="zd-table">
             <thead>
               <tr>

@@ -1253,3 +1253,24 @@
 /* TLS check table: keep columns readable on small screens; the table scrolls inside its panel. */
 .z-dash #zd-protocols .zd-table { min-width: 960px; }
 .z-dash #zd-protocols .zd-table-scroll:focus-visible { outline: 2px solid var(--zd-primary); outline-offset: -2px; }
+
+/* Quantum Readiness (PAGE-002) */
+.z-dash .zd-dim-ev { grid-column: 1 / -1; font-size: 12px; line-height: 1.4; color: var(--zd-on-surface-variant); }
+.z-dash .zd-row-selected td { background: var(--zd-surface-container); }
+.z-dash #zd-qr-services .zd-table { min-width: 760px; }
+.z-dash .zd-table-scroll[role="region"]:focus-visible { outline: 2px solid var(--zd-primary); outline-offset: -2px; }
+.z-dash td .zd-link-btn { text-align: left; }
+
+/* Assessment Coverage (PAGE-003) */
+.z-dash .zd-seg-figure { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.z-dash .zd-reason-row { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 22px 14px; }
+.z-dash .zd-reason {
+  border: 1px solid var(--zd-outline-variant); background: var(--zd-surface); color: var(--zd-on-surface);
+  border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.z-dash .zd-reason b { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.z-dash .zd-reason.is-active { border-color: var(--zd-primary); background: var(--zd-surface-container); font-weight: 600; }
+.z-dash .zd-reason:focus-visible { outline: 2px solid var(--zd-primary); outline-offset: 2px; }
+.z-dash .zd-confirm { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 10px; }
+.z-dash .zd-link-muted { color: var(--zd-on-surface-variant); }
+.z-dash .zd-gap-table { min-width: 860px; }

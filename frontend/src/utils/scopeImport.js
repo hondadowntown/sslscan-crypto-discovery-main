@@ -13,6 +13,7 @@ import {
   HOSTING_PLATFORMS,
   NETWORK_DEVICE_TYPES,
 } from './uiHelpers.js';
+import { checkPorts, checkTarget } from './scopeValidation.js';
 
 export const CSV_COLUMNS = [
   'application_name', 'environment', 'deployment_model', 'application_criticality', 'data_classification',
@@ -131,11 +132,12 @@ export function rowsFromFile(name, text) {
   return parseCsv(text);
 }
 
-const TARGET_RE = /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})(?:\.[A-Za-z0-9-]{1,63})*|\d{1,3}(?:\.\d{1,3}){3}(?:\/\d{1,2})?|\[?[0-9a-fA-F:]+\]?)$/;
-
-// Validates the rows and groups them into scopes. Returns { scopes, errors }.
+// Validates the rows and groups them into scopes. Targets follow the same rules as the form
+// (utils/scopeValidation.js). A target listed twice for one application is kept once and
+// reported in duplicates, not in errors. Returns { scopes, errors, duplicates }.
 export function buildImport(rows) {
   const errors = [];
+  const duplicates = [];
   const byApp = new Map();
   for (const r of rows) {
     const where = `Row ${r._row}`;
@@ -150,15 +152,17 @@ export function buildImport(rows) {
       const per = pick('confidentiality_period', r.confidentiality_period, 'Unknown');
       [env, dep, crit, cls, per].forEach((x) => x.error && errors.push(`${where}: ${x.error}.`));
       s = { application_name: app, environment: env.value, deployment_model: dep.value, application_criticality: crit.value,
-        data_classification: cls.value, confidentiality_period: per.value, targets: [], seen: new Set() };
+        data_classification: cls.value, confidentiality_period: per.value, targets: [], seen: new Map() };
       byApp.set(app.toLowerCase(), s);
     }
     const target = String(r.target || r.ip_address || r.hostname || '').trim().replace(/^https?:\/\//i, '').replace(/\/$/, '');
     if (!target) { errors.push(`${where}: target is empty.`); continue; }
-    if (!TARGET_RE.test(target)) { errors.push(`${where}: "${target}" is not an IP, host name or subnet.`); continue; }
-    if (s.seen.has(target.toLowerCase())) { errors.push(`${where}: ${target} is listed twice for ${app}; kept once.`); continue; }
-    s.seen.add(target.toLowerCase());
-    const isSubnet = /\/\d{1,2}$/.test(target);
+    const check = checkTarget(target);
+    if (!check.ok) { errors.push(`${where}: ${check.error}`); continue; }
+    const seenKey = target.toLowerCase();
+    if (s.seen.has(seenKey)) { duplicates.push({ row: r._row, target, application_name: app, first: s.seen.get(seenKey) }); continue; }
+    s.seen.set(seenKey, r._row);
+    const isSubnet = check.kind === 'subnet';
     const type = pick('asset_type', r.asset_type, 'Auto-detect');
     const host = pick('hosting_platform', r.hosting_platform, 'On-premises');
     if (type.error) errors.push(`${where}: ${type.error}.`);
@@ -176,7 +180,9 @@ export function buildImport(rows) {
     }
     if (r.dns_zone && assetType === 'DNS Server') typeParams.dns_zone = String(r.dns_zone).trim();
     if (r.jwks_url && assetType === 'API Gateway') typeParams.jwks_url = String(r.jwks_url).trim();
-    const typed = String(r.ports ?? '').split(/[\s,;|]+/).map(Number).filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535);
+    const portCheck = checkPorts(String(r.ports ?? '').replace(/\|/g, ','));
+    if (portCheck.invalid.length && !isSubnet) errors.push(`${where}: ${portCheck.error} Left out.`);
+    const typed = portCheck.ports;
     const defaults = typeParams.db_engine ? DB_ENGINE_PORTS[typeParams.db_engine] : ASSET_TYPE_PROFILES[assetType]?.ports || [];
     const ports = isSubnet ? [] : [...new Set(typed.length ? typed : defaults)];
     s.targets.push({
@@ -185,7 +191,7 @@ export function buildImport(rows) {
     });
   }
   const scopes = [...byApp.values()].filter((s) => s.targets.length).map(({ seen, ...s }) => s);
-  return { scopes, errors };
+  return { scopes, errors, duplicates };
 }
 
 const ENGINES = ['tls_handshake', 'x509_certificates', 'pqc_groups', 'service_banners'];
