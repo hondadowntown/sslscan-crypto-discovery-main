@@ -293,6 +293,8 @@ export default function App() {
   const [loginError, setLoginError] = useState('');
   // 'pending' while asking the backend for an automatic session, 'on' if it gave one, 'off' if not.
   const [autoLogin, setAutoLogin] = useState(getAdminToken() ? 'off' : 'pending');
+  // Role the server returned at sign-in (login or auto-session); null after a page reload. A cue only: the server checks every request.
+  const [sessionRole, setSessionRole] = useState(null);
 
   const [overview, setOverview] = useState(null);
   const [scans, setScans] = useState([]);
@@ -457,6 +459,7 @@ export default function App() {
       setAdminToken('');
       setAdminTokenInput('');
       setIsAuthenticated(false);
+      setSessionRole(null);
       setAutoLogin('pending'); // try an automatic session again before showing the login form
     };
     const onHash = () => { setTab(getTabFromHash()); setInspectId(getInspectIdFromHash()); };
@@ -543,6 +546,7 @@ export default function App() {
         setAdminToken(res.token);
         setAdminTokenInput(res.token);
         setLoginForm({ username: res.actor || 'admin', password: '' });
+        setSessionRole(res.role || null);
         setIsAuthenticated(true);
         setAutoLogin('on');
       })
@@ -599,6 +603,7 @@ export default function App() {
       setAdminToken(res.token);
       setAdminTokenInput(res.token);
       setIsAuthenticated(true);
+      setSessionRole(res.role || null);
       setLoginForm({ username: res.actor || 'admin', password: '' });
     } catch (err) {
       setLoginError(err.message);
@@ -614,6 +619,7 @@ export default function App() {
     setAdminToken('');
     setAdminTokenInput('');
     setIsAuthenticated(false);
+    setSessionRole(null);
     setShowAccountDrawer(false);
   }
 
@@ -1599,12 +1605,17 @@ export default function App() {
         {tab === 'reporting' && (
           <ProgressReportingPage
             assets={assets}
+            assetsLoad={assetsLoad}
             savedScopes={savedScopes}
+            scopesLoad={scopesLoad}
             scans={scans}
+            scansLoad={scansLoad}
             risks={risks}
+            risksLoad={risksLoad}
             workers={workers}
             setMessage={setMessage}
             inspectScan={inspectScan}
+            navigate={navigate}
           />
         )}
 
@@ -1643,14 +1654,18 @@ export default function App() {
           <AdminConsolePage
             section={tab === 'roles' ? 'users' : tab}
             savedScopes={savedScopes}
+            scopesLoad={scopesLoad}
             scans={scans}
             assets={assets}
             workers={workers}
             theme={theme}
             setTheme={setTheme}
             username={loginForm.username}
+            sessionRole={sessionRole}
             setMessage={setMessage}
             navigate={navigate}
+            enterpriseData={enterpriseDashboard}
+            dashboardLoad={dashboardLoad}
             onRefresh={loadEnterpriseDashboard}
           />
         )}

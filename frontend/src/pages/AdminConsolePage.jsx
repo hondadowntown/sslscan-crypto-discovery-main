@@ -3,6 +3,11 @@ import { apiFetch } from '../api.js';
 import { isScannerOnline as isOnline } from '../utils/uiHelpers.js';
 import { fmtDate } from '../utils/scopeView.js';
 import { getNotifyPrefs, setNotifyPrefs } from '../utils/notifyPrefs.js';
+import OrganizationSettings from '../components/OrganizationSettings.jsx';
+import UsersSettings from '../components/UsersSettings.jsx';
+import GroupsSettings from '../components/GroupsSettings.jsx';
+import PoliciesBrowser from '../components/PoliciesBrowser.jsx';
+import MethodologySettings from '../components/MethodologySettings.jsx';
 
 export const ADMIN_SECTIONS = [
   { id: 'admin_org', label: 'Organization', about: 'Who this workspace belongs to and what it holds.' },
@@ -20,49 +25,10 @@ export const ADMIN_SECTIONS = [
   { id: 'settings', label: 'System Settings', about: 'Appearance and the state of the server.' },
 ];
 
-const ROLES = [
-  { id: 'admin', name: 'Admin', about: 'Everything, including users, scanners and settings.' },
-  { id: 'architect', name: 'Architect', about: 'Scopes, scans, CBOM import, compliance and migration plans.' },
-  { id: 'analyst', name: 'Analyst', about: 'Scopes, scans, warnings and migration tasks.' },
-  { id: 'auditor', name: 'Auditor', about: 'Read only, plus audit logs and report export.' },
-  { id: 'executive', name: 'Executive', about: 'Read only, plus report export.' },
-];
-
-// Same matrix the server enforces (backend/src/services/securityGuard.js).
-const ROLE_PERMS = {
-  admin: ['*'],
-  architect: ['read:all', 'write:assessments', 'write:scans', 'write:assets_verify', 'write:cbom_ingest', 'write:hndl', 'write:agility_vendor', 'write:compliance_validate', 'write:migration_tasks', 'write:warnings', 'export:reports'],
-  analyst: ['read:all', 'write:assessments', 'write:scans', 'write:assets_verify', 'write:warnings', 'write:migration_tasks', 'export:reports'],
-  auditor: ['read:all', 'read:audit', 'export:reports'],
-  executive: ['read:all', 'export:reports'],
-};
-
-const PERMS = [
-  ['read:all', 'View dashboards, inventory and risks'],
-  ['write:assessments', 'Create and edit scopes'],
-  ['write:scans', 'Start and stop scans'],
-  ['write:assets_verify', 'Verify assets'],
-  ['write:cbom_ingest', 'Import CBOM files'],
-  ['write:hndl', 'Edit data lifetime (HNDL)'],
-  ['write:compliance_validate', 'Turn compliance frameworks on/off'],
-  ['write:migration_tasks', 'Update migration tasks'],
-  ['write:warnings', 'Triage scan warnings'],
-  ['read:audit', 'Read audit logs'],
-  ['export:reports', 'Export reports'],
-  ['admin', 'Users, scanners and settings'],
-];
-
-const can = (role, perm) => (ROLE_PERMS[role] || []).includes('*') || (ROLE_PERMS[role] || []).includes(perm);
+// Roles, permissions and the matrix live in utils/usersView.js (PAGE-027).
 
 const SEV_ORDER = { Critical: 0, High: 1, Medium: 2, Low: 3, Info: 4 };
 const sevClass = (s) => `adx-sev adx-sev-${String(s || 'info').toLowerCase()}`;
-
-const AXIS_LABEL = {
-  classical_security: 'Classical security',
-  quantum_vulnerability: 'Quantum risk',
-  pqc_capability_implementation: 'PQC capability',
-  compliance: 'Certificates & compliance',
-};
 
 // Fixes for the scanner's own rule ids (the policy rules carry their own).
 const SCANNER_FIXES = {
@@ -143,335 +109,33 @@ function Stat({ label, value, sub }) {
 /* ------------------------------------------------------------------ */
 /* 1. Organization                                                    */
 /* ------------------------------------------------------------------ */
+// PAGE-026: profile and data governance live in components/OrganizationSettings.jsx.
 function OrganizationSection({ ctx }) {
-  const orgs = useApi('/api/enterprise/organizations');
-  const users = useApi('/api/enterprise/users');
-  const org = (orgs.data || [])[0];
-  const [form, setForm] = useState(null);
-  const [ret, setRet] = useState(null);
-  const [saving, setSaving] = useState('');
-
-  useEffect(() => {
-    if (org) {
-      setForm({ name: org.name || '', industry: org.industry || '', country: org.country || '' });
-      setRet({ residency_region: org.residency_region || 'KSA-Riyadh', retention_days: org.retention_days || 365 });
-    }
-  }, [org]);
-
-  if (!org || !form) return <section className="esx-card esx-grow"><Loading state={orgs} /></section>;
-
-  const hosts = new Set((ctx.assets || []).filter((a) => !String(a.host || '').includes('/')).map((a) => a.host)).size;
-  const saveOrg = async () => {
-    setSaving('org');
-    try {
-      await apiFetch(`/api/enterprise/organizations/${org.id}`, { method: 'PUT', body: JSON.stringify(form) });
-      ctx.setMessage?.({ type: 'ok', text: 'Organization saved.' });
-      orgs.reload();
-    } catch (err) {
-      ctx.setMessage?.({ type: 'error', text: err.message });
-    } finally { setSaving(''); }
-  };
-  const saveRet = async () => {
-    setSaving('ret');
-    try {
-      await apiFetch('/api/enterprise/residency-retention', {
-        method: 'PUT',
-        body: JSON.stringify({ ...ret, backup_policy: org.backup_policy_json ? JSON.parse(org.backup_policy_json) : undefined }),
-      });
-      ctx.setMessage?.({ type: 'ok', text: 'Data location and retention saved.' });
-      orgs.reload();
-    } catch (err) {
-      ctx.setMessage?.({ type: 'error', text: err.message });
-    } finally { setSaving(''); }
-  };
-
-  return (
-    <div className="adx-grid-2">
-      <div className="esx-col">
-        <section className="esx-card">
-          <div className="esx-head"><h3>Organization details</h3><span className="esx-pill">ID {org.id}</span></div>
-          <div className="esx-body">
-            <label className="esx-field"><span>Name</span><input type="text" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-            <div className="adx-row-2">
-              <label className="esx-field"><span>Industry</span><input type="text" value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })} /></label>
-              <label className="esx-field"><span>Country</span><input type="text" value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} /></label>
-            </div>
-            <p className="esx-muted esx-note">Created {fmtDate(org.created_at)}. The name is used in reports.</p>
-          </div>
-          <div className="esx-foot adx-foot"><button type="button" className="esx-btn-primary" disabled={saving === 'org' || !form.name.trim()} onClick={saveOrg}>{saving === 'org' ? 'Saving…' : 'Save details'}</button></div>
-        </section>
-        <section className="esx-card">
-          <div className="esx-head"><h3>Data location &amp; retention</h3></div>
-          <div className="esx-body">
-            <div className="adx-row-2">
-              <label className="esx-field"><span>Data location</span>
-                <select value={ret.residency_region} onChange={(e) => setRet({ ...ret, residency_region: e.target.value })}>
-                  {['KSA-Riyadh', 'UAE-Dubai', 'EU-Frankfurt', 'US-East', 'Customer-On-Premises'].map((r) => <option key={r}>{r}</option>)}
-                </select>
-              </label>
-              <label className="esx-field"><span>Keep scan data (days)</span>
-                <input type="text" inputMode="numeric" value={ret.retention_days} onChange={(e) => setRet({ ...ret, retention_days: e.target.value.replace(/\D/g, '') })} />
-              </label>
-            </div>
-            <p className="esx-muted esx-note">Recorded for reports and audits (30–3650 days). Old data is not deleted automatically in this version.</p>
-          </div>
-          <div className="esx-foot adx-foot"><button type="button" className="esx-btn-ghost" disabled={saving === 'ret'} onClick={saveRet}>{saving === 'ret' ? 'Saving…' : 'Save'}</button></div>
-        </section>
-      </div>
-      <section className="esx-card">
-        <div className="esx-head"><h3>What this organization holds</h3></div>
-        <div className="adx-stats">
-          <Stat label="Applications" value={(ctx.savedScopes || []).length} />
-          <Stat label="Hosts found" value={hosts} />
-          <Stat label="Scans" value={(ctx.scans || []).length} />
-          <Stat label="Scanners" value={(ctx.workers || []).length} sub={`${(ctx.workers || []).filter(isOnline).length} connected`} />
-          <Stat label="Users" value={(users.data || []).length} />
-        </div>
-        <div className="arx-table adx-table">
-          <table>
-            <thead><tr><th>Application</th><th>Environment</th><th>Targets</th><th>Created</th></tr></thead>
-            <tbody>
-              {(ctx.savedScopes || []).map((s) => (
-                <tr key={s.id}><td><strong>{s.application_name}</strong></td><td>{s.environment || '—'}</td><td>{s.target_count ?? (s.items || []).length}</td><td>{fmtDate(s.created_at)}</td></tr>
-              ))}
-              {!(ctx.savedScopes || []).length && <tr><td colSpan={4} className="esx-muted">No applications yet. Create one in Engagement &amp; Scope.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </div>
-  );
+  return <OrganizationSettings ctx={ctx} />;
 }
 
 /* ------------------------------------------------------------------ */
 /* 2. Users & Permissions                                             */
 /* ------------------------------------------------------------------ */
+// PAGE-027: create account and change role live in components/UsersSettings.jsx.
 function UsersSection({ ctx }) {
-  const users = useApi('/api/enterprise/users');
-  const [form, setForm] = useState({ username: '', password: '', role: 'analyst' });
-  const [saving, setSaving] = useState(false);
-  const list = users.data || [];
-  const counts = ROLES.reduce((m, r) => ({ ...m, [r.id]: list.filter((u) => String(u.role).toLowerCase() === r.id).length }), {});
-  const valid = form.username.trim().length >= 3 && form.password.length >= 8;
-
-  const add = async () => {
-    setSaving(true);
-    try {
-      await apiFetch('/api/enterprise/users', { method: 'POST', body: JSON.stringify({ ...form, username: form.username.trim() }) });
-      ctx.setMessage?.({ type: 'ok', text: `User ${form.username.trim()} saved as ${form.role}.` });
-      setForm({ username: '', password: '', role: 'analyst' });
-      users.reload();
-    } catch (err) {
-      ctx.setMessage?.({ type: 'error', text: err.message });
-    } finally { setSaving(false); }
-  };
-
-  return (
-    <div className="adx-grid-users">
-      <div className="esx-col">
-        <section className="esx-card esx-grow">
-          <div className="esx-head"><h3>Users</h3><span className="esx-pill">{list.length}</span></div>
-          <Loading state={users} />
-          <div className="arx-table adx-table">
-            <table>
-              <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Last sign-in</th></tr></thead>
-              <tbody>
-                {list.map((u) => (
-                  <tr key={u.id}>
-                    <td><strong>{u.username}</strong><small className="adx-sub">Added {fmtDate(u.created_at)}</small></td>
-                    <td><span className="esx-chip">{u.role}</span></td>
-                    <td>{u.is_active ? <span className="adx-ok">Active</span> : <span className="esx-muted">Disabled</span>}</td>
-                    <td>{u.last_login_at ? fmtTime(u.last_login_at) : 'Never'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-        <section className="esx-card">
-          <div className="esx-head"><h3>Add or change a user</h3></div>
-          <div className="esx-body">
-            <div className="adx-row-3">
-              <label className="esx-field"><span>Username</span><input type="text" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" /></label>
-              <label className="esx-field"><span>Password (8+ characters)</span><input type="password" className="adx-input" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="new-password" /></label>
-              <label className="esx-field"><span>Role</span>
-                <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>{ROLES.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
-              </label>
-            </div>
-            <p className="esx-muted esx-note">An existing username keeps its password; only the role changes.</p>
-          </div>
-          <div className="esx-foot adx-foot"><button type="button" className="esx-btn-primary" disabled={!valid || saving} onClick={add}>{saving ? 'Saving…' : 'Save user'}</button></div>
-        </section>
-      </div>
-      <section className="esx-card">
-        <div className="esx-head"><h3>What each role can do</h3><span className="esx-head-note esx-muted">Checked by the server on every request</span></div>
-        <div className="arx-table adx-table adx-matrix">
-          <table>
-            <thead>
-              <tr><th>Permission</th>{ROLES.map((r) => <th key={r.id} title={r.about}>{r.name}<small>{counts[r.id] || 0} user{counts[r.id] === 1 ? '' : 's'}</small></th>)}</tr>
-            </thead>
-            <tbody>
-              {PERMS.map(([k, label]) => (
-                <tr key={k}><td>{label}</td>{ROLES.map((r) => <td key={r.id}>{can(r.id, k) ? <span className="adx-yes">✓</span> : <span className="adx-no">—</span>}</td>)}</tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <ul className="adx-roles">{ROLES.map((r) => <li key={r.id}><strong>{r.name}</strong> {r.about}</li>)}</ul>
-      </section>
-    </div>
-  );
+  return <UsersSettings ctx={ctx} />;
 }
 
 /* ------------------------------------------------------------------ */
 /* 3. Groups & Owners                                                  */
 /* ------------------------------------------------------------------ */
+// PAGE-028: owners per application live in components/GroupsSettings.jsx.
 function GroupsSection({ ctx }) {
-  const orgs = useApi('/api/enterprise/organizations');
-  const org = (orgs.data || [])[0];
-  const [owners, setOwners] = useState({});
-  const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [team, setTeam] = useState('');
-
-  useEffect(() => { if (org) setOwners((org.settings || {}).owners || {}); }, [org]);
-
-  const scopes = ctx.savedScopes || [];
-  const teams = useMemo(() => {
-    const m = new Map();
-    for (const s of scopes) {
-      const t = (owners[s.id]?.team || '').trim();
-      if (t) m.set(t, (m.get(t) || 0) + 1);
-    }
-    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [owners, scopes]);
-  const unassigned = scopes.filter((s) => !(owners[s.id]?.team || '').trim()).length;
-  const shown = scopes.filter((s) => !team || (team === '__none' ? !(owners[s.id]?.team || '').trim() : (owners[s.id]?.team || '').trim() === team));
-
-  const setField = (id, k, v) => { setOwners((o) => ({ ...o, [id]: { ...(o[id] || {}), [k]: v } })); setDirty(true); };
-  const save = async () => {
-    setSaving(true);
-    try {
-      const clean = Object.fromEntries(Object.entries(owners).filter(([id]) => scopes.some((s) => s.id === id)));
-      await apiFetch(`/api/enterprise/organizations/${org.id}`, { method: 'PUT', body: JSON.stringify({ settings: { ...(org.settings || {}), owners: clean } }) });
-      ctx.setMessage?.({ type: 'ok', text: 'Owners saved.' });
-      setDirty(false);
-      orgs.reload();
-    } catch (err) {
-      ctx.setMessage?.({ type: 'error', text: err.message });
-    } finally { setSaving(false); }
-  };
-
-  if (!org) return <section className="esx-card esx-grow"><Loading state={orgs} /></section>;
-
-  return (
-    <div className="adx-grid-side">
-      <section className="esx-card">
-        <div className="esx-head"><h3>Teams</h3><span className="esx-pill">{teams.length}</span></div>
-        <ul className="hsx-apps">
-          <li><button type="button" className={`adx-pick ${!team ? 'is-on' : ''}`} onClick={() => setTeam('')}><span>All applications</span><b>{scopes.length}</b></button></li>
-          {teams.map(([t, n]) => <li key={t}><button type="button" className={`adx-pick ${team === t ? 'is-on' : ''}`} onClick={() => setTeam(t)}><span>{t}</span><b>{n}</b></button></li>)}
-          <li><button type="button" className={`adx-pick ${team === '__none' ? 'is-on' : ''}`} onClick={() => setTeam('__none')}><span>No team yet</span><b>{unassigned}</b></button></li>
-        </ul>
-        <p className="esx-muted esx-note adx-pad">A team appears here once it is typed for an application.</p>
-      </section>
-      <section className="esx-card">
-        <div className="esx-head">
-          <h3>Owners per application</h3>
-          <span className="esx-head-note esx-muted">Shown on reports and used to route fixes</span>
-          <button type="button" className="esx-btn-primary esx-head-action" disabled={!dirty || saving} onClick={save}>{saving ? 'Saving…' : dirty ? 'Save changes' : 'Saved'}</button>
-        </div>
-        <div className="arx-table adx-table adx-edit">
-          <table>
-            <thead><tr><th>Application</th><th>Team / group</th><th>Business owner</th><th>Technical owner</th><th>Contact email</th></tr></thead>
-            <tbody>
-              {shown.map((s) => {
-                const o = owners[s.id] || {};
-                return (
-                  <tr key={s.id}>
-                    <td><strong>{s.application_name}</strong><small className="adx-sub">{s.environment || '—'} · created by {s.created_by || '—'}</small></td>
-                    <td><input type="text" value={o.team || ''} placeholder="e.g. Infrastructure" onChange={(e) => setField(s.id, 'team', e.target.value)} /></td>
-                    <td><input type="text" value={o.business_owner || ''} placeholder="Name" onChange={(e) => setField(s.id, 'business_owner', e.target.value)} /></td>
-                    <td><input type="text" value={o.technical_owner || ''} placeholder="Name" onChange={(e) => setField(s.id, 'technical_owner', e.target.value)} /></td>
-                    <td><input type="text" value={o.email || ''} placeholder="team@company.com" onChange={(e) => setField(s.id, 'email', e.target.value)} /></td>
-                  </tr>
-                );
-              })}
-              {!shown.length && <tr><td colSpan={5} className="esx-muted">No applications here.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </div>
-  );
+  return <GroupsSettings ctx={ctx} />;
 }
 
 /* ------------------------------------------------------------------ */
 /* 4. Cryptographic Policies                                           */
 /* ------------------------------------------------------------------ */
-function PoliciesSection() {
-  const rules = useApi('/api/enterprise/rules');
-  const risks = useApi('/api/risk/register');
-  const list = useMemo(() => [...((rules.data || {}).rules || [])].sort((a, b) => (SEV_ORDER[a.severity] ?? 9) - (SEV_ORDER[b.severity] ?? 9)), [rules.data]);
-  const open = useMemo(() => {
-    const m = {};
-    for (const r of (Array.isArray(risks.data) ? risks.data : [])) if (r.state !== 'Closed' && r.state !== 'Accepted') m[r.rule_id] = (m[r.rule_id] || 0) + 1;
-    return m;
-  }, [risks.data]);
-  const [pick, setPick] = useState('');
-  const rule = list.find((r) => r.rule_id === pick) || list[0];
-
-  if (!rule) return <section className="esx-card esx-grow"><Loading state={rules} /></section>;
-  const params = Object.entries(rule.parameters || {});
-
-  return (
-    <div className="adx-grid-side adx-side-wide">
-      <section className="esx-card">
-        <div className="esx-head"><h3>Policy rules</h3><span className="esx-pill">v{rules.data.ruleset_version}</span></div>
-        <ul className="hsx-apps">
-          {list.map((r) => (
-            <li key={r.rule_id}>
-              <button type="button" className={`adx-pick adx-pick-rule ${rule.rule_id === r.rule_id ? 'is-on' : ''}`} onClick={() => setPick(r.rule_id)}>
-                <span><em className={sevClass(r.severity)}>{r.severity}</em> {r.title}</span>
-                <b title="Open findings">{open[r.rule_id] || 0}</b>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section className="esx-card">
-        <div className="esx-head">
-          <h3>{rule.title}</h3>
-          <span className={sevClass(rule.severity)}>{rule.severity}</span>
-        </div>
-        <div className="esx-body esx-scroll adx-detail">
-          <div className="adx-kv">
-            <div><span>Rule</span><code>{rule.rule_id}</code></div>
-            <div><span>Area</span>{AXIS_LABEL[rule.axis] || rule.axis}</div>
-            <div><span>Open findings</span>{open[rule.rule_id] || 0}</div>
-            <div><span>Evidence needed</span>{(rule.evidence_required || []).map((e) => e.replace(/_/g, ' ')).join(', ') || '—'}</div>
-          </div>
-          <h5>Why it matters</h5>
-          <p>{rule.rationale}</p>
-          {params.length > 0 && (
-            <>
-              <h5>What the rule checks</h5>
-              <ul className="adx-params">
-                {params.map(([k, v]) => <li key={k}><span>{k.replace(/_/g, ' ')}</span><b>{Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : String(v)}</b></li>)}
-              </ul>
-            </>
-          )}
-          <h5>What to change</h5>
-          <p>{rule.migration_direction}</p>
-          <h5>Sources</h5>
-          <ul className="adx-sources">
-            {(rule.authoritative_sources || []).map((s, i) => <li key={i}><b>{s.authority} {s.document}</b>{s.title ? ` — ${s.title}` : ''}{s.version ? ` (${s.version})` : ''}{s.section ? `, §${s.section}` : ''}</li>)}
-          </ul>
-          <p className="esx-muted esx-note">Rules are applied to every scan result. They are part of the server release and cannot be edited here.</p>
-        </div>
-      </section>
-    </div>
-  );
+// PAGE-029: the read-only rule browser lives in components/PoliciesBrowser.jsx.
+function PoliciesSection({ ctx }) {
+  return <PoliciesBrowser ctx={ctx} />;
 }
 
 /* ------------------------------------------------------------------ */
@@ -490,71 +154,9 @@ function useMethodology(ctx) {
   return { meth, active, save };
 }
 
-const DIMENSION_TEXT = {
-  discovery_coverage: 'How much of the scope was actually scanned.',
-  exposure: 'Weak protocols, ciphers and certificates found.',
-  pqc_capability_negotiation: 'Whether services accept post-quantum key exchange.',
-  hybrid_implementation: 'Use of hybrid (classical + ML-KEM) key exchange.',
-  crypto_agility: 'How easily algorithms can be swapped.',
-  vendor_readiness: 'Vendor support for post-quantum algorithms.',
-  hndl_risk: 'Harvest-now-decrypt-later exposure from data lifetime.',
-  migration_execution: 'Progress on planned migration actions.',
-  governance_compliance: 'Mapping to the active compliance frameworks.',
-};
-
+// PAGE-030: active version, draft, impact preview and versions live in components/MethodologySettings.jsx.
 function MethodologySection({ ctx }) {
-  const { meth, active, save } = useMethodology(ctx);
-  const [gates, setGates] = useState(null);
-  const [saving, setSaving] = useState(false);
-  useEffect(() => { if (active) setGates({ ...(active.config.minimum_evidence_gates || {}) }); }, [active]);
-  if (!active || !gates) return <section className="esx-card esx-grow"><Loading state={meth} /></section>;
-  const cfg = active.config || {};
-  const doSave = async () => {
-    setSaving(true);
-    try {
-      await save({ minimum_evidence_gates: { ...gates, min_assessed_assets: Number(gates.min_assessed_assets) || 1, min_discovery_coverage_pct: Math.min(100, Number(gates.min_discovery_coverage_pct) || 0) } }, 'Methodology saved. Scores are recalculated.');
-    } catch (err) { ctx.setMessage?.({ type: 'error', text: err.message }); } finally { setSaving(false); }
-  };
-  const toggle = (k) => setGates((g) => ({ ...g, [k]: !g[k] }));
-
-  return (
-    <div className="adx-grid-2">
-      <section className="esx-card">
-        <div className="esx-head"><h3>{active.name}</h3><span className="esx-pill">{active.version}</span></div>
-        <div className="esx-body esx-scroll">
-          <p className="esx-muted">Readiness is built from these {(cfg.dimensions || []).length} areas:</p>
-          <ol className="adx-dims">
-            {(cfg.dimensions || []).map((d) => <li key={d}><b>{d.replace(/_/g, ' ').replace(/\bpqc\b/, 'PQC').replace(/\bhndl\b/, 'HNDL')}</b><span>{DIMENSION_TEXT[d] || ''}</span></li>)}
-          </ol>
-          <button type="button" className="arx-link" onClick={() => ctx.navigate?.('methodology', 'help-method')}>Full methodology in Help &amp; Support →</button>
-        </div>
-      </section>
-      <div className="esx-col">
-        <section className="esx-card">
-          <div className="esx-head"><h3>When a score is shown</h3></div>
-          <div className="esx-body">
-            <p className="esx-muted esx-note">If a rule below is not met, dashboards show “not enough evidence” instead of a score.</p>
-            <div className="adx-row-2">
-              <label className="esx-field"><span>Minimum assessed hosts</span><input type="text" inputMode="numeric" value={gates.min_assessed_assets ?? ''} onChange={(e) => setGates({ ...gates, min_assessed_assets: e.target.value.replace(/\D/g, '') })} /></label>
-              <label className="esx-field"><span>Minimum scan coverage (%)</span><input type="text" inputMode="numeric" value={gates.min_discovery_coverage_pct ?? ''} onChange={(e) => setGates({ ...gates, min_discovery_coverage_pct: e.target.value.replace(/\D/g, '') })} /></label>
-            </div>
-            <label className="esx-check"><input type="checkbox" checked={Boolean(gates.require_pqc_probe_for_readiness_score)} onChange={() => toggle('require_pqc_probe_for_readiness_score')} /> Needs at least one post-quantum check</label>
-            <label className="esx-check"><input type="checkbox" checked={Boolean(gates.require_confidentiality_lifetime_for_hndl_score)} onChange={() => toggle('require_confidentiality_lifetime_for_hndl_score')} /> HNDL score needs a data lifetime in Business Priorities</label>
-          </div>
-          <div className="esx-foot adx-foot"><button type="button" className="esx-btn-primary" disabled={saving} onClick={doSave}>{saving ? 'Saving…' : 'Save'}</button></div>
-        </section>
-        <section className="esx-card esx-grow">
-          <div className="esx-head"><h3>Versions</h3></div>
-          <div className="arx-table adx-table adx-wrap">
-            <table>
-              <thead><tr><th>Version</th><th>Name</th><th>Since</th><th>State</th></tr></thead>
-              <tbody>{(meth.data || []).map((m) => <tr key={m.version}><td><code>{m.version}</code></td><td>{m.name}</td><td>{fmtDate(m.created_at)}</td><td>{m.is_active ? <span className="adx-ok">Active</span> : 'Old'}</td></tr>)}</tbody>
-            </table>
-          </div>
-        </section>
-      </div>
-    </div>
-  );
+  return <MethodologySettings ctx={ctx} />;
 }
 
 function RiskSettingsSection({ ctx }) {
