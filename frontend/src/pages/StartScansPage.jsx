@@ -252,7 +252,8 @@ export default function StartScansPage({
   const canConfirm = review.scopes.length > 0 && !startingScopes && (review.pending.length === 0 || ack);
   const confirmStart = async () => {
     if (!canConfirm) return;
-    await onStartScopes(review.scopes.map((s) => s.id));
+    // The tick is sent so the server accepts scopes with no authorization recorded.
+    await onStartScopes(review.scopes.map((s) => s.id), { authorized: review.pending.length > 0 && ack });
     setSelectedIds([]);
     setReviewOpen(false);
   };

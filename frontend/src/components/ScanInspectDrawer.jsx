@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '../api.js';
 import { fmtDuration, sevBadge } from '../utils/uiHelpers.js';
 import TablePagination, { usePagination } from './TablePagination.jsx';
@@ -434,6 +434,36 @@ export default function ScanInspectDrawer({ selectedScan, onClose, apiDownload, 
       .finally(() => setLoading(false));
   }, [selectedScan?.id]);
 
+  // As a dialog: focus moves into it, Tab stays inside, and closing returns focus to the control that
+  // opened it (Inspect / Evidence on the page below), so the user is back where they were.
+  const dialogRef = useRef(null);
+  const openerRef = useRef(undefined);
+  if (openerRef.current === undefined) openerRef.current = typeof document !== 'undefined' ? document.activeElement : null;
+  useEffect(() => {
+    if (asPage) return undefined;
+    const opener = openerRef.current;
+    const node = dialogRef.current;
+    dialogRef.current?.querySelector('.isx-close')?.focus();
+    const onTab = (e) => {
+      const box = dialogRef.current;
+      if (e.key !== 'Tab' || !box) return;
+      const f = [...box.querySelectorAll('button:not([disabled]), [href], input, select, [tabindex="0"]')].filter((el) => el.offsetParent !== null);
+      if (!f.length) return;
+      const first = f[0]; const last = f[f.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !box.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (document.activeElement === last || !box.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+    };
+    window.addEventListener('keydown', onTab);
+    return () => {
+      window.removeEventListener('keydown', onTab);
+      // Only once the dialog has really left the page (React may re-run effects while it stays open).
+      setTimeout(() => {
+        if (node && node.isConnected) return;
+        if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
+      }, 0);
+    };
+  }, [asPage]);
+
   useEffect(() => {
     if (asPage) return undefined; // on a page, Escape must not leave the page
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
@@ -565,7 +595,7 @@ export default function ScanInspectDrawer({ selectedScan, onClose, apiDownload, 
   }
   return (
     <div className="drawer-backdrop" onClick={onClose}>
-      <div className="drawer isx-drawer" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Scan ${scan.id}`}>
+      <div ref={dialogRef} className="drawer isx-drawer" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`Scan ${scan.id}`}>
         {content}
       </div>
     </div>

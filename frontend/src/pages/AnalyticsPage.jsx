@@ -1,81 +1,33 @@
-import React, { useMemo, useState } from 'react';
-import { sevBadge } from '../utils/uiHelpers.js';
+// Coverage & Evidence (PAGE-017): what is known about each host's encryption, why, when, and
+// what to do next. Host states and port buckets come from utils/hostCoverageView.js, which uses
+// the same port definition as the Executive and Assessment Coverage dashboards.
+import React, { useMemo, useRef, useState } from 'react';
+import { formatEvidenceUtc, sevBadge } from '../utils/uiHelpers.js';
 import TablePagination, { usePagination } from '../components/TablePagination.jsx';
+import EnterpriseDataTable from '../components/EnterpriseDataTable.jsx';
+import RecordDrawer from '../components/RecordDrawer.jsx';
+import { checkSsh, checkTls, isSsh, isTls } from './dashboardShared.jsx';
+import {
+  HOST_STATES, STATE_ORDER, HOST_FIELDS, buildHosts, drawerRecord, filterHosts, protocolAdoption, shorten, stateCounts,
+} from '../utils/hostCoverageView.js';
 
-import { checkSsh, checkTls, hasPqc, isSsh, isTls, uncheckedReason } from './dashboardShared.jsx';
+const STATE_TONE = { assessed: 'checked', plaintext: 'plain', unknown: 'unknown', no_ports: 'none' };
+const BUCKET_LABEL = { checked: 'TLS/SSH read', plain: 'plaintext', unchecked: 'not checked' };
+const BUCKET_MARK = { checked: '✓', plain: '!', unchecked: '?' };
 
-function isDeprecatedProto(proto) {
-  const p = String(proto || '').toLowerCase();
-  return p.includes('ssl') || p.includes('1.0') || p.includes('1.1');
-}
-
-const CHECKED_STATES = ['confirmed_tls', 'confirmed_ssh'];
-const NOT_CHECKED_STATES = ['unsupported_protocol', 'failed_handshake', 'open_port_only', 'not_assessed'];
-
-/**
- * One row per host, built from the analysed enterprise data (the same services, checks and
- * certificates the dashboards use), so this page cannot disagree with them.
- */
-function buildCoverageModel(enterpriseData) {
-  const assets = Array.isArray(enterpriseData?.assets) ? enterpriseData.assets : [];
-  const services = Array.isArray(enterpriseData?.services) ? enterpriseData.services : [];
+function certIndex(enterpriseData) {
   const certs = Array.isArray(enterpriseData?.certificates?.items) ? enterpriseData.certificates.items : [];
-  const algs = Array.isArray(enterpriseData?.algorithm_inventory?.all) ? enterpriseData.algorithm_inventory.all : [];
-
-  const assetById = new Map(assets.map((a) => [a.id, a]));
-  const hostMap = new Map();
-  const hostOf = (a) => String(a.host || '').trim();
-
-  for (const a of assets) {
-    const host = hostOf(a);
-    if (!host || host.includes('/')) continue; // a subnet record is not a host
-    const h = hostMap.get(host) || {
-      ip: host,
-      name: null,
-      applications: new Set(),
-      services: new Map(),
-      scanId: null,
-      lastAssessed: null,
-      scanError: null,
-    };
-    if (a.display_name && a.display_name !== host && !h.name) h.name = a.display_name;
-    if (a.application && a.application !== 'Unassigned') h.applications.add(a.application);
-    if (a.last_scan_error) h.scanError = a.last_scan_error;
-    if (a.latest_scan_id && (!h.lastAssessed || String(a.last_assessed) > String(h.lastAssessed))) {
-      h.scanId = a.latest_scan_id;
-      h.lastAssessed = a.last_assessed;
-    }
-    hostMap.set(host, h);
-  }
-  for (const s of services) {
-    const a = assetById.get(s.asset_id);
-    const h = a && hostMap.get(hostOf(a));
-    if (!h || !(s.port > 0)) continue;
-    const prev = h.services.get(s.port);
-    // Two records for one host (e.g. a subnet scan and a direct scan): keep the checked one.
-    if (!prev || (!CHECKED_STATES.includes(prev.crypto_status) && CHECKED_STATES.includes(s.crypto_status))) {
-      h.services.set(s.port, s);
-    }
-  }
-
-  const certsByEndpoint = new Map();
+  const byEp = new Map();
   for (const c of certs) {
     if (c.chain_role && c.chain_role !== 'leaf') continue;
-    for (const ep of c.associated_endpoints || []) certsByEndpoint.set(ep, c);
+    for (const ep of c.associated_endpoints || []) byEp.set(ep, c);
   }
+  return { certs, byEp };
+}
 
-  const hosts = [];
-  const protoCounts = new Map();
-  let hybridObservedHosts = 0;
-
-  for (const h of hostMap.values()) {
-    const svcs = Array.from(h.services.values()).sort((x, y) => x.port - y.port);
-    const checked = svcs.filter((s) => CHECKED_STATES.includes(s.crypto_status));
-    const notChecked = svcs.filter((s) => NOT_CHECKED_STATES.includes(s.crypto_status));
-
-    const protocols = Array.from(new Set(checked.flatMap((s) => s.tls_ssh_versions || []))).sort();
-    for (const p of protocols) protoCounts.set(p, (protoCounts.get(p) || 0) + 1);
-
+// Diagnostics for checked ports, from the shared TLS / SSH checks.
+function diagnoser(certsByEndpoint) {
+  return (checked) => {
     const diag = new Set();
     for (const s of checked) {
       if (isTls(s)) {
@@ -97,425 +49,242 @@ function buildCoverageModel(enterpriseData) {
         if (c.result !== 'pass') diag.add(`SSH: ${c.weak.length ? c.weak.join(', ') : c.reason}`);
       }
     }
-
-    const pqc = checked.some(hasPqc);
-    if (pqc) hybridObservedHosts += 1;
-
-    let statusTone;
-    let tlsStatus;
-    if (checked.length) {
-      statusTone = 'assessed';
-      const kinds = [checked.some(isTls) && 'TLS', checked.some(isSsh) && 'SSH'].filter(Boolean).join(' + ');
-      tlsStatus = notChecked.length ? `${kinds} checked; ${notChecked.length} port(s) not checked` : `${kinds} checked`;
-    } else if (h.scanError) {
-      statusTone = 'not_assessed';
-      tlsStatus = `Scan failed: ${h.scanError}`;
-    } else if (notChecked.length) {
-      statusTone = 'not_assessed';
-      tlsStatus = notChecked.map((s) => `${s.port}: ${uncheckedReason(s)}`).join('; ');
-    } else {
-      statusTone = 'no_tls';
-      tlsStatus = svcs.length ? 'Plain HTTP only, no encryption' : 'No open ports found';
-    }
-
-    hosts.push({
-      ip: h.ip,
-      name: h.name || h.ip,
-      application: Array.from(h.applications).join(', ') || 'Unassigned',
-      openPorts: svcs.map((s) => s.port),
-      protocols,
-      tlsStatus,
-      statusTone,
-      diagFlags: Array.from(diag),
-      pqcStatus: !checked.length ? 'not_applicable' : pqc ? 'hybrid_observed' : 'no_hybrid_detected',
-      scanId: h.scanId,
-    });
-  }
-  hosts.sort((a, b) => a.ip.localeCompare(b.ip, undefined, { numeric: true }));
-
-  const protocols = Array.from(protoCounts.entries())
-    .map(([name, count]) => ({ name, count, deprecated: isDeprecatedProto(name) }))
-    .sort((a, b) => b.count - a.count);
-
-  const namesOf = (group) => Array.from(new Set(algs.filter((a) => a.function_group === group).map((a) => a.name))).sort();
-  const keySizes = new Map();
-  for (const c of certs) {
-    if (c.chain_role && c.chain_role !== 'leaf') continue;
-    const k = `${c.pk_algorithm}${c.pk_bits ? `-${c.pk_bits}` : ''}`;
-    keySizes.set(k, (keySizes.get(k) || 0) + 1);
-  }
-
-  return {
-    hosts,
-    protocols,
-    assessedCount: hosts.filter((h) => h.statusTone === 'assessed').length,
-    notAssessedCount: hosts.filter((h) => h.statusTone === 'not_assessed').length,
-    noTlsCount: hosts.filter((h) => h.statusTone === 'no_tls').length,
-    totalObservations: (enterpriseData?.crypto_register?.endpoint_observations || []).length,
-    hybridObservedHosts,
-    publicKeys: Array.from(keySizes.entries()).map(([k, n]) => `${k} (${n})`).sort(),
-    symmetricAlgos: namesOf('Symmetric Encryption'),
-    hashAlgos: namesOf('Hashes'),
+    return [...diag];
   };
 }
 
-export default function AnalyticsPage({ enterpriseData, scans = [], inspectScan }) {
-  const [statusFilter, setStatusFilter] = useState('ALL');
-  const [search, setSearch] = useState('');
+function StateBadge({ state }) {
+  return <span className={`cvx-state cvx-state-${STATE_TONE[state] || 'unknown'}`}>{HOST_STATES[state]?.label || state}</span>;
+}
 
-  const model = useMemo(() => buildCoverageModel(enterpriseData), [enterpriseData]);
-  const totalHosts = model.hosts.length;
+function ReasonCell({ h }) {
+  const s = shorten(h.reason, 110);
+  const hasMore = s.cut || Boolean(h.raw_evidence);
+  return (
+    <div className="cvx-reason">
+      <span className="cvx-cause">{h.cause_label}</span>
+      <span className="cvx-reason-text">{s.text}</span>
+      <span className="cvx-next"><span className="cvx-next-k">Next:</span> {h.next_step}</span>
+      {hasMore && (
+        <details className="cvx-more" onClick={(e) => e.stopPropagation()}>
+          <summary>Full evidence<span className="arx-sr"> for {h.ip}</span></summary>
+          <p className="cvx-full">{h.reason}</p>
+          {h.raw_evidence && <pre className="cvx-raw">{h.raw_evidence}</pre>}
+        </details>
+      )}
+    </div>
+  );
+}
 
-  const filteredHosts = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return model.hosts.filter((h) => {
-      if (statusFilter !== 'ALL' && h.statusTone !== statusFilter) return false;
-      if (q) {
-        const hay = [
-          h.ip, h.name, h.application, h.tlsStatus, h.protocols.join(' '),
-          h.openPorts.join(' '), h.diagFlags.join(' '),
-        ].join(' ').toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [model.hosts, statusFilter, search]);
+function PortEvidence({ host, inspectScan, onInspect }) {
+  return (
+    <section className="cbx-sect" aria-labelledby="cvx-ports-title">
+      <h3 id="cvx-ports-title">Port evidence ({host.ports.length})</h3>
+      {host.ports.length === 0 ? (
+        <p className="cbx-hint">{host.last_assessed ? 'The last scan found no open TCP port.' : 'No scan result is recorded for this host, so no port is known.'}</p>
+      ) : (
+        <div className="cvx-port-wrap" tabIndex={0} role="region" aria-label="Port evidence table">
+          <table className="cvx-port-table">
+            <thead><tr><th scope="col">Port</th><th scope="col">Result</th><th scope="col">Reason and next step</th><th scope="col">Raw evidence</th><th scope="col">Observed</th></tr></thead>
+            <tbody>
+              {host.ports.map((p) => (
+                <tr key={p.port}>
+                  <td><code>{p.port}</code>{p.protocol && <small className="rgx-sub">{p.protocol}</small>}</td>
+                  <td><span className={`cvx-port cvx-port-${p.bucket}`}>{BUCKET_LABEL[p.bucket]}</span><small className="rgx-sub"><code>{p.code}</code></small></td>
+                  <td>{p.reason}<small className="rgx-sub">{p.cause.next}</small></td>
+                  <td className="cvx-raw-cell">{p.raw || <span className="cbx-hint">None recorded</span>}</td>
+                  <td>{formatEvidenceUtc(p.observed_at) || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {host.scan_id && inspectScan && (
+        <p><button type="button" className="esx-btn-ghost" onClick={onInspect}>Open the latest scan evidence ({host.scan_id})</button></p>
+      )}
+    </section>
+  );
+}
 
-  const hostsPaged = usePagination(filteredHosts, 10);
+export default function AnalyticsPage({ enterpriseData, scans = [], inspectScan, loading = false, loadError = false, via = '' }) {
+  const [state, setState] = useState('ALL');
+  const [q, setQ] = useState('');
+  const [selected, setSelected] = useState(null);
+  const tabRefs = useRef({});
+
+  const { certs, byEp } = useMemo(() => certIndex(enterpriseData), [enterpriseData]);
+  const hosts = useMemo(() => buildHosts(enterpriseData, diagnoser(byEp)), [enterpriseData, byEp]);
+  const counts = useMemo(() => stateCounts(hosts), [hosts]);
+  const searched = useMemo(() => filterHosts(hosts, { q }), [hosts, q]);
+  const searchedCounts = useMemo(() => stateCounts(searched), [searched]);
+  const rows = useMemo(() => (state === 'ALL' ? searched : searched.filter((h) => h.state === state)), [searched, state]);
+  const adoption = useMemo(() => protocolAdoption(hosts), [hosts]);
+  const ready = !loading && !loadError;
+  const errorText = loadError ? 'Coverage data could not be loaded. Reload the page to try again.' : '';
   const scansPaged = usePagination(scans, 10);
-  const maxProtoCount = Math.max(1, ...model.protocols.map((p) => p.count));
+  const plainOnChecked = hosts.filter((h) => h.state === 'assessed' && h.plaintext_ports.length).length;
+  const observations = (enterpriseData?.crypto_register?.endpoint_observations || []).length;
+
+  const keySizes = useMemo(() => {
+    const m = new Map();
+    for (const c of certs) {
+      if (c.chain_role && c.chain_role !== 'leaf') continue;
+      const k = `${c.pk_algorithm}${c.pk_bits ? `-${c.pk_bits}` : ''}`;
+      m.set(k, (m.get(k) || 0) + 1);
+    }
+    return [...m.entries()].map(([k, n]) => `${k} (${n})`).sort();
+  }, [certs]);
+  const algs = Array.isArray(enterpriseData?.algorithm_inventory?.all) ? enterpriseData.algorithm_inventory.all : [];
+  const namesOf = (group) => [...new Set(algs.filter((a) => a.function_group === group).map((a) => a.name))].sort();
+  const checkedHosts = counts.assessed;
+  const pqcHosts = hosts.filter((h) => h.pqc).length;
+
+  const tabs = ['ALL', ...STATE_ORDER];
+  const tabLabel = (t) => (t === 'ALL' ? 'All hosts' : HOST_STATES[t].label);
+  const tabTotal = (t) => (t === 'ALL' ? hosts.length : counts[t]);
+  const tabCount = (t) => (t === 'ALL' ? searched.length : searchedCounts[t]);
+  const tabId = (t) => `cvx-tab-${t}`;
+  const onTabKey = (e) => {
+    const i = tabs.indexOf(state);
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    const t = tabs[(next + tabs.length) % tabs.length];
+    setState(t);
+    tabRefs.current[t]?.focus();
+  };
+
+  const cols = [
+    { key: 'ip', label: 'Host', sticky: true, render: (h) => (<><strong>{h.ip}</strong><small className="rgx-sub">{h.name !== h.ip ? `${h.name} · ` : ''}{h.application}</small></>), searchValue: (h) => `${h.ip} ${h.name} ${h.application}` },
+    { key: 'state_label', label: 'Coverage state', render: (h) => <StateBadge state={h.state} /> },
+    { key: 'reason', label: 'Reason and next step', sortable: false, render: (h) => <ReasonCell h={h} />, exportValue: (h) => `${h.cause_label}: ${h.reason} Next: ${h.next_step}` },
+    {
+      key: 'open_ports', label: 'Open ports', sortValue: (h) => h.open_ports.length, exportValue: (h) => h.ports.map((p) => `${p.port} (${BUCKET_LABEL[p.bucket]})`).join('; '),
+      render: (h) => (h.ports.length ? <span className="cvx-ports">{h.ports.map((p) => <code key={p.port} className={`cvx-port cvx-port-${p.bucket}`} title={BUCKET_LABEL[p.bucket]}><span aria-hidden="true">{BUCKET_MARK[p.bucket]} </span>{p.port}<span className="arx-sr"> {BUCKET_LABEL[p.bucket]}</span></code>)}</span> : <span className="cbx-hint">None known</span>),
+    },
+    { key: 'protocols', label: 'Protocols read', render: (h) => (h.protocols.length ? h.protocols.join(', ') : '—'), exportValue: (h) => h.protocols.join(', ') },
+    { key: 'diag_flags', label: 'Diagnostics', render: (h) => (h.diag_flags.length ? <span className="cbom-weak-chips">{h.diag_flags.map((d) => <span key={d} className="cbom-weak-chip">{d}</span>)}</span> : h.state === 'assessed' ? 'No issues found' : '—'), exportValue: (h) => h.diag_flags.join('; ') },
+    { key: 'last_assessed_text', label: 'Last assessed', sortValue: (h) => h.last_assessed || '' },
+    { key: 'application', label: 'Application', defaultHidden: true },
+    { key: 'cause_code', label: 'Cause code', defaultHidden: true, render: (h) => <code>{h.cause_code}</code> },
+    { key: 'plaintext_ports', label: 'Plaintext ports', defaultHidden: true, render: (h) => h.plaintext_ports.join(', ') || '—', exportValue: (h) => h.plaintext_ports.join(', ') },
+    { key: 'unchecked_ports', label: 'Not checked ports', defaultHidden: true, render: (h) => h.unchecked_ports.join(', ') || '—', exportValue: (h) => h.unchecked_ports.join(', ') },
+    { key: 'raw_evidence', label: 'Raw evidence', defaultHidden: true, sortable: false, render: (h) => (h.raw_evidence ? shorten(h.raw_evidence, 80).text : '—') },
+    { key: 'scan_id', label: 'Latest scan', defaultHidden: true, render: (h) => (h.scan_id ? <code>{h.scan_id}</code> : '—') },
+  ];
+
+  const openInspect = (scanId) => { setSelected(null); inspectScan?.(scanId); };
 
   return (
-    <div className="eng-shell">
-      {/* Executive Hero Banner */}
-      <section className="eng-hero">
-        <div className="eng-hero-grid" aria-hidden="true" />
-        <div className="eng-hero-top">
-          <div className="eng-hero-copy">
-            <span className="eng-kicker">
-              <span className="eng-kicker-dot" />
-              02 DISCOVER · COVERAGE, PORT TELEMETRY &amp; EVIDENCE ASSURANCE
-            </span>
-            <h2>Coverage &amp; Evidence</h2>
-
-          </div>
-          <div className="diw-hero-actions">
-            <div className="diw-hero-meta">
-              <span className="diw-hero-pill">{totalHosts} Live Hosts</span>
-              <span className="diw-hero-pill diw-hero-pill-live">{model.assessedCount} Checked</span>
-              <span className="diw-hero-pill">{model.notAssessedCount + model.noTlsCount} Not Encrypted / Not Checked</span>
-              <span className="diw-hero-pill">{model.totalObservations} Observations</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Executive KPI Strip */}
-      <section className="ov-kpi-grid" aria-label="Coverage metrics">
-        <div className="ov-kpi-card ov-kpi-blue">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Live Hosts</span>
-            <span className="ov-kpi-tag">Coverage</span>
-          </div>
-          <strong className="ov-kpi-val">{totalHosts}</strong>
-          <small className="ov-kpi-sub">Unique hosts observed across scans</small>
-        </div>
-
-        <div className="ov-kpi-card cbom-kpi-emerald">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Encryption Checked</span>
-            <span className="ov-kpi-tag">Verified</span>
-          </div>
-          <strong className="ov-kpi-val">{model.assessedCount}</strong>
-          <small className="ov-kpi-sub">Hosts with TLS or SSH evidence</small>
-        </div>
-
-        <div className="ov-kpi-card ov-kpi-high">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Not Assessed</span>
-            <span className="ov-kpi-tag">Protocol</span>
-          </div>
-          <strong className="ov-kpi-val">{model.notAssessedCount}</strong>
-          <small className="ov-kpi-sub">Open ports the scanner could not check</small>
-        </div>
-
-        <div className="ov-kpi-card ov-kpi-critical">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">No Encryption</span>
-            <span className="ov-kpi-tag">Plaintext</span>
-          </div>
-          <strong className="ov-kpi-val">{model.noTlsCount}</strong>
-          <small className="ov-kpi-sub">Only plain HTTP, or no open ports</small>
-        </div>
-
-        <div className="ov-kpi-card ov-kpi-quantum">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Observations</span>
-            <span className="ov-kpi-tag">Evidence</span>
-          </div>
-          <strong className="ov-kpi-val">{model.totalObservations}</strong>
-          <small className="ov-kpi-sub">Tool-linked cryptographic records</small>
-        </div>
-      </section>
-
-      {/* 2-Column Analytics: Protocol Adoption + Coverage & Key-Class Breakdown */}
-      <div className="ov-analytics-grid">
-        <section className="eng-panel">
-          <div className="eng-panel-head">
-            <span className="eng-badge-num">01</span>
-            <div className="ov-panel-title-wrap">
-              <h3>TLS / SSL Protocol Adoption</h3>
-              <p>Distribution of active transport protocols across assessed endpoints.</p>
-            </div>
-            <span className="eng-count-pill">{model.protocols.length} protocols</span>
-          </div>
-
-          {model.protocols.length === 0 ? (
-            <div className="ov-empty-state">
-              <strong>No protocol telemetry yet</strong>
-              <p>Run a TLS discovery scan to measure protocol adoption.</p>
-            </div>
-          ) : (
-            <div className="inv-algo-list">
-              {model.protocols.map((p) => {
-                const pct = Math.round((p.count / maxProtoCount) * 100);
-                return (
-                  <div className="inv-algo-row" key={p.name}>
-                    <div className="inv-algo-top">
-                      <div className="inv-algo-name-wrap">
-                        <span className={`cbom-proto-chip ${p.deprecated ? 'deprecated' : p.name.includes('1.3') ? 'modern' : 'standard'}`}>
-                          {p.name}
-                        </span>
-                        {p.deprecated && <span className="cbom-weak-badge">Deprecated</span>}
-                      </div>
-                      <span className="inv-algo-count">
-                        <strong>{p.count}</strong> host(s)
-                      </span>
-                    </div>
-                    <div className="ov-bar-track">
-                      <div
-                        className={`ov-bar-fill ${p.deprecated ? 'inv-bar-weak' : 'ov-bar-fill-classical'}`}
-                        style={{ width: `${Math.max(4, pct)}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        <section className="eng-panel">
-          <div className="eng-panel-head">
-            <span className="eng-badge-num">02</span>
-            <div className="ov-panel-title-wrap">
-              <h3>Assurance &amp; Primitive Summary</h3>
-              <p>Separated key-class coverage and honest post-quantum probe statement.</p>
-            </div>
-            <span className="eng-count-pill">Audit View</span>
-          </div>
-
-          <div className="cov-summary-stack">
-            <div className="cov-info-card">
-              <span className="cov-info-kicker">Post-Quantum Key Exchange</span>
-              <p className="cov-info-body">
-                {model.hybridObservedHosts > 0
-                  ? `Post-quantum key exchange offered on ${model.hybridObservedHosts} of ${model.assessedCount} checked host(s).`
-                  : `No post-quantum key exchange found on the ${model.assessedCount} checked host(s).`}
-              </p>
-            </div>
-
-            <div className="cov-key-grid">
-              <div className="cov-key-box">
-                <span>Certificate Keys</span>
-                <strong>{model.publicKeys.length > 0 ? model.publicKeys.join(' · ') : 'None observed'}</strong>
-              </div>
-              <div className="cov-key-box">
-                <span>Symmetric Algorithms</span>
-                <strong>{model.symmetricAlgos.length > 0 ? model.symmetricAlgos.join(', ') : 'None observed'}</strong>
-              </div>
-              <div className="cov-key-box">
-                <span>Hash Primitives</span>
-                <strong>{model.hashAlgos.length > 0 ? model.hashAlgos.join(', ') : 'None observed'}</strong>
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      {/* Panel 03: Per-Host Port Coverage & Assessment Matrix */}
-      <section className="eng-panel">
-        <div className="eng-panel-head">
-          <span className="eng-badge-num">03</span>
-          <div className="ov-panel-title-wrap">
-            <h3>Per-Host Port Coverage &amp; Assessment Status</h3>
-            <p>Open ports, what could be checked, and the problems found on each host.</p>
-          </div>
-          <span className="eng-count-pill">{filteredHosts.length} of {totalHosts} hosts</span>
-        </div>
-
-        <div className="cov-filter-row">
-          <div className="cbom-cat-tabs">
-            {[
-              { id: 'ALL', label: `All (${totalHosts})` },
-              { id: 'assessed', label: `Checked (${model.assessedCount})` },
-              { id: 'not_assessed', label: `Not Assessed (${model.notAssessedCount})` },
-              { id: 'no_tls', label: `No Encryption (${model.noTlsCount})` },
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={`cbom-cat-tab ${statusFilter === t.id ? 'active' : ''}`}
-                onClick={() => setStatusFilter(t.id)}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-          <input
-            type="search"
-            className="diw-search cbom-search"
-            placeholder="Filter by IP, application, port, status, diagnostic..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-
-        {filteredHosts.length === 0 ? (
-          <div className="ov-empty-state">
-            <strong>No hosts match the current filter</strong>
-            <p>Run a discovery scan or clear the filter to inspect per-host port coverage.</p>
-          </div>
-        ) : (
+    <div className="esx esx-define arx-page cbx-page ivx-page rgx-page cvx-page">
+      {via === 'gaps' && (
+        <p className="cbx-hint cvx-via" role="note">
+          You opened <strong>Coverage Gaps</strong> from 03 Diagnose. It is this page, 02 Discover › Coverage &amp; Evidence: the gaps are the hosts under <em>Plaintext only</em> and <em>Not assessed (unknown)</em>.
+        </p>
+      )}
+      <section className="esx-card cbx-intro" aria-labelledby="cvx-sum-title">
+        <div className="esx-head"><h2 id="cvx-sum-title">Coverage summary</h2><span className="cbx-hint">One row per host, from the latest analysed scan results</span></div>
+        <p className="cbx-lead">
+          Each host has one state. <strong>Encryption checked</strong>: TLS or SSH was read. <strong>Plaintext only</strong>: every open port answered without encryption, so it is known to be unencrypted. <strong>Not assessed (unknown)</strong>: nothing could be checked, so the state is unknown, not plaintext. <strong>No open ports found</strong>: scanned, nothing answered.
+        </p>
+        {!ready ? <p className="cbx-hint" role={loadError ? 'alert' : 'status'}>{loadError ? errorText : 'Loading coverage…'}</p> : (
           <>
-          <div className="table cbom-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Host / IP &amp; App</th>
-                  <th>Open Ports</th>
-                  <th>Status</th>
-                  <th>Protocols</th>
-                  <th>Diagnostics</th>
-                  <th>Evidence</th>
-                </tr>
-              </thead>
-              <tbody>
-                {hostsPaged.pageItems.map((h) => (
-                  <tr key={h.ip}>
-                    <td>
-                      <div className="cbom-asset-cell">
-                        <strong className="ov-cell-strong">{h.ip}</strong>
-                        <div className="cbom-asset-meta">
-                          <span className="cbom-app-tag">{h.application}</span>
-                          {h.name !== h.ip && <span>{h.name}</span>}
-                        </div>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="cbom-ports-row">
-                        {h.openPorts.length > 0 ? (
-                          h.openPorts.map((p) => (
-                            <code key={p} className="diw-port-tag">:{p}</code>
-                          ))
-                        ) : (
-                          <span className="muted">None open</span>
-                        )}
-                      </div>
-                    </td>
-                    <td>
-                      <span
-                        className={`cbom-assess-pill tone-${h.statusTone === 'assessed'
-                            ? 'hybrid'
-                            : h.statusTone === 'not_assessed'
-                              ? 'conventional'
-                              : 'notls'
-                          }`}
-                      >
-                        {h.tlsStatus}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="cbom-proto-list">
-                        {h.protocols.length > 0 ? (
-                          h.protocols.map((p) => (
-                            <span
-                              key={p}
-                              className={`cbom-proto-chip ${isDeprecatedProto(p) ? 'deprecated' : p.includes('1.3') ? 'modern' : 'standard'}`}
-                            >
-                              {p}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="cbom-proto-chip none">—</span>
-                        )}
-                      </div>
-                    </td>
-                    <td>
-                      {h.diagFlags.length > 0 ? (
-                        <div className="cbom-weak-chips">
-                          {h.diagFlags.map((d) => (
-                            <span key={d} className="cbom-weak-chip">{d}</span>
-                          ))}
-                        </div>
-                      ) : (
-                        h.statusTone === 'assessed' ? <span className="cbom-clean-tag">No issues</span> : <span className="muted">—</span>
-                      )}
-                    </td>
-                    <td>
-                      {h.scanId && inspectScan ? (
-                        <button
-                          type="button"
-                          className="cbom-act-btn primary"
-                          onClick={() => inspectScan(h.scanId)}
-                        >
-                          Inspect ↗
-                        </button>
-                      ) : (
-                        <span className="muted">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <TablePagination
-            page={hostsPaged.page}
-            totalPages={hostsPaged.totalPages}
-            total={hostsPaged.total}
-            pageSize={hostsPaged.pageSize}
-            onPageChange={hostsPaged.setPage}
-            onPageSizeChange={hostsPaged.setPageSize}
-          />
+            <dl className="cbx-stats cvx-stats">
+              <div><dt>Hosts</dt><dd>{hosts.length}</dd><small>{observations} cryptographic observations behind them</small></div>
+              {STATE_ORDER.map((s) => (
+                <div key={s} className={`cvx-stat-${STATE_TONE[s]}`}>
+                  <dt>{HOST_STATES[s].label}</dt><dd>{counts[s]}</dd>
+                  <small>{s === 'assessed' ? (!counts.assessed ? 'None yet' : plainOnChecked ? `${plainOnChecked} of them also have plaintext ports` : 'No plaintext port on them') : s === 'unknown' ? `${hosts.filter((h) => h.state === 'unknown' && h.cause_code === 'not_scanned').length} never scanned` : HOST_STATES[s].meaning.split('.')[0]}</small>
+                </div>
+              ))}
+            </dl>
+            {STATE_ORDER.reduce((n, s) => n + counts[s], 0) !== hosts.length && <p className="cbx-hint rgx-note" role="note">The states do not add up to the host total; the data has a host with an unknown state.</p>}
           </>
         )}
       </section>
 
-      {/* Panel 04: Scan Evidence Bundles */}
-      {scans.length > 0 && (
-        <section className="eng-panel">
-          <div className="eng-panel-head">
-            <span className="eng-badge-num">04</span>
-            <div className="ov-panel-title-wrap">
-              <h3>Scan Evidence Runs</h3>
-              <p>Traceable collector executions backing the coverage and cryptographic inventory above.</p>
-            </div>
-            <span className="eng-count-pill">{scans.length} runs</span>
+      <section className="esx-card cbx-card ivx-card" aria-label="Per-host coverage">
+        <div className="alx-toolbar" role="search" aria-label="Filter hosts">
+          <label className="ent-field ent-field-search">
+            <span>Search hosts</span>
+            <input type="search" className="ent-search-input" placeholder="IP, name, application, port, reason, evidence…" value={q} onChange={(e) => setQ(e.target.value)} />
+          </label>
+          {q && <button type="button" className="esx-btn-ghost" onClick={() => setQ('')}>Clear search</button>}
+          <p className="cbx-hint alx-showing" aria-live="polite">{ready ? (q ? `${searched.length} of ${hosts.length} hosts match` : `${hosts.length} hosts`) : ''}</p>
+        </div>
+        <div className="ivx-tabbar">
+          <div className="ivx-tabs" role="tablist" aria-label="Coverage state">
+            {tabs.map((t) => {
+              const n = tabCount(t);
+              return (
+                <button key={t} ref={(el) => { tabRefs.current[t] = el; }} type="button" role="tab" id={tabId(t)} aria-selected={state === t} aria-controls="cvx-panel"
+                  tabIndex={state === t ? 0 : -1} className={`${state === t ? 'is-on' : ''} ${ready && n === 0 ? 'is-zero' : ''}`} onClick={() => setState(t)} onKeyDown={onTabKey}>
+                  {tabLabel(t)}
+                  {ready && <><span aria-hidden="true">{q && n !== tabTotal(t) ? `${n}/${tabTotal(t)}` : n}</span><span className="arx-sr">, {q ? `${n} of ${tabTotal(t)}` : n} hosts</span></>}
+                </button>
+              );
+            })}
           </div>
+        </div>
+        <div role="tabpanel" id="cvx-panel" aria-labelledby={tabId(state)} className="ivx-panel rgx-panel">
+          {state !== 'ALL' && <p className="cbx-hint cvx-meaning">{HOST_STATES[state].meaning}</p>}
+          <EnterpriseDataTable
+            tableId="coverage-hosts-v2"
+            title={tabLabel(state)}
+            subtitle="Ports: ✓ TLS/SSH read, ! plaintext, ? not checked. Select a row for every port's raw evidence."
+            rows={rows}
+            columns={cols}
+            searchable={false}
+            loading={loading}
+            error={errorText}
+            emptyTitle={hosts.length === 0 ? 'No hosts yet' : q ? 'No host matches the search' : `No host is ${tabLabel(state).toLowerCase()}`}
+            emptyDescription={hosts.length === 0 ? 'Hosts appear after a scan finishes and its evidence is processed.' : q ? 'Clear the search to see every host in this state.' : 'Zero hosts are in this state in the latest results.'}
+            onRowClick={setSelected}
+            rowLabel={(h) => h.ip}
+            exportFilename="zeno-coverage-hosts.csv"
+          />
+        </div>
+      </section>
 
+      <div className="cvx-grid">
+        <section className="esx-card cbx-card" aria-labelledby="cvx-proto-title">
+          <div className="esx-head"><h2 id="cvx-proto-title">Protocol adoption</h2><span className="cbx-hint">Share of the {adoption.denominator} checked {adoption.denominator === 1 ? 'host' : 'hosts'}; a host can offer several</span></div>
+          {!ready ? <p className="cbx-hint">{loadError ? errorText : 'Loading…'}</p> : adoption.rows.length === 0 ? (
+            <p className="cbx-hint">No protocol was read yet: no host has TLS or SSH evidence.</p>
+          ) : (
+            <ul className="cvx-bars">
+              {adoption.rows.map((p) => {
+                const pct = Math.round((p.count / adoption.denominator) * 100);
+                return (
+                  <li key={p.name}>
+                    <span className="cvx-bar-name">{p.name}{p.deprecated && <span className="cvx-dep">Deprecated</span>}</span>
+                    <span className="cvx-bar-track" aria-hidden="true"><span className={`cvx-bar ${p.deprecated ? 'is-dep' : ''}`} style={{ width: `${pct}%` }} /></span>
+                    <span className="cvx-bar-val">{p.count} of {adoption.denominator} ({pct}%)</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+        <section className="esx-card cbx-card" aria-labelledby="cvx-assure-title">
+          <div className="esx-head"><h2 id="cvx-assure-title">Assurance and primitives</h2><span className="cbx-hint">Only what checked hosts revealed</span></div>
+          <dl className="rgx-dl cvx-dl">
+            <div><dt>Post-quantum key exchange</dt><dd>{checkedHosts ? (pqcHosts ? `Offered on ${pqcHosts} of ${checkedHosts} checked hosts` : `Not found on the ${checkedHosts} checked hosts`) : 'No host checked yet'}</dd></div>
+            <div><dt>Certificate keys</dt><dd>{keySizes.length ? keySizes.join(' · ') : 'None observed'}</dd></div>
+            <div><dt>Symmetric algorithms</dt><dd>{namesOf('Symmetric Encryption').join(', ') || 'None observed'}</dd></div>
+            <div><dt>Hash algorithms</dt><dd>{namesOf('Hashes').join(', ') || 'None observed'}</dd></div>
+          </dl>
+          <p className="cbx-hint">Hosts that are plaintext or not assessed reveal no algorithms, so they are not in these lists.</p>
+        </section>
+      </div>
+
+      {scans.length > 0 && (
+        <section className="esx-card cbx-card" aria-labelledby="cvx-runs-title">
+          <div className="esx-head"><h2 id="cvx-runs-title">Scan evidence runs</h2><span className="cbx-hint">{scans.length} scanner runs behind the coverage above</span></div>
           <div className="table cbom-table-wrap">
             <table>
-              <thead>
-                <tr>
-                  <th>Scan ID</th>
-                  <th>Target</th>
-                  <th>Status</th>
-                  <th>Worker</th>
-                  <th>Execution</th>
-                  <th>Evidence</th>
-                </tr>
-              </thead>
+              <thead><tr><th scope="col">Scan ID</th><th scope="col">Target</th><th scope="col">Status</th><th scope="col">Worker</th><th scope="col">Duration</th><th scope="col">Evidence</th></tr></thead>
               <tbody>
                 {scansPaged.pageItems.map((s) => (
                   <tr key={s.id}>
@@ -524,29 +293,20 @@ export default function AnalyticsPage({ enterpriseData, scans = [], inspectScan 
                     <td><span className={sevBadge(s.status)}>{s.status}</span></td>
                     <td>{s.worker_id ? <span className="hist-worker-chip">{s.worker_id}</span> : <span className="muted">—</span>}</td>
                     <td>{s.duration_seconds != null ? <span className="hist-dur-chip">{s.duration_seconds}s</span> : <span className="muted">—</span>}</td>
-                    <td>
-                      {inspectScan ? (
-                        <button type="button" className="cbom-act-btn primary" onClick={() => inspectScan(s.id)}>
-                          View Evidence ↗
-                        </button>
-                      ) : (
-                        <span className="muted">—</span>
-                      )}
-                    </td>
+                    <td>{inspectScan ? <button type="button" className="cbom-act-btn primary" onClick={() => inspectScan(s.id)}>View evidence<span className="arx-sr"> for scan {s.id}</span></button> : <span className="muted">—</span>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <TablePagination
-            page={scansPaged.page}
-            totalPages={scansPaged.totalPages}
-            total={scansPaged.total}
-            pageSize={scansPaged.pageSize}
-            onPageChange={scansPaged.setPage}
-            onPageSizeChange={scansPaged.setPageSize}
-          />
+          <TablePagination page={scansPaged.page} totalPages={scansPaged.totalPages} total={scansPaged.total} pageSize={scansPaged.pageSize} onPageChange={scansPaged.setPage} onPageSizeChange={scansPaged.setPageSize} />
         </section>
+      )}
+
+      {selected && (
+        <RecordDrawer row={drawerRecord(selected)} fields={HOST_FIELDS} title={selected.ip} kicker={`Host · ${selected.state_label}`} onClose={() => setSelected(null)}>
+          <PortEvidence host={selected} inspectScan={inspectScan} onInspect={() => openInspect(selected.scan_id)} />
+        </RecordDrawer>
       )}
     </div>
   );

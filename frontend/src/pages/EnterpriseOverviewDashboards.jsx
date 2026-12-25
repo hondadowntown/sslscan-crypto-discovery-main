@@ -32,6 +32,7 @@ import {
   saveView,
   scoredDimensionCount,
   sortDimensions,
+  DIMENSION_NAMES,
 } from '../utils/readinessView.js';
 import { coverageMath, reasonGroups, rescanError, rescanPayload, share } from '../utils/coverageView.js';
 import '../stitch-dashboards.css';
@@ -45,18 +46,6 @@ const cn = (subject) => {
 /* Quantum Readiness                                                          */
 /* ========================================================================== */
 
-// Plain names for the backend's readiness dimensions.
-const DIMENSION_NAMES = {
-  discovery_coverage: 'Scan coverage',
-  exposure: 'Quantum-vulnerable algorithms',
-  pqc_capability_negotiation: 'PQC support',
-  hybrid_implementation: 'Hybrid key exchange in use',
-  crypto_agility: 'TLS 1.3 adoption',
-  vendor_readiness: 'Vendor / software readiness',
-  hndl_risk: 'Long-term data protection',
-  migration_execution: 'Remediation progress',
-  governance_compliance: 'Policy compliance',
-};
 
 const DIMENSION_LINKS = {
   discovery_coverage: 'assessment_coverage',

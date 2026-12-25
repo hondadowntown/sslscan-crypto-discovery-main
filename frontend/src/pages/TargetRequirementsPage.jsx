@@ -1,468 +1,224 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import EnterpriseDataTable from '../components/EnterpriseDataTable.jsx';
+import RecordDrawer from '../components/RecordDrawer.jsx';
+import { apiFetch } from '../api.js';
+import {
+  DOMAINS, FILTER_DEFAULTS, REQUIREMENT_FIELDS, RESULTS, RESULT_ORDER,
+  baselineRows, drawerRecord, facetCounts, filterRequirements, requirementRows, requirementSummary, sortRequirements,
+} from '../utils/requirementsView.js';
 
-function parseTokens(str) {
-  if (!str || str === 'N/A' || str === 'None' || str === 'Disabled') return [];
-  return Array.from(
-    new Set(
-      String(str)
-        .split(',')
-        .map((s) => s.trim())
-        .filter((s) => s && s !== 'N/A' && s !== 'None' && s !== 'Disabled')
-    )
-  );
+// PAGE-020 Target Requirements. Target policy = the stored compliance baselines and their controls
+// (canonical IDs, text, version, approval state). Measured compliance = the server's evaluation of
+// each control (GET /api/enterprise/compliance). Read-only: baselines are validated and turned on in
+// Administration › Compliance Frameworks, which the server authorises and records.
+
+const tabId = (d) => `trx-tab-${d.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+
+function ResultPill({ r }) {
+  return <span className={`trx-result trx-result-${r.result_tone}`} title={RESULTS[r.result]?.meaning || ''}>{r.result_label}</span>;
 }
 
-function isExpiredOrEpoch(dateStr) {
-  if (!dateStr || dateStr === 'N/A' || dateStr === '-') return false;
-  const ts = Date.parse(dateStr);
-  return Number.isFinite(ts) && ts < Date.now();
-}
+// The reference profile shipped with the page. It has no approval record anywhere in the workspace,
+// so it is labelled as reference guidance, not as an approved standard.
+const REFERENCE_PROFILE = [
+  ['Transport protocol', 'TLS 1.3 (RFC 8446)'],
+  ['Key exchange (hybrid PQC)', 'X25519MLKEM768 (FIPS 203)'],
+  ['Symmetric AEAD cipher', 'AES-256-GCM / ChaCha20-Poly1305'],
+  ['Signatures and PKI', 'ECDSA P-384 / RSA-3072 → ML-DSA (FIPS 204)'],
+];
 
-function extractFlatHosts(assets) {
-  const map = new Map();
-  for (const a of assets || []) {
-    const latest = a.latest || null;
-    const sub = latest?.discovered_hosts || [];
-    const items = sub.length > 0
-      ? sub.map((h) => ({
-        ip: h.host || h.ip || a.id,
-        openPorts: (h.open_ports || []).map((p) => Number(typeof p === 'object' ? p.port : p)),
-        cs: h.crypto_summary || {},
-        certs: (h.certificates || []).filter((c) => c.type !== 'short'),
-        hybridGroups: h.hybrid_groups || [],
-      }))
-      : [
-        {
-          ip: a.id,
-          openPorts: latest?.discovered_open_ports || (a.port > 0 ? [a.port] : []),
-          cs: latest?.crypto_summary || {},
-          certs: (latest?.certificates || []).filter((c) => c.type !== 'short'),
-          hybridGroups: latest?.hybrid_groups || [],
-        },
-      ];
+export default function TargetRequirementsPage({ onNavigate }) {
+  const [state, setState] = useState({ data: null, loading: true, error: '' });
+  const [f, setF] = useState(FILTER_DEFAULTS);
+  const [selected, setSelected] = useState(null);
+  const tabRefs = useRef({});
 
-    for (const it of items) {
-      const protos = [...parseTokens(it.cs.ssl_version), ...parseTokens(it.cs.tls_version)];
-      const hasTls = protos.length > 0 || it.certs.length > 0;
-      const existing = map.get(it.ip);
-      if (!existing || (hasTls && !existing.hasTls)) {
-        map.set(it.ip, { ...it, protos, hasTls });
-      }
+  const load = useCallback(async () => {
+    setState((s) => ({ ...s, loading: true, error: '' }));
+    try {
+      const data = await apiFetch('/api/enterprise/compliance');
+      setState({ data, loading: false, error: '' });
+    } catch (err) {
+      setState({ data: null, loading: false, error: err.message || 'Request failed' });
     }
-  }
-  return Array.from(map.values()).sort((a, b) => a.ip.localeCompare(b.ip));
-}
+  }, []);
+  useEffect(() => { load(); }, [load]);
 
-function evaluateRequirements(assets) {
-  const hosts = extractFlatHosts(assets);
-  const tlsHosts = hosts.filter((h) => h.hasTls);
+  const ready = !state.loading && !state.error && Boolean(state.data);
+  const errorText = state.error ? `Requirements could not be loaded (${state.error}).` : '';
+  const baselines = useMemo(() => baselineRows(state.data), [state.data]);
+  const all = useMemo(() => sortRequirements(requirementRows(state.data)), [state.data]);
+  const sum = useMemo(() => requirementSummary(all, baselines), [all, baselines]);
+  const rows = useMemo(() => filterRequirements(all, f), [all, f]);
+  const domCounts = useMemo(() => facetCounts(all, f, 'domain'), [all, f]);
+  const baseCounts = useMemo(() => facetCounts(all, f, 'baseline'), [all, f]);
+  const resCounts = useMemo(() => facetCounts(all, f, 'result'), [all, f]);
+  const domains = ['ALL', ...DOMAINS.filter((d) => all.some((r) => r.domain === d))];
+  const results = RESULT_ORDER.filter((s) => all.some((r) => r.result === s));
+  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const filtered = f.domain !== 'ALL' || f.baseline !== 'ALL' || f.result !== 'ALL' || f.q;
 
-  const deprecatedProtoHosts = hosts
-    .filter((h) => h.protos.some((p) => /ssl|1\.0|1\.1/i.test(p)))
-    .map((h) => h.ip);
-
-  const plaintextHosts = hosts
-    .filter((h) => !h.hasTls && h.openPorts.some((p) => [80, 8080].includes(p)))
-    .map((h) => h.ip);
-
-  const weakCipherHosts = hosts
-    .filter((h) => /RC4|DES|3DES|NULL|EXPORT/i.test(String(h.cs.weak_algorithms_detected || '')))
-    .map((h) => h.ip);
-
-  const weakKeyHosts = hosts
-    .filter((h) => String(h.cs.certificate_key_length || '').includes('1024'))
-    .map((h) => h.ip);
-
-  const weakSigHosts = hosts
-    .filter((h) => /md5|sha1/i.test(String(h.cs.certificate_signature_algorithm || '')))
-    .map((h) => h.ip);
-
-  const invalidCertHosts = hosts
-    .filter((h) => isExpiredOrEpoch(h.cs.certificate_expiry_date))
-    .map((h) => h.ip);
-
-  // Detect shared certs (same subject + issuer + expiry across >1 host)
-  const certUse = new Map();
-  for (const h of hosts) {
-    for (const c of h.certs) {
-      const key = `${c.subject || ''}|${c.not_valid_before || ''}|${c.not_valid_after || ''}`;
-      if (!certUse.has(key)) certUse.set(key, new Set());
-      certUse.get(key).add(h.ip);
-    }
-  }
-  const sharedCertHosts = Array.from(
-    new Set(
-      Array.from(certUse.values())
-        .filter((s) => s.size > 1)
-        .flatMap((s) => Array.from(s))
-    )
-  ).sort();
-
-  const nonPqcTlsHosts = tlsHosts
-    .filter((h) => (h.hybridGroups || []).length === 0)
-    .map((h) => h.ip);
-
-  const requirements = [
-    {
-      id: 'REQ-TLS-01',
-      domain: 'Transport',
-      standard: 'NIST SP 800-52r2 / NCA NCS',
-      title: 'Eliminate Deprecated SSL/TLS Protocols',
-      target: 'TLS 1.2 minimum; TLS 1.3 preferred (zero SSLv3, TLS 1.0, TLS 1.1)',
-      priority: 'Critical',
-      impacted: deprecatedProtoHosts,
-      status: deprecatedProtoHosts.length === 0 ? 'Compliant' : 'Gap Detected',
-      action: 'Disable SSL 3.0, TLS 1.0, and TLS 1.1 on all routers, embedded appliances, and web gateways.',
-    },
-    {
-      id: 'REQ-TLS-02',
-      domain: 'Transport',
-      standard: 'NCA NCS / Zero Trust',
-      title: 'Enforce Encryption in Transit on Web Services',
-      target: 'HTTPS / TLS enabled on all HTTP endpoints (redirect port 80 -> 443)',
-      priority: 'High',
-      impacted: plaintextHosts,
-      status: plaintextHosts.length === 0 ? 'Compliant' : 'Gap Detected',
-      action: 'Provision TLS certificates on plaintext HTTP hosts or decommission unused port 80 listeners.',
-    },
-    {
-      id: 'REQ-CIP-01',
-      domain: 'Ciphers',
-      standard: 'NIST SP 800-52r2',
-      title: 'AEAD-Only Modern Cipher Suites',
-      target: 'AES-256-GCM / AES-128-GCM / ChaCha20-Poly1305 (zero RC4, DES, 3DES, NULL)',
-      priority: 'Critical',
-      impacted: weakCipherHosts,
-      status: weakCipherHosts.length === 0 ? 'Compliant' : 'Gap Detected',
-      action: 'Remove RC4, DES, 3DES (Sweet32), and MD5-MAC cipher suites from server TLS configurations.',
-    },
-    {
-      id: 'REQ-PKI-01',
-      domain: 'Certificates',
-      standard: 'NIST SP 800-57 Part 1',
-      title: 'Minimum Public-Key Strength (RSA >= 2048-bit / ECDSA P-256+)',
-      target: 'RSA-2048/3072 or ECDSA P-256/P-384 (zero 1024-bit RSA keys)',
-      priority: 'Critical',
-      impacted: weakKeyHosts,
-      status: weakKeyHosts.length === 0 ? 'Compliant' : 'Gap Detected',
-      action: 'Re-key all 1024-bit RSA endpoints with >= 2048-bit RSA or ECDSA P-256+ certificates.',
-    },
-    {
-      id: 'REQ-PKI-02',
-      domain: 'Certificates',
-      standard: 'CA/B Forum / NIST',
-      title: 'Strong Certificate Signature Hashing (SHA-256+)',
-      target: 'sha256WithRSAEncryption / ecdsa-with-SHA256+ (zero MD5 / SHA-1)',
-      priority: 'Critical',
-      impacted: weakSigHosts,
-      status: weakSigHosts.length === 0 ? 'Compliant' : 'Gap Detected',
-      action: 'Replace MD5/SHA-1 signed certificates and upgrade legacy root/intermediate CAs.',
-    },
-    {
-      id: 'REQ-PKI-03',
-      domain: 'Certificates',
-      standard: 'PKI Lifecycle Policy',
-      title: 'Valid Certificate Lifecycle & Accurate Device Clocks',
-      target: 'Active certificates within valid window (zero expired or 1969–1972 epoch-default dates)',
-      priority: 'High',
-      impacted: invalidCertHosts,
-      status: invalidCertHosts.length === 0 ? 'Compliant' : 'Gap Detected',
-      action: 'Synchronize NTP clocks on embedded devices and renew expired or epoch-default certificates.',
-    },
-    {
-      id: 'REQ-PKI-04',
-      domain: 'Certificates',
-      standard: 'Zero Trust PKI',
-      title: 'Unique Per-Endpoint Certificate Identity',
-      target: '1 unique keypair/certificate per endpoint (no shared device certificates)',
-      priority: 'Medium',
-      impacted: sharedCertHosts,
-      status: sharedCertHosts.length === 0 ? 'Compliant' : 'Gap Detected',
-      action: 'Issue unique device certificates per endpoint to prevent lateral compromise from shared private keys.',
-    },
-    {
-      id: 'REQ-PQC-01',
-      domain: 'Post-Quantum',
-      standard: 'NIST FIPS 203 (ML-KEM)',
-      title: 'Hybrid Post-Quantum Key Exchange Readiness',
-      target: 'TLS 1.3 with hybrid X25519MLKEM768 key exchange on high-sensitivity gateways',
-      priority: 'High',
-      impacted: nonPqcTlsHosts,
-      status: tlsHosts.length === 0 ? 'Not Assessed' : nonPqcTlsHosts.length === 0 ? 'Compliant' : 'Transition Required',
-      action: 'Upgrade TLS terminators to OpenSSL 3.5+ / BoringSSL / PQC-enabled load balancers supporting ML-KEM hybrid groups.',
-    },
-  ];
-
-  const allImpacted = new Set(requirements.flatMap((r) => r.impacted));
-  return { hosts, requirements, impactedHostCount: allImpacted.size };
-}
-
-export default function TargetRequirementsPage({ assets = [] }) {
-  const [domainFilter, setDomainFilter] = useState('ALL');
-  const [expandedId, setExpandedId] = useState(null);
-
-  const { hosts, requirements, impactedHostCount } = useMemo(() => evaluateRequirements(assets), [assets]);
-
-  const passingCount = requirements.filter((r) => r.status === 'Compliant').length;
-  const failingCount = requirements.filter((r) => r.status === 'Gap Detected').length;
-  const transitionCount = requirements.filter((r) => r.status === 'Transition Required').length;
-
-  const filtered = domainFilter === 'ALL'
-    ? requirements
-    : requirements.filter((r) => r.domain === domainFilter);
-
-  const exportCsv = () => {
-    const header = ['Requirement ID', 'Domain', 'Standard', 'Requirement', 'Target State', 'Priority', 'Status', 'Impacted Count', 'Impacted Hosts'];
-    const lines = [
-      header.join(','),
-      ...filtered.map((r) =>
-        [r.id, r.domain, r.standard, r.title, r.target, r.priority, r.status, r.impacted.length, r.impacted.join('; ')]
-          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
-          .join(',')
-      ),
-    ];
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'zeno-target-cryptographic-requirements.csv';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+  const onTabKey = (e) => {
+    const i = domains.indexOf(f.domain);
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: domains.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    const d = domains[(next + domains.length) % domains.length];
+    set('domain', d);
+    tabRefs.current[d]?.focus();
   };
 
+  const columns = [
+    { key: 'control_id', label: 'Control ID', sticky: true, render: (r) => <code className="trx-id">{r.control_id}</code> },
+    { key: 'requirement', label: 'Requirement (target)', render: (r) => (<span className="trx-cell"><span>{r.requirement}</span><small className="cbx-hint">{r.domain}</small></span>) },
+    { key: 'baseline', label: 'Source and version', searchValue: (r) => `${r.baseline} ${r.standard} ${r.authority}`, render: (r) => (<span className="trx-cell"><strong>{r.baseline}</strong><small className="cbx-hint">{r.standard}</small></span>) },
+    { key: 'approval', label: 'Applicability', render: (r) => (<span className="trx-cell"><span className={`trx-appr trx-appr-${r.approval_key}`}>{r.approval}</span><small className="cbx-hint">{r.jurisdiction}</small></span>) },
+    { key: 'evidence_expected', label: 'Evidence expected', render: (r) => <span className="trx-cell trx-evid">{r.evidence_expected}</span> },
+    { key: 'result_label', label: 'Measured (server)', sortValue: (r) => r.result_rank, render: (r) => (
+      <span className="trx-cell">
+        <ResultPill r={r} />
+        {r.observations != null && r.observations > 0 && <small className="cbx-hint">{r.observations} observation{r.observations === 1 ? '' : 's'} checked</small>}
+        {r.failing_count != null && r.failing_count > 0 && <small className="trx-fail">{r.failing_count} asset{r.failing_count === 1 ? '' : 's'} failing</small>}
+        {r.scope_assets.length > 0 && <small className="cbx-hint">Applies to {r.scope_assets.length} asset{r.scope_assets.length === 1 ? '' : 's'}</small>}
+      </span>
+    ) },
+    { key: 'check_type', label: 'Check type', defaultHidden: true },
+    { key: 'authority', label: 'Authority', defaultHidden: true },
+  ];
+  // CSV keeps the previous file name and, where the stored data has them, the previous headers.
+  const exportColumns = [
+    { key: 'control_id', label: 'Requirement ID' }, { key: 'domain', label: 'Domain' }, { key: 'standard', label: 'Standard' },
+    { key: 'requirement', label: 'Requirement' }, { key: 'result_label', label: 'Status' }, { key: 'failing_count', label: 'Impacted Count' },
+    { key: 'failing_assets', label: 'Impacted Hosts' }, { key: 'baseline_id', label: 'Baseline ID' }, { key: 'authority', label: 'Authority' },
+    { key: 'version', label: 'Version' }, { key: 'approval', label: 'Approval State' }, { key: 'approval_detail', label: 'Approval Record' },
+    { key: 'jurisdiction', label: 'Applies To' }, { key: 'evidence_expected', label: 'Evidence Expected' }, { key: 'observations', label: 'Observations' },
+    { key: 'server_evidence', label: 'Evidence Used' }, { key: 'gaps', label: 'Gaps' }, { key: 'check_type', label: 'Check Type' },
+  ];
+
   return (
-    <div className="eng-shell">
-      {/* Executive Hero Banner */}
-      <section className="eng-hero">
-        <div className="eng-hero-grid" aria-hidden="true" />
-        <div className="eng-hero-top">
-          <div className="eng-hero-copy">
-            <span className="eng-kicker">
-              <span className="eng-kicker-dot" />
-              04 DESIGN · CRYPTOGRAPHIC TARGET ARCHITECTURE &amp; REQUIREMENTS
-            </span>
-            <h2>Target Cryptographic Requirements</h2>
+    <div className="esx esx-define arx-page cbx-page ivx-page rgx-page trx-page">
+      <section className="esx-card cbx-intro" aria-labelledby="trx-sum-title">
+        <div className="esx-head"><h2 id="trx-sum-title">Target policy and measured compliance</h2><span className="cbx-hint">From the stored compliance baselines and the server's evaluation</span></div>
+        <p className="cbx-lead">
+          <strong>Target policy</strong> is what each baseline requires, with its source, version and approval state. <strong>Measured compliance</strong> is the server's result from scan evidence, and only for active baselines. A control with no evidence is <em>not assessed</em>, and a control that needs a document is <em>not verified</em>: neither is shown as meeting the target.
+        </p>
+        {!ready ? (
+          <p className="cbx-hint" role={state.error ? 'alert' : 'status'}>
+            {state.error ? errorText : 'Loading requirements…'}
+            {state.error && <> <button type="button" className="esx-btn-ghost trx-retry" onClick={load}>Try again</button></>}
+          </p>
+        ) : (
+          <dl className="cbx-stats trx-stats">
+            <div><dt>Baselines</dt><dd>{sum.baselines}</dd><small>{sum.activeBaselines} active, {sum.baselines - sum.activeBaselines} target policy only</small></div>
+            <div><dt>Controls</dt><dd>{sum.controls}</dd><small>{sum.measuredControls} measured, {sum.targetOnly} not measured</small></div>
+            <div className="trx-stat-good"><dt>Meets target</dt><dd>{sum.meets}</dd><small>of {sum.measuredControls} measured</small></div>
+            <div className="trx-stat-low"><dt>Gaps</dt><dd>{sum.fails + sum.partly}</dd><small>{sum.fails} do not meet, {sum.partly} partly</small></div>
+            <div><dt>No result yet</dt><dd>{sum.notAssessed + sum.notVerified + sum.missing}</dd><small>{sum.notAssessed} not assessed · {sum.notVerified} need a document{sum.missing ? ` · ${sum.missing} no server result` : ''}</small></div>
+          </dl>
+        )}
+      </section>
 
+      <section className="esx-card cbx-card" aria-labelledby="trx-base-title">
+        <div className="esx-head"><h2 id="trx-base-title">Baselines: source, version and approval</h2><span className="cbx-hint">Stored in this workspace</span></div>
+        {!ready ? <p className="cbx-hint trx-pad">{state.error ? errorText : 'Loading…'}</p> : baselines.length === 0 ? (
+          <p className="cbx-hint trx-pad">No compliance baseline is stored yet, so there is no target policy to show.</p>
+        ) : (
+          <ul className="trx-bases">
+            {baselines.map((b) => (
+              <li key={b.id} className={`trx-base trx-base-${b.approval_key}`}>
+                <div className="trx-base-head"><strong>{b.name}</strong><span className={`trx-appr trx-appr-${b.approval_key}`}>{b.approval}</span></div>
+                <dl className="trx-kv">
+                  <div><dt>Authority</dt><dd>{b.authority || '—'}</dd></div>
+                  <div><dt>Document</dt><dd>{b.framework_code || '—'}</dd></div>
+                  <div><dt>Version</dt><dd>{b.version || '—'}</dd></div>
+                  <div><dt>Applies to</dt><dd>{b.jurisdiction || '—'}</dd></div>
+                  <div><dt>Controls</dt><dd>{b.control_count}</dd></div>
+                </dl>
+                <p className="cbx-hint">{b.approval_detail}</p>
+                {b.applicability_notes && <p className="cbx-hint">{b.applicability_notes}</p>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {onNavigate && <p className="cbx-hint trx-pad">Baselines are validated and turned on in <button type="button" className="trx-link" onClick={() => onNavigate('admin_compliance')}>Administration › Compliance Frameworks</button>. This page does not change them.</p>}
+      </section>
+
+      <section className="esx-card cbx-card ivx-card" aria-label="Requirements">
+        <div className="alx-toolbar" role="search" aria-label="Filter requirements">
+          <label className="ent-field ent-field-search">
+            <span>Search requirements</span>
+            <input type="search" className="ent-search-input" placeholder="Control ID, requirement, baseline, authority…" value={f.q} onChange={(e) => set('q', e.target.value)} />
+          </label>
+          <label className="ent-field">
+            <span>Baseline</span>
+            <select value={f.baseline} onChange={(e) => set('baseline', e.target.value)}>
+              <option value="ALL">All baselines ({baseCounts.ALL || 0})</option>
+              {baselines.map((b) => <option key={b.id} value={b.id}>{b.name} ({baseCounts[b.id] || 0})</option>)}
+            </select>
+          </label>
+          <label className="ent-field">
+            <span>Measured result</span>
+            <select value={f.result} onChange={(e) => set('result', e.target.value)}>
+              <option value="ALL">Any result ({resCounts.ALL || 0})</option>
+              {results.map((s) => <option key={s} value={s}>{RESULTS[s]?.label || s} ({resCounts[s] || 0})</option>)}
+            </select>
+          </label>
+          {filtered && <button type="button" className="esx-btn-ghost" onClick={() => setF(FILTER_DEFAULTS)}>Clear filters</button>}
+          <p className="cbx-hint alx-showing" aria-live="polite">{ready ? `${rows.length} of ${all.length} controls shown` : ''}</p>
+        </div>
+        <div className="ivx-tabbar">
+          <div className="ivx-tabs" role="tablist" aria-label="Domain">
+            {domains.map((d) => {
+              const n = domCounts[d] || 0;
+              return (
+                <button key={d} ref={(el) => { tabRefs.current[d] = el; }} type="button" role="tab" id={tabId(d)} aria-selected={f.domain === d} aria-controls="trx-panel"
+                  tabIndex={f.domain === d ? 0 : -1} className={`${f.domain === d ? 'is-on' : ''} ${ready && n === 0 ? 'is-zero' : ''}`} onClick={() => set('domain', d)} onKeyDown={onTabKey}>
+                  {d === 'ALL' ? 'All domains' : d}
+                  {ready && <><span aria-hidden="true">{n}</span><span className="arx-sr">, {n} controls</span></>}
+                </button>
+              );
+            })}
           </div>
-          <div className="diw-hero-actions">
-            <div className="diw-hero-meta">
-              <span className="diw-hero-pill">{requirements.length} Target Controls</span>
-              <span className="diw-hero-pill diw-hero-pill-live">{passingCount} Compliant</span>
-              {failingCount > 0 && (
-                <span className="diw-hero-pill cbom-pill-warn">{failingCount} Gaps</span>
-              )}
-              <span className="diw-hero-pill">{hosts.length} Hosts Checked</span>
-            </div>
-            <div className="ov-hero-btns">
-              <button type="button" className="diw-hero-cta" onClick={exportCsv}>
-                Export Policy Matrix CSV
-              </button>
-            </div>
-          </div>
+        </div>
+        <div role="tabpanel" id="trx-panel" aria-labelledby={tabId(f.domain)} className="ivx-panel rgx-panel">
+          <EnterpriseDataTable
+            tableId="target-requirements-v2"
+            title={f.domain === 'ALL' ? 'Requirement matrix' : `${f.domain} requirements`}
+            subtitle="Gaps first. The requirement text and ID are as stored; the result column is the server's. Select a row for the detail."
+            rows={rows}
+            columns={columns}
+            exportColumns={exportColumns}
+            searchable={false}
+            loading={state.loading}
+            error={errorText}
+            emptyTitle={all.length === 0 ? 'No requirements stored yet' : 'No control matches these filters'}
+            emptyDescription={all.length === 0 ? 'Requirements appear once a compliance baseline with controls is stored.' : 'Clear the filters to see every control.'}
+            onRowClick={setSelected}
+            rowLabel={(r) => `${r.control_id} (${r.baseline})`}
+            exportFilename="zeno-target-cryptographic-requirements.csv"
+          />
         </div>
       </section>
 
-      {/* Executive KPI Strip */}
-      <section className="ov-kpi-grid" aria-label="Target requirement metrics">
-        <div className="ov-kpi-card ov-kpi-blue">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Target Controls</span>
-            <span className="ov-kpi-tag">Baseline</span>
-          </div>
-          <strong className="ov-kpi-val">{requirements.length}</strong>
-          <small className="ov-kpi-sub">NIST + NCA cryptographic policies</small>
-        </div>
-
-        <div className="ov-kpi-card cbom-kpi-emerald">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Compliant</span>
-            <span className="ov-kpi-tag">Pass</span>
-          </div>
-          <strong className="ov-kpi-val">{passingCount}</strong>
-          <small className="ov-kpi-sub">Zero violating endpoints</small>
-        </div>
-
-        <div className="ov-kpi-card ov-kpi-critical">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Gaps Detected</span>
-            <span className="ov-kpi-tag">Action</span>
-          </div>
-          <strong className="ov-kpi-val">{failingCount}</strong>
-          <small className="ov-kpi-sub">Immediate classical / PKI gaps</small>
-        </div>
-
-        <div className="ov-kpi-card ov-kpi-quantum">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">PQC Transition</span>
-            <span className="ov-kpi-tag">FIPS 203</span>
-          </div>
-          <strong className="ov-kpi-val">{transitionCount}</strong>
-          <small className="ov-kpi-sub">Post-quantum target controls</small>
-        </div>
-
-        <div className="ov-kpi-card ov-kpi-high">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Impacted Hosts</span>
-            <span className="ov-kpi-tag">Remediation</span>
-          </div>
-          <strong className="ov-kpi-val">{impactedHostCount}</strong>
-          <small className="ov-kpi-sub">Unique hosts with 1+ policy gap</small>
-        </div>
+      <section className="esx-card cbx-card" aria-labelledby="trx-ref-title">
+        <div className="esx-head"><h2 id="trx-ref-title">Reference target profile</h2><span className="cbx-hint">Shipped with Zeno · not an approved record</span></div>
+        <p className="cbx-hint trx-pad">Suggested settings for new deployments and migration planning. No approval of this profile is stored in this workspace; the approved policy is the active baselines above.</p>
+        <dl className="trx-ref">
+          {REFERENCE_PROFILE.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+        </dl>
       </section>
 
-      {/* Domain Filter Bar */}
-      <section className="cbom-filter-panel">
-        <div className="cbom-cat-tabs" role="tablist" aria-label="Filter requirements by domain">
-          {['ALL', 'Transport', 'Ciphers', 'Certificates', 'Post-Quantum'].map((dom) => (
-            <button
-              key={dom}
-              type="button"
-              role="tab"
-              aria-selected={domainFilter === dom}
-              className={`cbom-cat-tab ${domainFilter === dom ? 'active' : ''}`}
-              onClick={() => setDomainFilter(dom)}
-            >
-              <span>{dom === 'ALL' ? 'All Domains' : dom}</span>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* Policy Evaluation Matrix */}
-      <section className="eng-panel">
-        <div className="eng-panel-head">
-          <span className="eng-badge-num">01</span>
-          <div className="ov-panel-title-wrap">
-            <h3>Target Cryptographic Policy Matrix</h3>
-            <p>Click any control to view recommended remediation steps and exact impacted hosts.</p>
-          </div>
-          <span className="eng-count-pill">{filtered.length} controls</span>
-        </div>
-
-        <div className="table cbom-table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Control &amp; Standard</th>
-                <th>Target Requirement</th>
-                <th>Priority</th>
-                <th>Live Status</th>
-                <th>Impacted Hosts</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((req) => {
-                const isOpen = expandedId === req.id;
-                const statusTone =
-                  req.status === 'Compliant'
-                    ? 'hybrid'
-                    : req.status === 'Transition Required'
-                      ? 'conventional'
-                      : req.status === 'Not Assessed'
-                        ? 'unassessed'
-                        : 'notls';
-                return (
-                  <React.Fragment key={req.id}>
-                    <tr
-                      className={`cbom-row ${isOpen ? 'is-open' : ''}`}
-                      onClick={() => setExpandedId(isOpen ? null : req.id)}
-                    >
-                      <td>
-                        <div className="cbom-asset-cell">
-                          <code className="hist-id-chip">{req.id}</code>
-                          <div className="cbom-asset-meta">
-                            <span className="cbom-app-tag">{req.domain}</span>
-                            <span>{req.standard}</span>
-                          </div>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="cbom-asset-cell">
-                          <strong className="ov-cell-strong">{req.title}</strong>
-                          <small className="cbom-algo-sub">{req.target}</small>
-                        </div>
-                      </td>
-                      <td>
-                        <span className={`badge ${req.priority.toLowerCase()}`}>{req.priority}</span>
-                      </td>
-                      <td>
-                        <span className={`cbom-assess-pill tone-${statusTone}`}>{req.status}</span>
-                      </td>
-                      <td>
-                        {req.impacted.length === 0 ? (
-                          <span className="cbom-clean-tag">0 hosts</span>
-                        ) : (
-                          <span className="cbom-weak-badge">{req.impacted.length} host(s) ▾</span>
-                        )}
-                      </td>
-                    </tr>
-
-                    {isOpen && (
-                      <tr className="cbom-detail-tr">
-                        <td colSpan={5}>
-                          <div className="cbom-detail-box">
-                            <div className="cbom-detail-grid">
-                              <div className="cbom-detail-card">
-                                <h4>Recommended Engineering Action</h4>
-                                <p className="cov-info-body">{req.action}</p>
-                              </div>
-                              <div className="cbom-detail-card">
-                                <h4>Impacted Endpoints ({req.impacted.length})</h4>
-                                {req.impacted.length === 0 ? (
-                                  <span className="cbom-clean-tag">✓ All scanned endpoints meet this target requirement.</span>
-                                ) : (
-                                  <div className="cbom-ports-row">
-                                    {req.impacted.map((ip) => (
-                                      <code key={ip} className="hist-id-chip">{ip}</code>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Approved Target Cryptographic Reference Standard */}
-      <section className="eng-panel">
-        <div className="eng-panel-head">
-          <span className="eng-badge-num">02</span>
-          <div className="ov-panel-title-wrap">
-            <h3>Approved Enterprise Target Standard</h3>
-            <p>Reference target cryptographic profile for new deployments and PQC migration wave planning.</p>
-          </div>
-          <span className="eng-count-pill">Reference Profile</span>
-        </div>
-
-        <div className="cov-key-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
-          <div className="cov-key-box">
-            <span>Transport Protocol</span>
-            <strong>TLS 1.3 (RFC 8446)</strong>
-          </div>
-          <div className="cov-key-box">
-            <span>Key Exchange (Hybrid PQC)</span>
-            <strong>X25519MLKEM768 (FIPS 203)</strong>
-          </div>
-          <div className="cov-key-box">
-            <span>Symmetric AEAD Cipher</span>
-            <strong>AES-256-GCM / ChaCha20-Poly1305</strong>
-          </div>
-          <div className="cov-key-box">
-            <span>Signatures &amp; PKI</span>
-            <strong>ECDSA P-384 / RSA-3072 → ML-DSA (FIPS 204)</strong>
-          </div>
-        </div>
-      </section>
+      {selected && (
+        <RecordDrawer row={drawerRecord(selected)} raw={selected.raw} fields={REQUIREMENT_FIELDS} title={selected.control_id} kicker={`${selected.domain} · ${selected.baseline}`} onClose={() => setSelected(null)}>
+          {(selected.failing_assets.length > 0 || selected.scope_assets.length > 0) && (
+            <section className="cbx-sect" aria-labelledby="trx-assets">
+              <h3 id="trx-assets">{selected.failing_assets.length ? `Failing assets (${selected.failing_assets.length})` : `Assets in scope (${selected.scope_assets.length})`}</h3>
+              {selected.scope_assets.length > 0 && <p className="cbx-hint">A document check: these assets are in scope, not failing.</p>}
+              <ul className="trx-assets">{(selected.failing_assets.length ? selected.failing_assets : selected.scope_assets).map((a) => <li key={a}><code>{a}</code></li>)}</ul>
+            </section>
+          )}
+        </RecordDrawer>
+      )}
     </div>
   );
 }

@@ -1,417 +1,227 @@
-import React, { useMemo, useState } from 'react';
-import { isScannerOnline } from '../utils/uiHelpers.js';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import EnterpriseDataTable from '../components/EnterpriseDataTable.jsx';
+import RecordDrawer from '../components/RecordDrawer.jsx';
+import { apiFetch } from '../api.js';
+import { formatEvidenceUtc } from '../utils/uiHelpers.js';
+import {
+  CATEGORIES, FILTER_DEFAULTS, GATE_EXPORT_COLUMNS, RESCAN_ROLES, STATUS, STATUS_ORDER,
+  evaluateGates, filterGates, gateFacets, gateSummary, signOffSteps,
+} from '../utils/validationView.js';
 
-function parseTokens(str) {
-  if (!str || str === 'N/A' || str === 'None' || str === 'Disabled') return [];
-  return Array.from(
-    new Set(
-      String(str)
-        .split(',')
-        .map((s) => s.trim())
-        .filter((s) => s && s !== 'N/A' && s !== 'None' && s !== 'Disabled')
-    )
-  );
+// PAGE-022 Validation Plan. Gate results come from the latest scan of each host (GET /api/assets),
+// the stored CBOM validations (GET /api/cbom/snapshots) and collector heartbeats (GET /api/workers).
+// The page only reads: "Open Run Scan" navigates; scans are queued on that page, for saved scopes,
+// and the server checks the role (write:scans). Zeno stores no sign-off, so none is shown as done.
+
+const fmt = (v) => formatEvidenceUtc(v) || '—';
+const catTabId = (c) => `vpx-cat-${c.toLowerCase()}`;
+const TABS = ['ALL', ...CATEGORIES];
+
+const GATE_FIELDS = [
+  { key: 'id', label: 'Gate ID', group: 'Gate' },
+  { key: 'category', label: 'Category', group: 'Gate' },
+  { key: 'criteria', label: 'Acceptance criteria', group: 'Gate' },
+  { key: 'status_label', label: 'Status', group: 'Result' },
+  { key: 'status_note', label: 'What the result means', group: 'Result' },
+  { key: 'coverage', label: 'Coverage', group: 'Result' },
+  { key: 'result_at', label: 'Newest evidence', group: 'Result', format: fmt },
+  { key: 'scope', label: 'Scope', group: 'Evidence' },
+  { key: 'evidence', label: 'Required evidence', group: 'Evidence' },
+  { key: 'role', label: 'Responsible role', group: 'Ownership' },
+  { key: 'sign_off', label: 'Sign-off', group: 'Ownership' },
+  { key: 'tool', label: 'Tool', group: 'Manual re-check' },
+  { key: 'command', label: 'Command', group: 'Manual re-check' },
+];
+const coverage = (g) => (g.scope_count ? `${g.tested_count} of ${g.scope_count} tested · ${g.failing_count} failing${g.untested_count ? ` · ${g.untested_count} without evidence` : ''}` : 'Nothing in scope');
+const drawerRecord = (g) => Object.fromEntries(GATE_FIELDS.map((f) => [f.key, {
+  status_label: STATUS[g.status].label, status_note: STATUS[g.status].note, coverage: coverage(g),
+}[f.key] ?? g[f.key]]));
+
+function StatusPill({ status }) {
+  const s = STATUS[status];
+  return <span className={`vpx-status vpx-status-${s.tone}`}>{s.label}</span>;
 }
 
-function isExpiredOrEpoch(dateStr) {
-  if (!dateStr || dateStr === 'N/A' || dateStr === '-') return false;
-  const ts = Date.parse(dateStr);
-  return Number.isFinite(ts) && ts < Date.now();
-}
+export default function ValidationPlanPage({ assets = [], assetsLoad = 'ok', scans = [], scansLoad = 'ok', workers = [], workersLoad = 'ok', navigate, inspectScan }) {
+  const [snap, setSnap] = useState({ data: null, loading: true, error: '' });
+  const [f, setF] = useState(FILTER_DEFAULTS);
+  const [selected, setSelected] = useState(null);
+  const tabRefs = useRef({});
 
-function extractFlatHosts(assets) {
-  const map = new Map();
-  for (const a of assets || []) {
-    const latest = a.latest || null;
-    const sub = latest?.discovered_hosts || [];
-    const items = sub.length > 0
-      ? sub.map((h) => ({
-          ip: h.host || h.ip || a.id,
-          cs: h.crypto_summary || {},
-          certs: (h.certificates || []).filter((c) => c.type !== 'short'),
-          hybridGroups: h.hybrid_groups || [],
-        }))
-      : [
-          {
-            ip: a.id,
-            cs: latest?.crypto_summary || {},
-            certs: (latest?.certificates || []).filter((c) => c.type !== 'short'),
-            hybridGroups: latest?.hybrid_groups || [],
-          },
-        ];
-
-    for (const it of items) {
-      const protos = [...parseTokens(it.cs.ssl_version), ...parseTokens(it.cs.tls_version)];
-      const hasTls = protos.length > 0 || it.certs.length > 0;
-      const existing = map.get(it.ip);
-      if (!existing || (hasTls && !existing.hasTls)) {
-        map.set(it.ip, { ...it, protos, hasTls });
-      }
+  const loadSnapshots = useCallback(async () => {
+    setSnap((s) => ({ ...s, loading: true, error: '' }));
+    try {
+      const data = await apiFetch('/api/cbom/snapshots');
+      setSnap({ data: Array.isArray(data) ? data : [], loading: false, error: '' });
+    } catch (err) {
+      setSnap({ data: null, loading: false, error: err.message || 'Request failed' });
     }
-  }
-  return Array.from(map.values()).sort((a, b) => a.ip.localeCompare(b.ip));
-}
+  }, []);
+  useEffect(() => { loadSnapshots(); }, [loadSnapshots]);
 
-export default function ValidationPlanPage({ assets = [], scans = [], workers = [], navigate }) {
-  const [catFilter, setCatFilter] = useState('ALL');
-  const [expandedId, setExpandedId] = useState(null);
+  const loading = assetsLoad === 'loading' || snap.loading || workersLoad === 'loading';
+  const assetsErr = assetsLoad === 'error';
+  const gates = useMemo(() => evaluateGates({
+    assets: assetsErr ? null : assets,
+    snapshots: snap.error ? null : snap.data || [],
+    workers: workersLoad === 'error' ? null : workers,
+  }), [assets, assetsErr, snap, workers, workersLoad]);
+  const sum = useMemo(() => gateSummary(gates, assetsErr ? null : assets), [gates, assets, assetsErr]);
+  const steps = useMemo(() => signOffSteps({ snapshots: snap.error ? null : snap.data || [], scans: scansLoad === 'error' ? null : scans }), [snap, scans, scansLoad]);
+  const rows = useMemo(() => filterGates(gates, f), [gates, f]);
+  const catCounts = useMemo(() => gateFacets(gates, f, 'category'), [gates, f]);
+  const statCounts = useMemo(() => gateFacets(gates, f, 'status'), [gates, f]);
+  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const filtered = f.category !== 'ALL' || f.status !== 'ALL' || f.q;
+  const loadProblems = [
+    assetsErr && 'scan results (GET /api/assets)',
+    snap.error && 'CBOM validations (GET /api/cbom/snapshots)',
+    workersLoad === 'error' && 'collector heartbeats (GET /api/workers)',
+  ].filter(Boolean);
 
-  const hosts = useMemo(() => extractFlatHosts(assets), [assets]);
-  const tlsHosts = useMemo(() => hosts.filter((h) => h.hasTls), [hosts]);
-  const onlineWorkers = useMemo(
-    () =>
-      (workers || []).filter((w) =>
-        isScannerOnline(w)
-      ),
-    [workers]
-  );
-
-  const gates = useMemo(() => {
-    const oldProto = hosts.filter((h) => h.protos.some((p) => /ssl|1\.0|1\.1/i.test(p))).map((h) => h.ip);
-    const weakCipher = hosts.filter((h) => /RC4|DES|3DES|NULL|EXPORT/i.test(String(h.cs.weak_algorithms_detected || ''))).map((h) => h.ip);
-    const weakKey = hosts.filter((h) => String(h.cs.certificate_key_length || '').includes('1024')).map((h) => h.ip);
-    const weakSig = hosts.filter((h) => /md5|sha1/i.test(String(h.cs.certificate_signature_algorithm || ''))).map((h) => h.ip);
-    const invalidCert = hosts.filter((h) => isExpiredOrEpoch(h.cs.certificate_expiry_date)).map((h) => h.ip);
-    const nonPqc = tlsHosts.filter((h) => (h.hybridGroups || []).length === 0).map((h) => h.ip);
-    const completedScans = (scans || []).filter((s) => /completed/i.test(String(s.status || ''))).length;
-
-    return [
-      {
-        id: 'VAL-01',
-        category: 'Transport',
-        title: 'Zero Deprecated SSL/TLS Protocols',
-        tool: 'sslscan / testssl.sh',
-        criteria: 'No endpoint accepts SSL 3.0, TLS 1.0, or TLS 1.1.',
-        command: 'sslscan --no-colour <host>:<port>',
-        failingHosts: oldProto,
-        status: hosts.length === 0 ? 'Pending' : oldProto.length === 0 ? 'Passed' : 'Failed',
-      },
-      {
-        id: 'VAL-02',
-        category: 'Transport',
-        title: 'Zero Weak or Broken Cipher Suites',
-        tool: 'sslscan / openssl',
-        criteria: 'No endpoint offers RC4, DES, 3DES, EXPORT, or NULL cipher suites.',
-        command: 'openssl s_client -connect <host>:<port> -cipher LOW:EXPORT:RC4:DES:3DES',
-        failingHosts: weakCipher,
-        status: hosts.length === 0 ? 'Pending' : weakCipher.length === 0 ? 'Passed' : 'Failed',
-      },
-      {
-        id: 'VAL-03',
-        category: 'PKI',
-        title: 'Public-Key Strength >= 2048-bit RSA / P-256+',
-        tool: 'openssl x509 / sslscan',
-        criteria: 'Every observed X.509 certificate has RSA >= 2048 bits or ECDSA >= 256 bits.',
-        command: 'openssl s_client -connect <host>:<port> -showcerts | openssl x509 -noout -text',
-        failingHosts: weakKey,
-        status: tlsHosts.length === 0 ? 'Pending' : weakKey.length === 0 ? 'Passed' : 'Failed',
-      },
-      {
-        id: 'VAL-04',
-        category: 'PKI',
-        title: 'Zero MD5 / SHA-1 Certificate Signatures',
-        tool: 'openssl x509 / sslscan',
-        criteria: 'All certificate signatures use SHA-256, SHA-384, SHA-512, or Ed25519/ML-DSA.',
-        command: 'openssl x509 -in cert.pem -noout -text | grep "Signature Algorithm"',
-        failingHosts: weakSig,
-        status: tlsHosts.length === 0 ? 'Pending' : weakSig.length === 0 ? 'Passed' : 'Failed',
-      },
-      {
-        id: 'VAL-05',
-        category: 'PKI',
-        title: 'Valid Certificate Dates (No Expired / Epoch-Default)',
-        tool: 'cryptoinv-agent diagnostics',
-        criteria: 'Zero expired_at_scan_time or epoch_default_validity (1969–1972) certificates.',
-        command: 'cryptoinv validate-cbom --strict',
-        failingHosts: invalidCert,
-        status: tlsHosts.length === 0 ? 'Pending' : invalidCert.length === 0 ? 'Passed' : 'Failed',
-      },
-      {
-        id: 'VAL-06',
-        category: 'PQC',
-        title: 'Hybrid Post-Quantum Key Exchange Verification',
-        tool: 'pqcscan / openssl 3.5+',
-        criteria: 'TLS 1.3 gateways negotiate hybrid X25519MLKEM768 (NIST FIPS 203).',
-        command: 'pqcscan tls <host>:443 --json',
-        failingHosts: nonPqc,
-        status: tlsHosts.length === 0 ? 'Pending' : nonPqc.length === 0 ? 'Passed' : 'Pending PQC',
-      },
-      {
-        id: 'VAL-07',
-        category: 'Assurance',
-        title: 'CycloneDX 1.7 CBOM Schema & Reference Integrity',
-        tool: 'cbom_validator.py (Draft-07 offline)',
-        criteria: '0 schema errors, unique bom-refs, all dependencies resolve, no CIDR locations.',
-        command: 'pytest -v tests/test_regression_b1b80b4200b6.py',
-        failingHosts: [],
-        status: completedScans > 0 ? 'Passed' : 'Pending',
-      },
-      {
-        id: 'VAL-08',
-        category: 'Assurance',
-        title: 'Distributed Collector Heartbeat & Readiness',
-        tool: 'Zeno SaaS Worker Telemetry',
-        criteria: 'At least 1 remote Docker/Python collector online for continuous re-verification.',
-        command: 'docker logs --tail 20 sslscan-worker',
-        failingHosts: [],
-        status: onlineWorkers.length > 0 ? 'Passed' : 'Failed',
-      },
-    ];
-  }, [hosts, tlsHosts, scans, onlineWorkers]);
-
-  const passedCount = gates.filter((g) => g.status === 'Passed').length;
-  const failedCount = gates.filter((g) => g.status === 'Failed').length;
-  const pendingCount = gates.length - passedCount - failedCount;
-
-  const filtered = catFilter === 'ALL' ? gates : gates.filter((g) => g.category === catFilter);
-
-  const exportCsv = () => {
-    const header = ['Gate ID', 'Category', 'Title', 'Tool', 'Status', 'Acceptance Criteria', 'Failing Hosts'];
-    const lines = [
-      header.join(','),
-      ...filtered.map((g) =>
-        [g.id, g.category, g.title, g.tool, g.status, g.criteria, g.failingHosts.join('; ')]
-          .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
-          .join(',')
-      ),
-    ];
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'zeno-validation-plan.csv';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+  const onTabKey = (e) => {
+    const i = TABS.indexOf(f.category);
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    const t = TABS[(next + TABS.length) % TABS.length];
+    set('category', t);
+    tabRefs.current[t]?.focus();
   };
 
+  const columns = [
+    { key: 'id', label: 'Gate', sticky: true, render: (g) => <span className="vpx-cell"><code>{g.id}</code><small className="cbx-hint">{g.category}</small></span> },
+    { key: 'title', label: 'Verification check', searchValue: (g) => `${g.title} ${g.criteria}`, render: (g) => <span className="vpx-cell"><strong>{g.title}</strong><small className="cbx-hint">{g.criteria}</small></span> },
+    { key: 'status', label: 'Result', sortValue: (g) => STATUS_ORDER.indexOf(g.status), render: (g) => <span className="vpx-cell"><StatusPill status={g.status} /><small className="cbx-hint">{coverage(g)}</small></span> },
+    { key: 'scope', label: 'Scope & required evidence', render: (g) => <span className="vpx-cell"><span>{g.scope}</span><small className="cbx-hint">{g.evidence}</small></span> },
+    { key: 'result_at', label: 'Newest evidence', sortValue: (g) => g.result_at || '', render: (g) => (g.result_at ? fmt(g.result_at) : <span className="cbx-hint">No evidence</span>) },
+    { key: 'failing_count', label: 'Failing', sortValue: (g) => g.failing_count, render: (g) => (g.failing_count ? <strong className="vpx-fail">{g.failing_count}</strong> : <span className="cbx-hint">{g.tested_count ? '0' : '—'}</span>) },
+    { key: 'role', label: 'Responsible role', defaultHidden: true },
+    { key: 'tool', label: 'Tool', defaultHidden: true },
+  ];
+
   return (
-    <div className="eng-shell">
-      {/* Executive Hero Banner */}
-      <section className="eng-hero">
-        <div className="eng-hero-grid" aria-hidden="true" />
-        <div className="eng-hero-top">
-          <div className="eng-hero-copy">
-            <span className="eng-kicker">
-              <span className="eng-kicker-dot" />
-              04 DESIGN · CRYPTOGRAPHIC &amp; PQC VALIDATION PLAN
-            </span>
-            <h2>Validation &amp; Verification Plan</h2>
-            <p>
-              Automated verification gates, acceptance criteria, and collector sign-off checks to prove
-              cryptographic remediation and post-quantum readiness after every migration wave.
-            </p>
+    <div className="esx esx-define arx-page cbx-page ivx-page rgx-page vpx-page">
+      <section className="esx-card cbx-intro" aria-labelledby="vpx-sum-title">
+        <div className="esx-head"><h2 id="vpx-sum-title">Verification summary</h2><span className="cbx-hint">From the latest scan of each host, stored CBOM validations and collector heartbeats</span></div>
+        <p className="cbx-lead">
+          A gate is <strong>Passed</strong> only when every host in its scope was tested and none failed. A host whose latest scan lacks the evidence a gate needs is counted as <strong>not tested</strong>, never as passing. Results change only when a new scan finishes.
+        </p>
+        {loading ? <p className="cbx-hint" role="status">Loading scan results, CBOM validations and collector heartbeats…</p> : (
+          <dl className="cbx-stats vpx-stats">
+            <div className="vpx-stat-pass"><dt>Passed</dt><dd>{sum.passed} of {sum.total}</dd><small>gates with full evidence and no failure</small></div>
+            <div className="vpx-stat-fail"><dt>Failed</dt><dd>{sum.failed}</dd><small>at least one tested host fails</small></div>
+            <div><dt>Partly tested</dt><dd>{sum.partial}</dd><small>no failure yet, evidence incomplete</small></div>
+            <div><dt>Not tested</dt><dd>{sum.untested}</dd><small>no evidence, nothing in scope or not loaded</small></div>
+            <div><dt>Hosts under test</dt><dd>{sum.hosts}</dd><small>{sum.tlsHosts} TLS endpoints{sum.notScanned ? ` · ${sum.notScanned} assets never scanned` : ''}</small></div>
+            <div><dt>Newest scan evidence</dt><dd className="vpx-dd-time">{sum.latestEvidence ? fmt(sum.latestEvidence) : '—'}</dd><small>latest scan of any host</small></div>
+          </dl>
+        )}
+        {loadProblems.length > 0 && (
+          <p className="rrx-error vpx-pad" role="alert">
+            Could not load {loadProblems.join(', ')}; the gates that need it show “Unknown”.
+            {snap.error && <button type="button" className="esx-btn-ghost vpx-retry" onClick={loadSnapshots}>Try again</button>}
+          </p>
+        )}
+        {navigate && (
+          <div className="vpx-cta">
+            <button type="button" className="esx-btn-primary" onClick={() => navigate('start')}>Open Run Scan to re-verify</button>
+            <p className="cbx-hint">Nothing is queued from this page. On Run Scan you choose a saved scope; the server lets only {RESCAN_ROLES} queue it. Gates update after that scan finishes.</p>
           </div>
-          <div className="diw-hero-actions">
-            <div className="diw-hero-meta">
-              <span className="diw-hero-pill">{gates.length} Gates</span>
-              <span className="diw-hero-pill diw-hero-pill-live">{passedCount} Passed</span>
-              {failedCount > 0 && <span className="diw-hero-pill cbom-pill-warn">{failedCount} Failed</span>}
-              <span className="diw-hero-pill">{onlineWorkers.length} Collector Online</span>
-            </div>
-            <div className="ov-hero-btns">
-              {navigate && (
-                <button type="button" className="diw-hero-cta" onClick={() => navigate('start')}>
-                  Run Verification Scan →
+        )}
+      </section>
+
+      <section className="esx-card cbx-card ivx-card" aria-labelledby="vpx-gates-title">
+        <div className="esx-head"><h2 id="vpx-gates-title">Verification gates</h2><span className="cbx-hint">Select a gate for each host's result and its scan</span></div>
+        <div className="alx-toolbar" role="search" aria-label="Filter gates">
+          <label className="ent-field ent-field-search">
+            <span>Search gates</span>
+            <input type="search" className="ent-search-input" placeholder="Gate, check, tool, failing host…" value={f.q} onChange={(e) => set('q', e.target.value)} />
+          </label>
+          <label className="ent-field">
+            <span>Result</span>
+            <select value={f.status} onChange={(e) => set('status', e.target.value)}>
+              <option value="ALL">All results ({statCounts.ALL || 0})</option>
+              {STATUS_ORDER.filter((s) => gates.some((g) => g.status === s)).map((s) => <option key={s} value={s}>{STATUS[s].label} ({statCounts[s] || 0})</option>)}
+            </select>
+          </label>
+          {filtered && <button type="button" className="esx-btn-ghost" onClick={() => setF(FILTER_DEFAULTS)}>Clear filters</button>}
+          <p className="cbx-hint alx-showing" aria-live="polite">{loading ? '' : `${rows.length} of ${gates.length} gates shown`}</p>
+        </div>
+        <div className="ivx-tabbar">
+          <div className="ivx-tabs" role="tablist" aria-label="Gate category">
+            {TABS.map((c) => {
+              const n = catCounts[c] || 0;
+              return (
+                <button key={c} ref={(el) => { tabRefs.current[c] = el; }} type="button" role="tab" id={catTabId(c)} aria-selected={f.category === c} aria-controls="vpx-panel"
+                  tabIndex={f.category === c ? 0 : -1} className={`${f.category === c ? 'is-on' : ''} ${!loading && n === 0 ? 'is-zero' : ''}`} onClick={() => set('category', c)} onKeyDown={onTabKey}>
+                  {c === 'ALL' ? 'All gates' : c}
+                  {!loading && <><span aria-hidden="true">{n}</span><span className="arx-sr">, {n} gates</span></>}
                 </button>
-              )}
-              <button type="button" className="ov-hero-btn-ghost" onClick={exportCsv}>
-                Export Plan CSV
-              </button>
-            </div>
+              );
+            })}
           </div>
+        </div>
+        <div role="tabpanel" id="vpx-panel" aria-labelledby={catTabId(f.category)} className="ivx-panel rgx-panel">
+          <EnterpriseDataTable
+            tableId="validation-gates-v2"
+            title={f.category === 'ALL' ? 'All gates' : `${f.category} gates`}
+            subtitle="Failed and incomplete gates first."
+            rows={[...rows].sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || a.id.localeCompare(b.id))}
+            columns={columns}
+            exportColumns={GATE_EXPORT_COLUMNS}
+            searchable={false}
+            loading={loading}
+            error=""
+            emptyTitle="No gate matches these filters"
+            emptyDescription="Clear the filters to see every gate."
+            onRowClick={setSelected}
+            rowLabel={(g) => `${g.id} ${g.title}`}
+            exportFilename="zeno-validation-plan.csv"
+          />
         </div>
       </section>
 
-      {/* Executive KPI Strip */}
-      <section className="ov-kpi-grid" aria-label="Validation plan summary">
-        <div className="ov-kpi-card ov-kpi-blue">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Total Gates</span>
-            <span className="ov-kpi-tag">QA</span>
-          </div>
-          <strong className="ov-kpi-val">{gates.length}</strong>
-          <small className="ov-kpi-sub">Automated verification checks</small>
-        </div>
-
-        <div className="ov-kpi-card cbom-kpi-emerald">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Passing</span>
-            <span className="ov-kpi-tag">Verified</span>
-          </div>
-          <strong className="ov-kpi-val">{passedCount}</strong>
-          <small className="ov-kpi-sub">Gates meeting acceptance criteria</small>
-        </div>
-
-        <div className="ov-kpi-card ov-kpi-critical">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Failing</span>
-            <span className="ov-kpi-tag">Blocked</span>
-          </div>
-          <strong className="ov-kpi-val">{failedCount}</strong>
-          <small className="ov-kpi-sub">Gates with active host violations</small>
-        </div>
-
-        <div className="ov-kpi-card ov-kpi-quantum">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Pending / PQC</span>
-            <span className="ov-kpi-tag">Wave 3</span>
-          </div>
-          <strong className="ov-kpi-val">{pendingCount}</strong>
-          <small className="ov-kpi-sub">Awaiting PQC rollout or scan</small>
-        </div>
-
-        <div className="ov-kpi-card ov-kpi-high">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Hosts Under Test</span>
-            <span className="ov-kpi-tag">Scope</span>
-          </div>
-          <strong className="ov-kpi-val">{hosts.length}</strong>
-          <small className="ov-kpi-sub">{tlsHosts.length} TLS endpoints verified</small>
-        </div>
-      </section>
-
-      {/* Category Filter Bar */}
-      <section className="cbom-filter-panel">
-        <div className="cbom-cat-tabs" role="tablist" aria-label="Filter gates by category">
-          {['ALL', 'Transport', 'PKI', 'PQC', 'Assurance'].map((c) => (
-            <button
-              key={c}
-              type="button"
-              role="tab"
-              aria-selected={catFilter === c}
-              className={`cbom-cat-tab ${catFilter === c ? 'active' : ''}`}
-              onClick={() => setCatFilter(c)}
-            >
-              <span>{c === 'ALL' ? 'All Gates' : c}</span>
-            </button>
+      <section className="esx-card cbx-card" aria-labelledby="vpx-sign-title">
+        <div className="esx-head"><h2 id="vpx-sign-title">Migration sign-off</h2><span className="cbx-hint">Steps before closing a migration wave, with the evidence Zeno holds for each</span></div>
+        <ol className="vpx-steps">
+          {steps.map((s) => (
+            <li key={s.id} className={`vpx-step vpx-step-${s.id}`}>
+              <h3>{s.title}</h3>
+              <p>{s.action}</p>
+              <p className="cbx-hint"><strong>Evidence:</strong> {s.evidence}{s.at ? ` ${fmt(s.at)}.` : ''}</p>
+              {navigate && s.link === 'history' && <button type="button" className="rrx-link" onClick={() => navigate('history')}>Open Scan History</button>}
+              {navigate && s.link === 'audit_logs' && <button type="button" className="rrx-link" onClick={() => navigate('audit_logs')}>Open Audit Logs</button>}
+            </li>
           ))}
-        </div>
+        </ol>
+        <p className="cbx-hint vpx-pad"><strong>No sign-off is recorded.</strong> Zeno has no sign-off record or gate owner, so no wave is shown as signed off.</p>
       </section>
 
-      {/* Panel 01: Verification Gates Matrix */}
-      <section className="eng-panel">
-        <div className="eng-panel-head">
-          <span className="eng-badge-num">01</span>
-          <div className="ov-panel-title-wrap">
-            <h3>Automated Verification Gates</h3>
-            <p>Click any gate to inspect its verification command, pass/fail criteria, and failing hosts.</p>
-          </div>
-          <span className="eng-count-pill">{filtered.length} gates</span>
-        </div>
-
-        <div className="table cbom-table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Gate ID &amp; Area</th>
-                <th>Verification Check</th>
-                <th>Verification Tool</th>
-                <th>Live Result</th>
-                <th>Failing Hosts</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((g) => {
-                const isOpen = expandedId === g.id;
-                const tone = g.status === 'Passed' ? 'hybrid' : g.status === 'Failed' ? 'notls' : 'conventional';
-                return (
-                  <React.Fragment key={g.id}>
-                    <tr
-                      className={`cbom-row ${isOpen ? 'is-open' : ''}`}
-                      onClick={() => setExpandedId(isOpen ? null : g.id)}
-                    >
-                      <td>
-                        <div className="cbom-asset-cell">
-                          <code className="hist-id-chip">{g.id}</code>
-                          <span className="cbom-app-tag">{g.category}</span>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="cbom-asset-cell">
-                          <strong className="ov-cell-strong">{g.title}</strong>
-                          <small className="cbom-algo-sub">{g.criteria}</small>
-                        </div>
-                      </td>
-                      <td className="ov-cell-muted">{g.tool}</td>
-                      <td>
-                        <span className={`cbom-assess-pill tone-${tone}`}>{g.status}</span>
-                      </td>
-                      <td>
-                        {g.failingHosts.length === 0 ? (
-                          <span className="cbom-clean-tag">0 hosts</span>
-                        ) : (
-                          <span className="cbom-weak-badge">{g.failingHosts.length} host(s) ▾</span>
-                        )}
-                      </td>
-                    </tr>
-
-                    {isOpen && (
-                      <tr className="cbom-detail-tr">
-                        <td colSpan={5}>
-                          <div className="cbom-detail-box">
-                            <div className="cbom-detail-grid">
-                              <div className="cbom-detail-card">
-                                <h4>Verification Command &amp; Criteria</h4>
-                                <p className="cov-info-body" style={{ marginBottom: 8 }}>{g.criteria}</p>
-                                <code className="hist-id-chip">{g.command}</code>
-                              </div>
-                              <div className="cbom-detail-card">
-                                <h4>Failing Hosts ({g.failingHosts.length})</h4>
-                                {g.failingHosts.length === 0 ? (
-                                  <span className="cbom-clean-tag">✓ No host failures recorded for this gate.</span>
-                                ) : (
-                                  <div className="cbom-ports-row">
-                                    {g.failingHosts.map((ip) => (
-                                      <code key={ip} className="hist-id-chip">{ip}</code>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
+      {selected && (
+        <RecordDrawer row={drawerRecord(selected)} raw={null} fields={GATE_FIELDS} title={selected.title} kicker={`${selected.id} · ${STATUS[selected.status].label}`} onClose={() => setSelected(null)}>
+          <section className="cbx-sect" aria-labelledby="vpx-res">
+            <h3 id="vpx-res">Results in scope ({selected.results.length})</h3>
+            {selected.results.length === 0 ? <p className="cbx-hint">{STATUS[selected.status].note}</p> : (
+              <div className="vpx-res-wrap" tabIndex={0} role="region" aria-label={`Results for ${selected.id}`}>
+                <table className="vpx-res">
+                  <thead><tr><th scope="col">Host or scope</th><th scope="col">Result</th><th scope="col">Evidence</th><th scope="col">Time</th></tr></thead>
+                  <tbody>
+                    {[...selected.results].sort((a, b) => (b.fail - a.fail) || (a.tested - b.tested) || String(a.host).localeCompare(String(b.host))).map((r) => (
+                      <tr key={r.host}>
+                        <th scope="row">{r.host}{r.scan_id && inspectScan && <><br /><button type="button" className="rrx-link" onClick={() => inspectScan(r.scan_id)}>Scan {r.scan_id}</button></>}</th>
+                        <td><span className={`vpx-status vpx-status-${r.tested ? (r.fail ? 'fail' : 'pass') : 'none'}`}>{r.tested ? (r.fail ? 'Fails' : 'Meets') : 'Not tested'}</span></td>
+                        <td>{r.detail}</td>
+                        <td>{fmt(r.observed_at)}</td>
                       </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Panel 02: 3-Stage Sign-Off Protocol */}
-      <section className="eng-panel">
-        <div className="eng-panel-head">
-          <span className="eng-badge-num">02</span>
-          <div className="ov-panel-title-wrap">
-            <h3>Migration Sign-Off Protocol</h3>
-            <p>Standard 3-step verification workflow required before closing any migration wave.</p>
-          </div>
-          {navigate && (
-            <button type="button" className="button ov-panel-btn" onClick={() => navigate('history')}>
-              View Scan History →
-            </button>
-          )}
-        </div>
-
-        <div className="cov-key-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
-          <div className="cov-key-box">
-            <span>Step 1 · Pre-Change Baseline</span>
-            <strong>Capture CBOM 1.7 &amp; port coverage snapshot before applying TLS/PKI changes.</strong>
-          </div>
-          <div className="cov-key-box">
-            <span>Step 2 · Post-Change Re-Scan</span>
-            <strong>Trigger targeted verification scan via Run Scan / Import and confirm 0 gate regressions.</strong>
-          </div>
-          <div className="cov-key-box">
-            <span>Step 3 · Audit Sign-Off</span>
-            <strong>Reconcile findings = 0 critical/high classical gaps and archive signed CBOM bundle.</strong>
-          </div>
-        </div>
-      </section>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </RecordDrawer>
+      )}
     </div>
   );
 }

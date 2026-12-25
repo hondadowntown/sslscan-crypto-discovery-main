@@ -75,7 +75,10 @@ test('page wiring: start needs a review, rail and workspace, login help folded',
   assert.match(page, /buildArchitectureView\(s, scans, assets, \{ scansTruncated: hasOlderScans \}\)/);
   // The bar button only opens the review; onStartScopes is called from the confirm step alone.
   assert.equal((page.match(/onStartScopes\(/g) || []).length, 1);
-  assert.match(page, /const confirmStart = async \(\) => \{\n\s+if \(!canConfirm\) return;\n\s+await onStartScopes\(review\.scopes\.map\(\(s\) => s\.id\)\);/);
+  assert.match(page, /const confirmStart = async \(\) => \{\n\s+if \(!canConfirm\) return;\n(\s+\/\/.*\n)?\s+await onStartScopes\(review\.scopes\.map\(\(s\) => s\.id\), \{ authorized: review\.pending\.length > 0 && ack \}\);/);
+  // The server refuses a scope that is not Ready unless the start request says authorized: true.
+  assert.match(app, /async function handleStartSavedScopes\(scopeIds, \{ authorized = false \} = \{\}\)/);
+  assert.match(app, /scope_ids: scopeIds,[^\n]*\.\.\.\(authorized \? \{ authorized: true \} : \{\}\)/);
   assert.match(page, /review\.pending\.length === 0 \|\| ack/);
   assert.match(page, /<nav className="esx-card rsx-rail"/);
   assert.match(page, /<details className="esx-details rsx-help">/);

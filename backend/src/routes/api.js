@@ -71,7 +71,8 @@ router.get('/health', async (_req, res) => {
   }
 });
 
-router.get('/workers', async (_req, res) => {
+// Scanner list and scan results need a signed-in user (they name internal hosts and findings).
+router.get('/workers', requireAdminAuth, async (_req, res) => {
   try {
     const [rows] = await pool.query(
       `SELECT id, hostname, scanner_version, docker_available, status,
@@ -160,7 +161,7 @@ function normalizeScanStatus(rawStatus, warnings) {
 }
 
 // Newest first. ?limit=1..500 (default 100). Older pages: ?before=<created_at of the oldest row>&before_id=<its id>.
-router.get('/scans', async (req, res) => {
+router.get('/scans', requireAdminAuth, async (req, res) => {
   try {
     const limit = Math.min(500, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
     const before = req.query.before ? new Date(String(req.query.before)) : null;
@@ -207,7 +208,7 @@ router.get('/scans', async (req, res) => {
   }
 });
 
-router.get('/scans/:id', async (req, res) => {
+router.get('/scans/:id', requireAdminAuth, async (req, res) => {
   try {
     const [rows] = await pool.execute('SELECT * FROM scans WHERE id = ?', [req.params.id]);
     if (!rows.length) return res.status(404).json({ error: 'Scan not found.' });
@@ -524,6 +525,24 @@ async function syncScopeApplicationContext(applicationName, environment, deploym
   );
 }
 
+// First target of a scope that parseTarget rejects, as a 400 body; null when all are valid.
+function firstInvalidTarget(expandedItems, sourceRows = []) {
+  for (let i = 0; i < expandedItems.length; i++) {
+    const item = expandedItems[i];
+    const scanMode = String(item.scan_mode || 'tls').trim().toLowerCase();
+    if (scanMode === 'cbom-lens') continue;
+    const target = item.host || item.hostname || item.ip_address;
+    try {
+      parseTarget(target, item.port ?? 0);
+    } catch (err) {
+      const row = sourceRows[i] || i + 1;
+      const error = `Row ${row} (${String(target || '').slice(0, 120) || 'empty'}): ${err.message}`;
+      return { error, errors: [{ row, error }] };
+    }
+  }
+  return null;
+}
+
 router.post('/scopes', requireAdminAuth, requirePermission('write:scans'), async (req, res) => {
   const {
     application_name: applicationName = '',
@@ -542,7 +561,7 @@ router.post('/scopes', requireAdminAuth, requirePermission('write:scans'), async
     return res.status(400).json({ error: 'Provide at least one target or subnet.' });
   }
 
-  const { expandedItems, errors } = expandScopeItems(items);
+  const { expandedItems, sourceRows, errors } = expandScopeItems(items);
   if (expandedItems.length === 0 && errors.length > 0) {
     return res.status(400).json({ error: errors[0].error, errors });
   }
@@ -551,12 +570,8 @@ router.post('/scopes', requireAdminAuth, requirePermission('write:scans'), async
   }
 
   // Validate each target up front without queueing
-  for (const item of expandedItems) {
-    const scanMode = String(item.scan_mode || 'tls').trim().toLowerCase();
-    if (scanMode !== 'cbom-lens') {
-      parseTarget(item.host || item.hostname || item.ip_address, item.port ?? 0);
-    }
-  }
+  const targetError = firstInvalidTarget(expandedItems, sourceRows);
+  if (targetError) return res.status(400).json(targetError);
 
   const id = crypto.randomBytes(6).toString('hex');
   const nowSql = toMysqlDate();
@@ -606,7 +621,7 @@ router.put('/scopes/:id', requireAdminAuth, requirePermission('write:scans'), as
     return res.status(400).json({ error: 'Provide at least one target or subnet.' });
   }
 
-  const { expandedItems, errors } = expandScopeItems(items);
+  const { expandedItems, sourceRows, errors } = expandScopeItems(items);
   if (expandedItems.length === 0 && errors.length > 0) {
     return res.status(400).json({ error: errors[0].error, errors });
   }
@@ -614,12 +629,8 @@ router.put('/scopes/:id', requireAdminAuth, requirePermission('write:scans'), as
     return res.status(400).json({ error: 'Maximum 500 targets per scope.' });
   }
 
-  for (const item of expandedItems) {
-    const scanMode = String(item.scan_mode || 'tls').trim().toLowerCase();
-    if (scanMode !== 'cbom-lens') {
-      parseTarget(item.host || item.hostname || item.ip_address, item.port ?? 0);
-    }
-  }
+  const targetError = firstInvalidTarget(expandedItems, sourceRows);
+  if (targetError) return res.status(400).json(targetError);
 
   try {
     const [result] = await pool.execute(
@@ -652,6 +663,7 @@ router.post('/scopes/start', requireAdminAuth, requirePermission('write:scans'),
     return res.status(400).json({ error: 'Select at least one saved scope to start.' });
   }
   const scannerId = String(req.body?.scanner_id || '').trim() || null;
+  const authorizedAtStart = req.body?.authorized === true;
 
   const conn = await pool.getConnection();
   try {
@@ -674,6 +686,12 @@ router.post('/scopes/start', requireAdminAuth, requirePermission('write:scans'),
         errors.push({ scope_id: s.id, row: 0, error: `Scope "${s.application_name}" has already been scanned. Edit the scope or use Re-scan from Scan History.` });
         continue;
       }
+      // Ready = authorization recorded on Business Priorities; otherwise the start request must confirm it.
+      const ready = String(s.status || '').toLowerCase() === 'ready';
+      if (!ready && !authorizedAtStart) {
+        errors.push({ scope_id: s.id, row: 0, error: `Scope "${s.application_name}" has no authorization recorded. Confirm it on Business Priorities or in the Start review.` });
+        continue;
+      }
       const scopeItems = typeof s.items_json === 'string' ? JSON.parse(s.items_json) : (s.items_json || []);
       const runGroup = newRunGroup({ kind: 'scope', label: s.application_name, scope_id: s.id });
       for (let i = 0; i < scopeItems.length; i++) {
@@ -688,7 +706,7 @@ router.post('/scopes/start', requireAdminAuth, requirePermission('write:scans'),
         `UPDATE scan_scopes SET status = 'Started', last_started_at = ? WHERE id = ?`,
         [nowSql, s.id]
       );
-      await recordAudit(req.actor || 'admin', 'scope_started', s.id, `Started ${scopeItems.length} scan(s) from scope "${s.application_name}"`, conn);
+      await recordAudit(req.actor || 'admin', 'scope_started', s.id, `Started ${scopeItems.length} scan(s) from scope "${s.application_name}"${ready ? '' : ' (authorization confirmed at start)'}`, conn);
     }
 
     if (queued.length === 0 && errors.length > 0) {
@@ -1125,7 +1143,8 @@ router.get('/workers/setup-info', requireAdminAuth, (req, res) => {
   });
 });
 
-router.get('/workers/download-installer', requireAdminAuth, async (req, res) => {
+// The installer embeds WORKER_TOKEN, so only the admin role may download it.
+router.get('/workers/download-installer', requireAdminAuth, requirePermission('admin'), async (req, res) => {
   const osType = String(req.query.os || 'windows').toLowerCase() === 'linux' ? 'linux' : 'windows';
   const rawWorkerId = String(req.query.worker_id || 'zeno-worker-01').trim();
   const workerId = rawWorkerId.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 64) || 'zeno-worker-01';

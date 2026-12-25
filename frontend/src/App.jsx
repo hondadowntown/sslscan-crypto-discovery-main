@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Toaster, toast } from 'sonner';
 import { isActiveScan } from './utils/scanStatus.js';
 import { isScannerOnline } from './utils/uiHelpers.js';
+import { treatmentBody } from './utils/riskRegisterView.js';
 import { apiDownload, apiFetch, getAdminToken, setAdminToken } from './api.js';
 import QuantumReadinessView from './QuantumReadinessView.jsx';
 import {
@@ -24,7 +25,7 @@ import ArchitectureDiwsPage from './pages/ArchitectureDiwsPage.jsx';
 import StartScansPage from './pages/StartScansPage.jsx';
 import ScanHistoryPage from './pages/ScanHistoryPage.jsx';
 import AssetsPage from './pages/AssetsPage.jsx';
-import CryptoInventoryPage from './pages/CryptoInventoryPage.jsx';
+import CryptoInventoryPage, { INVENTORY_DEFAULT_UI, InventorySubnav } from './pages/CryptoInventoryPage.jsx';
 import AnalyticsPage from './pages/AnalyticsPage.jsx';
 import ScannerSetupPage from './pages/ScannerSetupPage.jsx';
 import RiskRegisterPage from './pages/RiskRegisterPage.jsx';
@@ -33,6 +34,7 @@ import TargetRequirementsPage from './pages/TargetRequirementsPage.jsx';
 import MigrationRoadmapPage from './pages/MigrationRoadmapPage.jsx';
 import ValidationPlanPage from './pages/ValidationPlanPage.jsx';
 import ActionsMilestonesPage from './pages/ActionsMilestonesPage.jsx';
+import { ACTIONS_UI_DEFAULT } from './utils/actionsView.js';
 import InventoryRefreshPage from './pages/InventoryRefreshPage.jsx';
 import ProgressReportingPage from './pages/ProgressReportingPage.jsx';
 import AdminConsolePage, { ADMIN_SECTIONS } from './pages/AdminConsolePage.jsx';
@@ -302,6 +304,11 @@ export default function App() {
   const [historyPageSize, setHistoryPageSize] = useState(10);
   // Scan History context kept while Inspect is open: application filter, open runs, the scan inspected, scroll.
   const [historyUi, setHistoryUi] = useState({ app: '', open: [], lastScanId: '', scrollY: 0 });
+  // Cryptographic Inventory: tab, filters and pages, kept while the user visits other pages.
+  const [inventoryUi, setInventoryUi] = useState(INVENTORY_DEFAULT_UI);
+  const [actionsUi, setActionsUi] = useState(ACTIONS_UI_DEFAULT); // Actions & Milestones filters survive leaving the page
+  // GET /api/enterprise/dashboard (evidence register): 'loading' until the first answer, then 'ok' or 'error'.
+  const [dashboardLoad, setDashboardLoad] = useState('loading');
   const [scansLoad, setScansLoad] = useState('loading');
   const [inspectId, setInspectId] = useState(getInspectIdFromHash);
   const [pageScan, setPageScan] = useState(null);
@@ -318,6 +325,7 @@ export default function App() {
   const [assets, setAssets] = useState([]);
   const [assetsLoad, setAssetsLoad] = useState('loading');
   const [risks, setRisks] = useState([]);
+  const [risksLoad, setRisksLoad] = useState('loading');
   const [workers, setWorkers] = useState([]);
   const [savedLogins, setSavedLogins] = useState([]); // named logins (ciphertext only), see /api/saved-logins
   const [enterpriseDashboard, setEnterpriseDashboard] = useState(null);
@@ -361,7 +369,8 @@ export default function App() {
   // `/enterprise/dashboard` is a full analytics rebuild (MBs of JSON): fetched with the heavy data only.
   async function loadEnterpriseDashboard() {
     const failed = [];
-    await fetchInto('dashboard', '/api/enterprise/dashboard', setEnterpriseDashboard, failed);
+    await fetchInto('dashboard', '/api/enterprise/dashboard', (d) => { setEnterpriseDashboard(d); setDashboardLoad('ok'); }, failed);
+    if (failed.includes('dashboard')) setDashboardLoad((v) => (v === 'loading' ? 'error' : v));
     noteLoadResult(['dashboard'], failed);
   }
 
@@ -387,13 +396,15 @@ export default function App() {
     await Promise.all([
       fetchInto('risk overview', `/api/risk/overview?${ovQuery}`, setOverview, failed),
       fetchInto('assets', '/api/assets', (d) => { setAssets(d); setAssetsLoad('ok'); }, failed),
-      fetchInto('risk register', `/api/risk/register${qAsset ? `?${qAsset}` : ''}`, setRisks, failed),
+      fetchInto('risk register', `/api/risk/register${qAsset ? `?${qAsset}` : ''}`, (d) => { setRisks(d); setRisksLoad('ok'); }, failed),
       fetchInto('scopes', '/api/scopes', (d) => { setSavedScopes(d); setScopesLoad('ok'); }, failed),
       fetchInto('schedules', '/api/enterprise/schedules', setSchedules, failed),
-      includeEnterprise ? fetchInto('dashboard', '/api/enterprise/dashboard', setEnterpriseDashboard, failed) : null,
+      includeEnterprise ? fetchInto('dashboard', '/api/enterprise/dashboard', (d) => { setEnterpriseDashboard(d); setDashboardLoad('ok'); }, failed) : null,
     ]);
     if (failed.includes('scopes')) setScopesLoad((v) => (v === 'loading' ? 'error' : v));
     if (failed.includes('assets')) setAssetsLoad((v) => (v === 'loading' ? 'error' : v));
+    if (failed.includes('risk register')) setRisksLoad((v) => (v === 'loading' ? 'error' : v));
+    if (failed.includes('dashboard')) setDashboardLoad((v) => (v === 'loading' ? 'error' : v));
     noteLoadResult(includeEnterprise ? [...names, 'dashboard'] : names, failed);
   }
 
@@ -1025,7 +1036,8 @@ export default function App() {
     }
   }
 
-  async function handleStartSavedScopes(scopeIds) {
+  // authorized: the user confirmed authorization in the Start review (needed for scopes that are not Ready).
+  async function handleStartSavedScopes(scopeIds, { authorized = false } = {}) {
     setMessage(null);
     const scannerId = await chooseScanner({ title: `Which scanner should run ${scopeIds.length === 1 ? 'this scope' : `these ${scopeIds.length} scopes`}?` });
     if (scannerId === false) return;
@@ -1033,7 +1045,7 @@ export default function App() {
     try {
       const res = await apiFetch('/api/scopes/start', {
         method: 'POST',
-        body: JSON.stringify({ scope_ids: scopeIds, ...(scannerId ? { scanner_id: scannerId } : {}) }),
+        body: JSON.stringify({ scope_ids: scopeIds, ...(scannerId ? { scanner_id: scannerId } : {}), ...(authorized ? { authorized: true } : {}) }),
       });
       setMessage({
         type: res.error_count ? 'warn' : 'ok',
@@ -1240,16 +1252,21 @@ export default function App() {
     setMessage({ type: 'ok', text: `Loaded fields from scan ${scan.id} into Scan Scope Configuration.` });
   }
 
-  async function updateTreatment(riskId, state) {
+  // The endpoint replaces the whole treatment record: send back the owner, target date and notes
+  // already stored, so a state change does not erase them. changes: fields the user edited.
+  async function updateTreatment(riskId, state, changes = {}) {
+    const prev = (risks.find((r) => r.id === riskId) || {}).treatment || {};
     try {
       await apiFetch('/api/risk/treatment', {
         method: 'POST',
-        body: JSON.stringify({ risk_id: riskId, state }),
+        body: JSON.stringify(treatmentBody(riskId, state, prev, changes)),
       });
       setMessage({ type: 'ok', text: `Updated risk ${riskId} state to ${state}.` });
       await loadAll();
+      return { ok: true };
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
+      return { ok: false, error: err.message };
     }
   }
 
@@ -1518,13 +1535,22 @@ export default function App() {
 
         {tab === 'assets' && <AssetsPage assets={assets} assetsLoad={assetsLoad} setMessage={setMessage} inspectScan={inspectScan} />}
 
-        {tab === 'inventory' && <CryptoInventoryPage assets={assets} inspectScan={inspectScan} />}
+        {tab === 'inventory' && (
+          <CryptoInventoryPage assets={assets} assetsLoad={assetsLoad} inspectScan={inspectScan} navigate={navigate} ui={inventoryUi} setUi={setInventoryUi} />
+        )}
+
+        {['crypto_register', 'algorithm_inventory', 'certificate_inventory', 'cryptographic_keys', 'dependencies'].includes(tab) && (
+          <InventorySubnav current={tab} navigate={navigate} />
+        )}
 
         {tab === 'analytics' && (
           <AnalyticsPage
             enterpriseData={enterpriseDashboard}
             scans={scans}
             inspectScan={inspectScan}
+            loading={!enterpriseDashboard && dashboardLoad === 'loading'}
+            loadError={!enterpriseDashboard && dashboardLoad === 'error'}
+            via={activeMenuKey === 'diag-gaps' ? 'gaps' : ''}
           />
         )}
 
@@ -1538,24 +1564,29 @@ export default function App() {
         )}
 
         {tab === 'register' && (
-          <RiskRegisterPage risks={risks} updateTreatment={updateTreatment} />
+          <RiskRegisterPage risks={risks} loading={risksLoad === 'loading'} loadError={risksLoad === 'error'} updateTreatment={updateTreatment} onNavigate={navigate} />
         )}
 
         {tab === 'treatment' && (
           <ActionsMilestonesPage
-            assets={assets}
             risks={risks}
-            scans={scans}
+            loading={risksLoad === 'loading'}
+            loadError={risksLoad === 'error'}
             updateTreatment={updateTreatment}
             navigate={navigate}
+            ui={actionsUi}
+            setUi={setActionsUi}
           />
         )}
 
         {tab === 'refresh' && (
           <InventoryRefreshPage
             assets={assets}
+            assetsLoad={assetsLoad}
             savedScopes={savedScopes}
+            scopesLoad={scopesLoad}
             scans={scans}
+            scansLoad={scansLoad}
             workers={workers}
             startingScopes={startingScopes}
             handleStartSavedScopes={handleStartSavedScopes}
@@ -1578,27 +1609,33 @@ export default function App() {
         )}
 
         {tab === 'readiness' && (
-          <QuantumReadinessPage assets={assets} assetFilter={assetFilter} />
+          <QuantumReadinessPage enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard && dashboardLoad === 'loading'} loadError={!enterpriseDashboard && dashboardLoad === 'error'} onNavigate={navigate} />
         )}
 
         {tab === 'requirements' && (
-          <TargetRequirementsPage assets={assets} />
+          <TargetRequirementsPage onNavigate={navigate} />
         )}
 
         {tab === 'roadmap' && (
           <MigrationRoadmapPage
-            assets={assets}
             risks={risks}
+            loading={risksLoad === 'loading'}
+            loadError={risksLoad === 'error'}
             updateTreatment={updateTreatment}
+            onNavigate={navigate}
           />
         )}
 
         {tab === 'validation' && (
           <ValidationPlanPage
             assets={assets}
+            assetsLoad={assetsLoad}
             scans={scans}
+            scansLoad={scansLoad}
             workers={workers}
+            workersLoad={workersLoad}
             navigate={navigate}
+            inspectScan={inspectScan}
           />
         )}
 
@@ -1619,23 +1656,23 @@ export default function App() {
         )}
 
         {tab === 'crypto_register' && (
-          <CryptoRegisterView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard} />
+          <CryptoRegisterView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard && dashboardLoad === 'loading'} loadError={!enterpriseDashboard && dashboardLoad === 'error'} />
         )}
 
         {tab === 'algorithm_inventory' && (
-          <AlgorithmInventoryView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard} />
+          <AlgorithmInventoryView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard && dashboardLoad === 'loading'} loadError={!enterpriseDashboard && dashboardLoad === 'error'} />
         )}
 
         {tab === 'certificate_inventory' && (
-          <CertificateInventoryView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard} />
+          <CertificateInventoryView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard && dashboardLoad === 'loading'} loadError={!enterpriseDashboard && dashboardLoad === 'error'} />
         )}
 
         {tab === 'cryptographic_keys' && (
-          <CryptographicKeysView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard} />
+          <CryptographicKeysView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard && dashboardLoad === 'loading'} loadError={!enterpriseDashboard && dashboardLoad === 'error'} />
         )}
 
         {tab === 'dependencies' && (
-          <DependencyGraphView enterpriseData={enterpriseDashboard} />
+          <DependencyGraphView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard && dashboardLoad === 'loading'} loadError={!enterpriseDashboard && dashboardLoad === 'error'} />
         )}
       </main>
 

@@ -1,793 +1,362 @@
-import React, { useMemo, useState } from 'react';
-import TablePagination, { usePagination } from '../components/TablePagination.jsx';
-import { manualTypesByHost } from '../utils/scopeView.js';
+import React, { useMemo, useRef } from 'react';
+import TablePagination from '../components/TablePagination.jsx';
+import { TLS_STATE, isDeprecatedProto } from '../utils/cbomLibraryView.js';
+import {
+  HEALTH, HOST_CATEGORIES, VIEWS, buildHostsCsv, buildInventory, filterInventory, pageSlice, scopeSummary,
+  summarizeInventory,
+} from '../utils/inventoryView.js';
 
-function classifyCategory(assetType, openPorts = []) {
-  const t = String(assetType || '').toLowerCase();
-  const ports = (openPorts || []).map((p) => Number(typeof p === 'object' ? p.port : p));
-  if (
-    t.includes('database') || t.includes('mysql') || t.includes('postgres') ||
-    t.includes('mssql') || t.includes('oracle') || t.includes('mongo') || t.includes('redis') ||
-    ports.some((p) => [1433, 1521, 3306, 5432, 6379, 27017].includes(p))
-  ) {
-    return 'Database';
-  }
-  if (
-    t.includes('network') || t.includes('router') || t.includes('switch') ||
-    t.includes('firewall') || t.includes('gateway') || t.includes('vpn') || t.includes('load balancer') || t.includes('proxy')
-  ) {
-    return 'Network';
-  }
-  if (
-    t.includes('server') || t.includes('web') || t.includes('api') ||
-    t.includes('app') || t.includes('host') || t.includes('ssh') || t.includes('mail') ||
-    t.includes('directory') || t.includes('identity') || t.includes('pki') || t.includes('hsm') || t.includes('kms') ||
-    t.includes('kubernetes') || t.includes('storage') || t.includes('broker') || t.includes('transfer') ||
-    t.includes('dns') || t.includes('voip') || t.includes('virtualization') ||
-    ports.some((p) => [22, 80, 443, 8080, 8443].includes(p))
-  ) {
-    return 'Server';
-  }
-  return 'Endpoint';
-}
+const plural = (n, w, many = `${w}s`) => `${n} ${n === 1 ? w : many}`;
 
-function parseTokens(str) {
-  if (!str || str === 'N/A' || str === 'None' || str === 'Disabled') return [];
-  return Array.from(
-    new Set(
-      String(str)
-        .split(',')
-        .map((s) => s.trim())
-        .filter((s) => s && s !== 'N/A' && s !== 'None' && s !== 'Disabled')
-    )
+export const INVENTORY_DEFAULT_UI = {
+  view: 'hosts', app: 'ALL', category: 'ALL', health: 'ALL', search: '',
+  page: { hosts: 1, certs: 1 }, size: { hosts: 10, certs: 10 },
+};
+
+// The overview and the detailed inventories, as one set of links: shown on the overview and on each
+// detailed page, so it is clear which page is open and how to get to the others.
+export const INVENTORY_PAGES = [
+  { tab: 'inventory', key: 'disc-inv', label: 'Overview' },
+  { tab: 'crypto_register', key: 'ci-register', label: 'Asset Register' },
+  { tab: 'algorithm_inventory', key: 'ci-algorithms', label: 'Algorithms' },
+  { tab: 'certificate_inventory', key: 'ci-certs', label: 'Certificates' },
+  { tab: 'cryptographic_keys', key: 'ci-keys', label: 'Keys' },
+  { tab: 'dependencies', key: 'ci-deps', label: 'Dependencies' },
+];
+
+export function InventorySubnav({ current, navigate }) {
+  return (
+    <nav className="ivx-subnav" aria-label="Cryptographic Inventory pages">
+      <ul>
+        {INVENTORY_PAGES.map((p) => (
+          <li key={p.tab}>
+            <a
+              href={`#/${p.tab}`}
+              aria-current={current === p.tab ? 'page' : undefined}
+              onClick={(e) => { e.preventDefault(); navigate(p.tab, p.key); }}
+            >
+              {p.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+      {current !== 'inventory' && (
+        <p className="ivx-subnav-note">
+          Detailed inventory, built from the evidence register of all scans. The Overview counts hosts from the latest result of each asset.
+        </p>
+      )}
+    </nav>
   );
 }
 
-function isDeprecatedProto(proto) {
-  const p = String(proto || '').toLowerCase();
-  return p.includes('ssl') || p.includes('1.0') || p.includes('1.1');
+function ProtoChips({ protocols }) {
+  return protocols.map((p) => (
+    <span key={p} className={`cbom-proto-chip ${isDeprecatedProto(p) ? 'deprecated' : p.includes('1.3') ? 'modern' : 'standard'}`}>{p}</span>
+  ));
 }
 
-function isWeakAlgoName(name) {
-  const s = String(name || '').toUpperCase();
+function TlsCell({ state, protocols }) {
+  const s = TLS_STATE[state];
+  if (state === 'tls') return <div className="cbom-proto-list"><ProtoChips protocols={protocols} />{!protocols.length && <span className="cbx-tls tone-tls">TLS observed</span>}</div>;
+  return (<><span className={`cbx-tls tone-${s.tone}`}>{s.label}</span><small className="cbx-hint">{s.hint}</small></>);
+}
+
+function DetailLink({ tab, keyName, navigate, children }) {
   return (
-    s.includes('RC4') || s.includes('DES') || s.includes('3DES') ||
-    s.includes('MD5') || s.includes('SHA-1') || s === 'SHA' ||
-    s.includes('SSL') || s.includes('TLS 1.0') || s.includes('TLS 1.1') ||
-    s.includes('1024')
+    <a className="arx-link ivx-detail-link" href={`#/${tab}`} onClick={(e) => { e.preventDefault(); navigate(tab, keyName); }}>{children}</a>
   );
 }
 
-function isQuantumVulnAlgo(name) {
-  const s = String(name || '').toUpperCase();
-  return s.includes('RSA') || s.includes('ECDSA') || s.includes('ECDHE') || s.includes('DHE') || s.includes('DH');
+function downloadText(text, name) {
+  const blob = new Blob([text], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
-function isCertExpired(dateStr) {
-  if (!dateStr || dateStr === 'N/A' || dateStr === '-') return false;
-  const parsed = Date.parse(dateStr);
-  return Number.isFinite(parsed) && parsed < Date.now();
-}
+export default function CryptoInventoryPage({ assets, assetsLoad = 'ok', inspectScan, navigate, ui = INVENTORY_DEFAULT_UI, setUi }) {
+  const tabRefs = useRef({});
+  const inv = useMemo(() => buildInventory(assets), [assets]);
+  const sum = useMemo(() => summarizeInventory(inv), [inv]);
+  const apps = useMemo(() => Array.from(new Set(inv.hosts.map((h) => h.application))).sort(), [inv]);
+  const scope = { app: ui.app, category: ui.category, health: ui.health, search: ui.search };
+  const f = useMemo(() => filterInventory(inv, scope), [inv, ui.app, ui.category, ui.health, ui.search]); // eslint-disable-line react-hooks/exhaustive-deps
+  const active = scopeSummary(scope);
+  const update = (patch) => setUi((prev) => ({ ...prev, ...patch }));
+  // A filter change starts every list again from its first page.
+  const setFilter = (patch) => setUi((prev) => ({ ...prev, ...patch, page: { hosts: 1, certs: 1 } }));
+  const reset = () => setFilter({ app: 'ALL', category: 'ALL', health: 'ALL', search: '' });
+  const setPage = (k) => (p) => setUi((prev) => ({ ...prev, page: { ...prev.page, [k]: p } }));
+  const setSize = (k) => (s) => setUi((prev) => ({ ...prev, size: { ...prev.size, [k]: s }, page: { ...prev.page, [k]: 1 } }));
 
-function buildInventoryData(assets) {
-  const hostMap = new Map();
-  const certMap = new Map();
-  const algoMap = new Map();
-  const protoMap = new Map();
+  const hostsPage = pageSlice(f.hosts, ui.page.hosts, ui.size.hosts);
+  const certsPage = pageSlice(f.certs, ui.page.certs, ui.size.certs);
 
-  const registerAlgo = (name, hostKey, kind) => {
-    const clean = String(name || '').trim();
-    if (!clean || clean === 'N/A' || clean === 'None' || clean === 'Disabled') return;
-    const map = kind === 'protocol' ? protoMap : algoMap;
-    if (!map.has(clean)) {
-      map.set(clean, {
-        name: clean,
-        kind,
-        hosts: new Set(),
-        weak: isWeakAlgoName(clean),
-        quantumVuln: isQuantumVulnAlgo(clean),
-      });
-    }
-    map.get(clean).hosts.add(hostKey);
-  };
+  const loading = assetsLoad === 'loading' && inv.hosts.length === 0;
+  const failed = assetsLoad === 'error' && inv.hosts.length === 0;
+  const stateText = loading ? 'Loading the inventory…'
+    : failed ? 'The inventory could not be loaded. Reload the page to try again.'
+      : inv.hosts.length === 0 ? 'No scanned hosts yet. Start a scan from Run Scan; its results appear here when it finishes.'
+        : '';
+  const clear = active.length > 0 && <button type="button" className="arx-link" onClick={reset}>Clear filters</button>;
+  const noMatch = (what) => <>No {what} match these filters. {clear}</>;
 
-  const registerCert = (cert, hostKey, appName, scanId) => {
-    const subj = cert.subject || cert.cn || 'Unknown Subject';
-    const issuer = cert.issuer || 'Unknown Issuer';
-    const bits = cert.public_key_bits || cert.pk_bits || null;
-    const pkAlg = cert.public_key_algorithm || cert.pk_algorithm || 'RSA';
-    const sig = String(cert.signature_algorithm || '').replace(/^Signature Algorithm:\s*/i, '').trim() || 'Unknown';
-    const expiry = cert.not_valid_after || cert.expiry || 'N/A';
-    const selfSigned = Boolean(cert.self_signed);
-    const key = `${subj}|${issuer}|${bits}|${expiry}`;
-    if (!certMap.has(key)) {
-      certMap.set(key, {
-        key,
-        subject: subj,
-        issuer,
-        pkAlg,
-        bits,
-        sig,
-        expiry,
-        expired: isCertExpired(expiry),
-        weakKey: bits !== null && Number(bits) < 2048,
-        weakSig: /md5|sha1/i.test(sig),
-        selfSigned,
-        hosts: new Set(),
-        apps: new Set(),
-        scanId,
-      });
-    }
-    const entry = certMap.get(key);
-    entry.hosts.add(hostKey);
-    if (appName) entry.apps.add(appName);
-  };
-
-  const manualTypes = manualTypesByHost(assets);
-  for (const asset of assets || []) {
-    const ctx = asset.context || {};
-    const latest = asset.latest || null;
-    const appName = ctx.application_name || 'Unassigned';
-    const hosting = ctx.hosting_type || 'On-premises';
-    const env = ctx.environment || 'Production';
-    const scanId = asset.latest_scan_id || null;
-
-    const subHosts = latest?.discovered_hosts || [];
-    if (subHosts.length > 0) {
-      for (const h of subHosts) {
-        const ip = h.host || h.ip || asset.id;
-        const cs = h.crypto_summary || {};
-        const openPorts = h.open_ports || [];
-        const tlsPorts = h.tls_ports || [];
-        const protocols = [...parseTokens(cs.ssl_version), ...parseTokens(cs.tls_version)];
-        const algos = parseTokens(cs.cryptographic_algorithm);
-        const hashes = parseTokens(cs.hashing_algorithm);
-        const weakTokens = parseTokens(cs.weak_algorithms_detected);
-        const certKey = cs.certificate_key_length || '-';
-        if (certKey.includes('1024') && !weakTokens.some((w) => w.includes('1024'))) {
-          weakTokens.push('RSA-1024');
-        }
-        const hybridGroups = h.hybrid_groups || [];
-        const pqcStatus = hybridGroups.length > 0
-          ? 'Hybrid PQC'
-          : protocols.length === 0
-            ? 'No TLS'
-            : 'Quantum-Vulnerable';
-
-        const row = {
-          key: ip,
-          host: ip,
-          name: h.actual_name || h.hostname || ip,
-          application: appName,
-          parentTarget: asset.id,
-          hosting,
-          environment: env,
-          category: classifyCategory(manualTypes.get(ip) || h.asset_type, openPorts),
-          assetType: manualTypes.get(ip) || h.asset_type || 'Host',
-          openPorts,
-          tlsPorts,
-          protocols,
-          algos,
-          hashes,
-          keyLength: cs.key_length || certKey,
-          certIssuer: cs.certificate_issuer || '-',
-          certExpiry: cs.certificate_expiry_date || '-',
-          certKeyLength: certKey,
-          weakTokens,
-          hasWeak: weakTokens.length > 0 || protocols.some(isDeprecatedProto),
-          encrypted: cs.encryption_enabled === 'Yes' || protocols.length > 0,
-          pqcStatus,
-          scanId,
-        };
-        if (!hostMap.has(ip) || row.encrypted) {
-          hostMap.set(ip, row);
-        }
-
-        protocols.forEach((p) => registerAlgo(p, ip, 'protocol'));
-        algos.forEach((a) => registerAlgo(a, ip, 'algorithm'));
-        hashes.forEach((ha) => registerAlgo(ha, ip, 'hash'));
-        (h.certificates || [])
-          .filter((c) => c.type !== 'short')
-          .forEach((c) => registerCert(c, ip, appName, scanId));
-      }
-    } else {
-      const ip = asset.id;
-      const cs = latest?.crypto_summary || {};
-      const openPorts = latest?.discovered_open_ports || (asset.port > 0 ? [asset.port] : []);
-      const protocols = [...parseTokens(cs.ssl_version), ...parseTokens(cs.tls_version)];
-      const algos = parseTokens(cs.cryptographic_algorithm);
-      const hashes = parseTokens(cs.hashing_algorithm);
-      const weakTokens = parseTokens(cs.weak_algorithms_detected);
-      const certKey = cs.certificate_key_length || '-';
-      if (certKey.includes('1024') && !weakTokens.some((w) => w.includes('1024'))) {
-        weakTokens.push('RSA-1024');
-      }
-      const hybridGroups = latest?.hybrid_groups || [];
-      const pqcStatus = !latest
-        ? 'Not Assessed'
-        : hybridGroups.length > 0
-          ? 'Hybrid PQC'
-          : protocols.length === 0
-            ? 'No TLS'
-            : 'Quantum-Vulnerable';
-
-      if (!hostMap.has(ip)) {
-        hostMap.set(ip, {
-          key: ip,
-          host: ip,
-          name: latest?.actual_asset_name || ctx.asset_name || appName || ip,
-          application: appName,
-          parentTarget: asset.id,
-          hosting,
-          environment: env,
-          category: classifyCategory(manualTypes.get(asset.host) || latest?.detected_asset_type || ctx.asset_type, openPorts),
-          assetType: manualTypes.get(asset.host) || latest?.detected_asset_type || ctx.asset_type || 'Endpoint',
-          openPorts,
-          tlsPorts: [],
-          protocols,
-          algos,
-          hashes,
-          keyLength: cs.key_length || certKey,
-          certIssuer: cs.certificate_issuer || '-',
-          certExpiry: cs.certificate_expiry_date || '-',
-          certKeyLength: certKey,
-          weakTokens,
-          hasWeak: weakTokens.length > 0 || protocols.some(isDeprecatedProto),
-          encrypted: cs.encryption_enabled === 'Yes' || protocols.length > 0,
-          pqcStatus,
-          scanId,
-        });
-      }
-
-      protocols.forEach((p) => registerAlgo(p, ip, 'protocol'));
-      algos.forEach((a) => registerAlgo(a, ip, 'algorithm'));
-      hashes.forEach((ha) => registerAlgo(ha, ip, 'hash'));
-      (latest?.certificates || [])
-        .filter((c) => c.type !== 'short')
-        .forEach((c) => registerCert(c, ip, appName, scanId));
-    }
-  }
-
-  const hosts = Array.from(hostMap.values()).sort((a, b) => Number(b.hasWeak) - Number(a.hasWeak) || a.host.localeCompare(b.host));
-  const certs = Array.from(certMap.values())
-    .map((c) => ({ ...c, hostList: Array.from(c.hosts), appList: Array.from(c.apps) }))
-    .sort((a, b) => Number(b.expired || b.weakKey || b.weakSig) - Number(a.expired || a.weakKey || a.weakSig));
-  const protocols = Array.from(protoMap.values())
-    .map((p) => ({ ...p, count: p.hosts.size, hostList: Array.from(p.hosts) }))
-    .sort((a, b) => b.count - a.count);
-  const algorithms = Array.from(algoMap.values())
-    .map((a) => ({ ...a, count: a.hosts.size, hostList: Array.from(a.hosts) }))
-    .sort((a, b) => Number(b.weak) - Number(a.weak) || b.count - a.count);
-
-  return { hosts, certs, protocols, algorithms };
-}
-
-export default function CryptoInventoryPage({ assets, inspectScan }) {
-  const [viewMode, setViewMode] = useState('hosts'); // 'hosts' | 'certs' | 'algos'
-  const [categoryFilter, setCategoryFilter] = useState('ALL');
-  const [appFilter, setAppFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
-  const [search, setSearch] = useState('');
-
-  const { hosts, certs, protocols, algorithms } = useMemo(() => buildInventoryData(assets), [assets]);
-
-  const apps = useMemo(() => Array.from(new Set(hosts.map((h) => h.application))).sort(), [hosts]);
-
-  const kpis = useMemo(() => {
-    const totalHosts = hosts.length;
-    const encryptedHosts = hosts.filter((h) => h.encrypted).length;
-    const weakHosts = hosts.filter((h) => h.hasWeak).length;
-    const expiredOrWeakCerts = certs.filter((c) => c.expired || c.weakKey || c.weakSig).length;
-    const uniqueAlgos = algorithms.length;
-    return { totalHosts, encryptedHosts, weakHosts, totalCerts: certs.length, expiredOrWeakCerts, uniqueAlgos };
-  }, [hosts, certs, algorithms]);
-
-  const filteredHosts = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return hosts.filter((h) => {
-      if (categoryFilter !== 'ALL' && h.category !== categoryFilter) return false;
-      if (appFilter !== 'ALL' && h.application !== appFilter) return false;
-      if (statusFilter === 'WEAK' && !h.hasWeak) return false;
-      if (statusFilter === 'NOTLS' && h.encrypted) return false;
-      if (statusFilter === 'CLEAN' && (h.hasWeak || !h.encrypted)) return false;
-      if (q) {
-        const hay = [
-          h.host, h.name, h.application, h.category, h.protocols.join(' '),
-          h.algos.join(' '), h.certIssuer, h.weakTokens.join(' '), h.openPorts.join(' '),
-        ].join(' ').toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [hosts, categoryFilter, appFilter, statusFilter, search]);
-
-  const filteredCerts = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return certs;
-    return certs.filter((c) =>
-      [c.subject, c.issuer, c.sig, c.pkAlg, c.hostList.join(' '), c.appList.join(' ')]
-        .join(' ')
-        .toLowerCase()
-        .includes(q)
-    );
-  }, [certs, search]);
-
-  const hostsPaged = usePagination(filteredHosts, 10);
-  const certsPaged = usePagination(filteredCerts, 10);
-
-  const exportInventoryCsv = () => {
-    const header = [
-      'Host / IP', 'Name', 'Application', 'Category', 'Open Ports',
-      'Protocols', 'Algorithms', 'Cert Key Size', 'PQC Status', 'Weak Algorithms',
-    ];
-    const lines = [
-      header.join(','),
-      ...filteredHosts.map((h) =>
-        [
-          h.host, h.name, h.application, h.category, h.openPorts.join('; '),
-          h.protocols.join('; '), h.algos.join('; '), h.certKeyLength, h.pqcStatus, h.weakTokens.join('; '),
-        ]
-          .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
-          .join(',')
-      ),
-    ];
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'zeno-cryptographic-inventory-hosts.csv';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+  // Tabs: arrow keys, Home and End move between tabs (WAI-ARIA tabs pattern, automatic activation).
+  const onTabKey = (e) => {
+    const i = VIEWS.findIndex((v) => v.id === ui.view);
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: VIEWS.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    const v = VIEWS[(next + VIEWS.length) % VIEWS.length];
+    update({ view: v.id });
+    tabRefs.current[v.id]?.focus();
   };
 
   return (
-    <div className="eng-shell">
-      {/* Executive Hero Banner */}
-      <section className="eng-hero">
-        <div className="eng-hero-grid" aria-hidden="true" />
-        <div className="eng-hero-top">
-          <div className="eng-hero-copy">
-            <span className="eng-kicker">
-              <span className="eng-kicker-dot" />
-              02 DISCOVER · ENTERPRISE CRYPTOGRAPHIC INVENTORY
-            </span>
-            <h2>Cryptographic Inventory</h2>
+    <div className="esx esx-define arx-page cbx-page ivx-page">
+      <InventorySubnav current="inventory" navigate={navigate} />
 
-          </div>
-          <div className="diw-hero-actions">
-            <div className="diw-hero-meta">
-              <span className="diw-hero-pill">{kpis.totalHosts} Unique Hosts</span>
-              <span className="diw-hero-pill">{kpis.totalCerts} Certificates</span>
-              <span className="diw-hero-pill">{kpis.uniqueAlgos} Algorithms</span>
-              {kpis.weakHosts > 0 && (
-                <span className="diw-hero-pill cbom-pill-warn">{kpis.weakHosts} At Risk</span>
-              )}
-            </div>
-            <div className="ov-hero-btns">
-              <button type="button" className="diw-hero-cta" onClick={exportInventoryCsv}>
-                Export Inventory CSV
-              </button>
-            </div>
-          </div>
+      <section className="esx-card cbx-intro" aria-labelledby="ivx-sum-title">
+        <div className="esx-head">
+          <h2 id="ivx-sum-title">Inventory overview</h2>
+          <span className="cbx-hint">All hosts, before filters</span>
         </div>
-      </section>
-
-      {/* Executive KPI Strip */}
-      <section className="ov-kpi-grid" aria-label="Inventory key metrics">
-        <div className="ov-kpi-card ov-kpi-blue">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Unique Hosts</span>
-            <span className="ov-kpi-tag">Discovered</span>
-          </div>
-          <strong className="ov-kpi-val">{kpis.totalHosts}</strong>
-          <small className="ov-kpi-sub">Individual IPs &amp; endpoints flattened</small>
-        </div>
-
-        <div className="ov-kpi-card cbom-kpi-emerald">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">TLS / Encrypted</span>
-            <span className="ov-kpi-tag">Protected</span>
-          </div>
-          <strong className="ov-kpi-val">{kpis.encryptedHosts}</strong>
-          <small className="ov-kpi-sub">Hosts with active TLS/SSL</small>
-        </div>
-
-        <div className="ov-kpi-card ov-kpi-critical">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Weak Crypto Hosts</span>
-            <span className="ov-kpi-tag">Remediation</span>
-          </div>
-          <strong className="ov-kpi-val">{kpis.weakHosts}</strong>
-          <small className="ov-kpi-sub">SSL3, TLS 1.0/1.1, RC4, RSA-1024</small>
-        </div>
-
-        <div className="ov-kpi-card ov-kpi-high">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">X.509 Certificates</span>
-            <span className="ov-kpi-tag">PKI</span>
-          </div>
-          <strong className="ov-kpi-val">{kpis.totalCerts}</strong>
-          <small className="ov-kpi-sub">{kpis.expiredOrWeakCerts} expired or weak key/sig</small>
-        </div>
-
-        <div className="ov-kpi-card ov-kpi-quantum">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Crypto Primitives</span>
-            <span className="ov-kpi-tag">Algorithms</span>
-          </div>
-          <strong className="ov-kpi-val">{kpis.uniqueAlgos}</strong>
-          <small className="ov-kpi-sub">Distinct ciphers &amp; hashes found</small>
-        </div>
-      </section>
-
-      {/* View Lens Switcher & Search */}
-      <section className="cbom-filter-panel">
-        <div className="inv-lens-bar">
-          <div className="ov-seg-toggle" role="tablist" aria-label="Inventory lens">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'hosts'}
-              className={`ov-seg-btn ${viewMode === 'hosts' ? 'active' : ''}`}
-              onClick={() => setViewMode('hosts')}
-            >
-              Hosts &amp; Endpoints ({hosts.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'certs'}
-              className={`ov-seg-btn ${viewMode === 'certs' ? 'active' : ''}`}
-              onClick={() => setViewMode('certs')}
-            >
-              Certificates ({certs.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'algos'}
-              className={`ov-seg-btn ${viewMode === 'algos' ? 'active' : ''}`}
-              onClick={() => setViewMode('algos')}
-            >
-              Algorithms &amp; Protocols ({algorithms.length + protocols.length})
-            </button>
-          </div>
-
-          <input
-            type="search"
-            className="diw-search cbom-search"
-            placeholder={
-              viewMode === 'certs'
-                ? 'Search certificate subject, issuer, signature, host...'
-                : 'Search IP, hostname, application, protocol, algorithm...'
-            }
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-
-        {viewMode === 'hosts' && (
-          <div className="cbom-filter-controls">
-            <div className="cbom-cat-tabs">
-              {['ALL', 'Network', 'Database', 'Server', 'Endpoint'].map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  className={`cbom-cat-tab ${categoryFilter === cat ? 'active' : ''}`}
-                  onClick={() => setCategoryFilter(cat)}
-                >
-                  <span>{cat === 'ALL' ? 'All Categories' : cat}</span>
-                </button>
-              ))}
-            </div>
-            <select value={appFilter} onChange={(e) => setAppFilter(e.target.value)} aria-label="Filter by application">
-              <option value="ALL">All Applications</option>
-              {apps.map((a) => (
-                <option key={a} value={a}>{a}</option>
-              ))}
-            </select>
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter by crypto health">
-              <option value="ALL">All Crypto Health</option>
-              <option value="WEAK">Weak / Deprecated Crypto</option>
-              <option value="NOTLS">Plaintext (No TLS)</option>
-              <option value="CLEAN">Modern TLS (Clean)</option>
-            </select>
-          </div>
+        <p className="cbx-lead">
+          One line per <strong>host</strong>, from the latest scan result of each asset; hosts found inside a scanned range are counted once.
+          The same counts appear in the CBOM Library. The detailed inventories (Asset Register, Algorithms, Certificates, Keys, Dependencies)
+          list every cryptographic <strong>component</strong> from the evidence register.
+        </p>
+        {stateText && (loading || failed) ? <p className="cbx-hint" role={failed ? 'alert' : 'status'}>{stateText}</p> : (
+          <dl className="cbx-stats">
+            <div><dt>Hosts</dt><dd>{sum.hosts}</dd><small>Counted once, also those found inside {plural(sum.ranges, 'scanned range')}</small></div>
+            <div><dt>TLS observed</dt><dd>{sum.tls}</dd><small>Hosts with TLS on at least one port</small></div>
+            <div><dt>No TLS</dt><dd>{sum.noTls}</dd><small>Scanned; open ports answered without TLS</small></div>
+            <div><dt>Not assessed</dt><dd>{sum.unknown}</dd><small>No scan result yet, or TLS not determined</small></div>
+            <div className="is-warn"><dt>Weak crypto</dt><dd>{sum.weak}</dd><small>Hosts with deprecated TLS, RC4, DES or RSA-1024</small></div>
+            <div><dt>Certificates</dt><dd>{sum.certs}</dd><small>{sum.flaggedCerts} expired, weak key or weak signature</small></div>
+            <div><dt>Algorithms</dt><dd>{sum.algorithms}</dd><small>Distinct ciphers, key exchanges and hashes, plus {plural(sum.protocols, 'protocol')}</small></div>
+          </dl>
         )}
       </section>
 
-      {/* LENS 1: Hosts & Endpoints */}
-      {viewMode === 'hosts' && (
-        <section className="eng-panel">
-          <div className="eng-panel-head">
-            <span className="eng-badge-num">01</span>
-            <div className="ov-panel-title-wrap">
-              <h3>Discovered Hosts &amp; Cryptographic Endpoints</h3>
-              <p>Every individual host extracted from single-host and subnet discovery scans.</p>
-            </div>
-            <span className="eng-count-pill">{filteredHosts.length} of {hosts.length} hosts</span>
-          </div>
+      <div className="esx-bar cbx-filterbar ivx-filterbar">
+        <div className="hsx-filters" role="group" aria-label="Filter hosts by category">
+          {HOST_CATEGORIES.map((c) => (
+            <button key={c} type="button" aria-pressed={ui.category === c} className={`hsx-filter ${ui.category === c ? 'is-on' : ''}`} onClick={() => setFilter({ category: c })}>
+              {c === 'ALL' ? 'All categories' : c}<span>{f.categoryCounts[c] ?? 0}</span>
+            </button>
+          ))}
+        </div>
+        <div className="cbx-controls">
+          <label className="hsx-field"><span>Search</span>
+            <input type="search" className="arx-search" placeholder="Host, application, protocol, algorithm, issuer…" value={ui.search} onChange={(e) => setFilter({ search: e.target.value })} />
+          </label>
+          <label className="hsx-field"><span>Application</span>
+            <select value={ui.app} onChange={(e) => setFilter({ app: e.target.value })}>
+              <option value="ALL">All applications</option>
+              {apps.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </label>
+          <label className="hsx-field"><span>Crypto health</span>
+            <select value={ui.health} onChange={(e) => setFilter({ health: e.target.value })}>
+              {HEALTH.map((h) => <option key={h.id} value={h.id}>{h.label}</option>)}
+            </select>
+          </label>
+        </div>
+        <p className="cbx-hint ivx-scope" role="status">
+          {active.length ? `Filtered by ${active.join(' · ')}: ` : 'No filters: '}
+          {plural(f.scopedHosts, 'host')} in scope. Filters apply to all three tabs.
+          {active.length > 0 && <> {clear}</>}
+        </p>
+      </div>
 
-          {filteredHosts.length === 0 ? (
-            <div className="ov-empty-state">
-              <strong>No matching hosts in inventory</strong>
-              <p>Try clearing filters or run a discovery scan to populate live endpoints.</p>
-            </div>
-          ) : (
-            <>
-            <div className="table cbom-table-wrap">
-              <table>
+      <section className="esx-card cbx-card ivx-card" aria-label="Inventory lists">
+        <div className="ivx-tabbar">
+        <div className="ivx-tabs" role="tablist" aria-label="Inventory list">
+          {VIEWS.map((v) => (
+            <button
+              key={v.id}
+              ref={(el) => { tabRefs.current[v.id] = el; }}
+              type="button"
+              role="tab"
+              id={`ivx-tab-${v.id}`}
+              aria-selected={ui.view === v.id}
+              aria-controls={`ivx-panel-${v.id}`}
+              tabIndex={ui.view === v.id ? 0 : -1}
+              className={ui.view === v.id ? 'is-on' : ''}
+              onClick={() => update({ view: v.id })}
+              onKeyDown={onTabKey}
+            >
+              {v.label}<span aria-hidden="true">{f.counts[v.id]}</span><span className="arx-sr">, {f.counts[v.id]} shown</span>
+            </button>
+          ))}
+        </div>
+          <button type="button" className="esx-btn-ghost ivx-csv" disabled={!f.hosts.length} onClick={() => downloadText(buildHostsCsv(f.hosts), 'zeno-cryptographic-inventory-hosts.csv')}>
+            Download hosts CSV ({f.hosts.length})
+          </button>
+        </div>
+
+        {ui.view === 'hosts' && (
+          <div role="tabpanel" id="ivx-panel-hosts" aria-labelledby="ivx-tab-hosts" tabIndex={0} className="ivx-panel">
+            <p className="cbx-hint">{f.hosts.length} of {plural(inv.hosts.length, 'host')}. Inspect opens the scan that produced the host&apos;s result; closing it returns here.</p>
+            <div className="arx-table cbx-scroll" tabIndex={0} role="region" aria-label="Hosts and endpoints">
+              <table className="cbx-table">
                 <thead>
                   <tr>
-                    <th>Host / IP &amp; Application</th>
-                    <th>Category &amp; Ports</th>
-                    <th>Protocols</th>
-                    <th>Algorithms &amp; Cert Key</th>
-                    <th>Crypto &amp; PQC Status</th>
-                    <th>Evidence</th>
+                    <th scope="col">Host</th>
+                    <th scope="col">Application · hosting</th>
+                    <th scope="col">TLS</th>
+                    <th scope="col">Algorithms · certificate key</th>
+                    <th scope="col">PQC · risk</th>
+                    <th scope="col"><span className="arx-sr">Actions</span></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {hostsPaged.pageItems.map((h) => (
+                  {stateText || hostsPage.items.length === 0 ? (
+                    <tr><td colSpan={6} className="arx-empty" role={failed ? 'alert' : undefined}>{stateText || noMatch('hosts')}</td></tr>
+                  ) : hostsPage.items.map((h) => (
                     <tr key={h.key}>
                       <td>
-                        <div className="cbom-asset-cell">
-                          <strong className="ov-cell-strong">{h.host}</strong>
-                          <div className="cbom-asset-meta">
-                            {h.name !== h.host && <span>{h.name}</span>}
-                            <span className="cbom-app-tag">{h.application}</span>
-                            <span>{h.hosting}</span>
-                          </div>
-                        </div>
+                        <strong>{h.host}</strong>
+                        {h.name && <small>{h.name}</small>}
+                        <small>
+                          {h.category}
+                          {h.rangeId && <> · found in range <code>{h.rangeId}</code></>}
+                          {h.openPorts.length > 0 && ` · ports ${h.openPorts.slice(0, 4).join(', ')}${h.openPorts.length > 4 ? ` +${h.openPorts.length - 4}` : ''}`}
+                        </small>
+                      </td>
+                      <td>{h.application}<small>{h.hosting} · {h.environment}</small></td>
+                      <td><TlsCell state={h.tls} protocols={h.protocols} /></td>
+                      <td>
+                        {h.algos.length ? <code className="ivx-algos">{h.algos.join(', ')}</code> : <small className="cbx-hint">None recorded</small>}
+                        <small>{h.certKeyLength ? `Certificate key ${h.certKeyLength}` : 'No certificate'}</small>
                       </td>
                       <td>
-                        <div className="cbom-cat-cell">
-                          <span className={`cbom-cat-badge cat-${h.category.toLowerCase()}`}>{h.category}</span>
-                          <div className="cbom-ports-row">
-                            {h.openPorts.length > 0 ? (
-                              h.openPorts.slice(0, 4).map((p) => (
-                                <code key={p} className="diw-port-tag">:{p}</code>
-                              ))
-                            ) : (
-                              <span className="muted">—</span>
-                            )}
-                          </div>
-                        </div>
+                        <span className={`cbom-assess-pill tone-${h.assessTone}`}>{h.assessment}</span>
+                        {h.hasWeak && <small className="cbx-weak" title={h.weakTokens.join(', ')}>{h.weakTokens.length ? h.weakTokens.slice(0, 3).join(', ') + (h.weakTokens.length > 3 ? ` +${h.weakTokens.length - 3}` : '') : 'Deprecated protocol'}</small>}
                       </td>
-                      <td>
-                        <div className="cbom-proto-list">
-                          {h.protocols.length > 0 ? (
-                            h.protocols.map((p) => (
-                              <span
-                                key={p}
-                                className={`cbom-proto-chip ${isDeprecatedProto(p) ? 'deprecated' : p.includes('1.3') ? 'modern' : 'standard'}`}
-                              >
-                                {p}
-                              </span>
-                            ))
-                          ) : (
-                            <span className="cbom-proto-chip none">Plaintext</span>
-                          )}
-                        </div>
-                      </td>
-                      <td>
-                        <div className="cbom-algo-cell">
-                          <code className="cbom-algo-main">{h.algos.join(', ') || 'None'}</code>
-                          <small className="cbom-algo-sub">{h.certKeyLength !== '-' ? h.certKeyLength : 'No certificate'}</small>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="cbom-risk-cell">
-                          <span
-                            className={`cbom-assess-pill tone-${h.pqcStatus === 'Hybrid PQC'
-                                ? 'hybrid'
-                                : h.pqcStatus === 'No TLS'
-                                  ? 'notls'
-                                  : h.pqcStatus === 'Not Assessed'
-                                    ? 'unassessed'
-                                    : 'conventional'
-                              }`}
-                          >
-                            {h.pqcStatus}
-                          </span>
-                          {h.hasWeak && (
-                            <span className="cbom-weak-badge" title={h.weakTokens.join(', ')}>
-                              ⚠ {h.weakTokens.slice(0, 2).join(', ')}{h.weakTokens.length > 2 ? ` +${h.weakTokens.length - 2}` : ''}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td>
+                      <td className="cbx-actions">
                         {h.scanId ? (
-                          <button
-                            type="button"
-                            className="cbom-act-btn primary"
-                            onClick={() => inspectScan(h.scanId)}
-                          >
-                            Inspect ↗
-                          </button>
-                        ) : (
-                          <span className="muted">—</span>
-                        )}
+                          <button type="button" className="rsx-add" aria-haspopup="dialog" data-inspect={h.scanId} aria-label={`Inspect scan ${h.scanId} for ${h.host}`} onClick={() => inspectScan(h.scanId)}>Inspect</button>
+                        ) : <small className="cbx-hint">No scan result yet</small>}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <TablePagination
-              page={hostsPaged.page}
-              totalPages={hostsPaged.totalPages}
-              total={hostsPaged.total}
-              pageSize={hostsPaged.pageSize}
-              onPageChange={hostsPaged.setPage}
-              onPageSizeChange={hostsPaged.setPageSize}
-            />
-            </>
-          )}
-        </section>
-      )}
-
-      {/* LENS 2: X.509 Certificates */}
-      {viewMode === 'certs' && (
-        <section className="eng-panel">
-          <div className="eng-panel-head">
-            <span className="eng-badge-num">02</span>
-            <div className="ov-panel-title-wrap">
-              <h3>X.509 Certificate Inventory</h3>
-              <p>Deduplicated public-key certificates observed across all scanned TLS services.</p>
-            </div>
-            <span className="eng-count-pill">{filteredCerts.length} certificates</span>
+            {f.hosts.length > 0 && !stateText && (
+              <TablePagination page={hostsPage.page} totalPages={hostsPage.totalPages} total={f.hosts.length} pageSize={ui.size.hosts}
+                onPageChange={setPage('hosts')} onPageSizeChange={setSize('hosts')} />
+            )}
+            <p className="ivx-more">
+              Every cryptographic component on these hosts (cipher suites, key exchanges, signatures, with claim type and confidence):{' '}
+              <DetailLink tab="crypto_register" keyName="ci-register" navigate={navigate}>Cryptographic Asset Register</DetailLink>
+            </p>
           </div>
+        )}
 
-          {filteredCerts.length === 0 ? (
-            <div className="ov-empty-state">
-              <strong>No certificates recorded</strong>
-              <p>TLS certificate metadata will appear here after scanning HTTPS/TLS services.</p>
-            </div>
-          ) : (
-            <>
-            <div className="table cbom-table-wrap">
-              <table>
+        {ui.view === 'certs' && (
+          <div role="tabpanel" id="ivx-panel-certs" aria-labelledby="ivx-tab-certs" tabIndex={0} className="ivx-panel">
+            <p className="cbx-hint">{f.certs.length} of {plural(inv.certs.length, 'certificate')}, each counted once{active.length ? ', presented by hosts in scope' : ''}.</p>
+            <div className="arx-table cbx-scroll" tabIndex={0} role="region" aria-label="Certificates">
+              <table className="cbx-table">
                 <thead>
                   <tr>
-                    <th>Subject &amp; Issuer</th>
-                    <th>Key &amp; Signature</th>
-                    <th>Expiry &amp; Trust</th>
-                    <th>Affected Hosts</th>
+                    <th scope="col">Subject · issuer</th>
+                    <th scope="col">Key · signature</th>
+                    <th scope="col">Expiry · trust</th>
+                    <th scope="col">Presented by</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {certsPaged.pageItems.map((c) => (
+                  {stateText || certsPage.items.length === 0 ? (
+                    <tr><td colSpan={4} className="arx-empty" role={failed ? 'alert' : undefined}>
+                      {stateText || (inv.certs.length ? noMatch('certificates') : 'No certificates recorded. TLS certificates appear here after a scan of HTTPS/TLS services.')}
+                    </td></tr>
+                  ) : certsPage.items.map((c) => (
                     <tr key={c.key}>
+                      <td><strong className="ivx-wrap">{c.subject || 'Subject not recorded'}</strong><small className="ivx-wrap">Issuer: {c.issuer || 'not recorded'}</small>{c.serial && <small>Serial <code>{c.serial}</code></small>}</td>
                       <td>
-                        <div className="cbom-asset-cell">
-                          <strong className="ov-cell-strong">{c.subject}</strong>
-                          <small className="cbom-algo-sub">Issuer: {c.issuer}</small>
-                        </div>
+                        <code>{c.pkAlg || 'Key type not recorded'}{c.bits ? `-${c.bits}` : ''}</code>
+                        <small>{c.sig || 'Signature not recorded'}</small>
+                        {c.weakKey && <small className="cbx-weak">Weak key (RSA under 2048 bits)</small>}
+                        {c.weakSig && <small className="cbx-weak">Weak signature</small>}
                       </td>
                       <td>
-                        <div className="cbom-risk-cell">
-                          <code className="cbom-algo-main">
-                            {c.pkAlg}{c.bits ? `-${c.bits}` : ''}
-                          </code>
-                          <small className="cbom-algo-sub">{c.sig}</small>
-                          {c.weakKey && <span className="cbom-weak-badge">Weak Key (&lt;2048-bit)</span>}
-                          {c.weakSig && <span className="cbom-weak-badge">Weak Signature ({c.sig})</span>}
-                        </div>
+                        {c.expiry || <span className="cbx-hint">Not recorded</span>}
+                        {c.expired && <small className="cbx-weak">Expired</small>}
+                        {c.selfSigned && <small>Self-signed</small>}
                       </td>
                       <td>
-                        <div className="cbom-risk-cell">
-                          <span className="ov-cell-muted">{c.expiry}</span>
-                          {c.expired && <span className="cbom-weak-badge">Expired</span>}
-                          {c.selfSigned && <span className="cbom-assess-pill tone-conventional">Self-Signed</span>}
-                        </div>
-                      </td>
-                      <td>
-                        <div className="cbom-ports-row">
-                          {c.hostList.map((ip) => (
-                            <code key={ip} className="hist-id-chip">{ip}</code>
-                          ))}
-                        </div>
+                        {c.hostList.slice(0, 3).map((k) => <code key={k} className="ivx-host">{k}</code>)}
+                        {c.hostList.length > 3 && <small>+{c.hostList.length - 3} more</small>}
+                        {c.appList.length > 0 && <small>{c.appList.join(', ')}</small>}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <TablePagination
-              page={certsPaged.page}
-              totalPages={certsPaged.totalPages}
-              total={certsPaged.total}
-              pageSize={certsPaged.pageSize}
-              onPageChange={certsPaged.setPage}
-              onPageSizeChange={certsPaged.setPageSize}
-            />
-            </>
-          )}
-        </section>
-      )}
+            {f.certs.length > 0 && !stateText && (
+              <TablePagination page={certsPage.page} totalPages={certsPage.totalPages} total={f.certs.length} pageSize={ui.size.certs}
+                onPageChange={setPage('certs')} onPageSizeChange={setSize('certs')} />
+            )}
+            <p className="ivx-more">
+              Chains, DER fingerprints, key reuse and expiry by report date:{' '}
+              <DetailLink tab="certificate_inventory" keyName="ci-certs" navigate={navigate}>Certificate Inventory</DetailLink>
+            </p>
+          </div>
+        )}
 
-      {/* LENS 3: Algorithms & Protocols Matrix */}
-      {viewMode === 'algos' && (
-        <div className="ov-analytics-grid">
-          <section className="eng-panel">
-            <div className="eng-panel-head">
-              <span className="eng-badge-num">01</span>
-              <div className="ov-panel-title-wrap">
-                <h3>TLS / SSL Protocol Distribution</h3>
-                <p>Active transport protocols observed across {kpis.totalHosts} discovered hosts.</p>
-              </div>
-              <span className="eng-count-pill">{protocols.length} protocols</span>
-            </div>
-
-            <div className="inv-algo-list">
-              {protocols.map((p) => {
-                const pct = kpis.totalHosts > 0 ? Math.round((p.count / kpis.totalHosts) * 100) : 0;
-                return (
-                  <div className="inv-algo-row" key={p.name}>
-                    <div className="inv-algo-top">
-                      <span className={`cbom-proto-chip ${p.weak ? 'deprecated' : p.name.includes('1.3') ? 'modern' : 'standard'}`}>
-                        {p.name}
-                      </span>
-                      <span className="inv-algo-count">
-                        <strong>{p.count}</strong> host(s) ({pct}%)
-                      </span>
-                    </div>
-                    <div className="ov-bar-track">
-                      <div
-                        className={`ov-bar-fill ${p.weak ? 'inv-bar-weak' : 'ov-bar-fill-classical'}`}
-                        style={{ width: `${Math.max(4, pct)}%` }}
-                      />
-                    </div>
+        {ui.view === 'algos' && (
+          <div role="tabpanel" id="ivx-panel-algos" aria-labelledby="ivx-tab-algos" tabIndex={0} className="ivx-panel">
+            <p className="cbx-hint">Share of the {plural(f.scopedHosts, 'host')} in scope that use each protocol or algorithm.</p>
+            {stateText ? <p className="arx-empty" role={failed ? 'alert' : 'status'}>{stateText}</p> : (
+              <div className="ivx-prims">
+                {[['Protocols', f.protocols, 'protocols'], ['Algorithms and hashes', f.algorithms, 'algorithms']].map(([title, list, what]) => (
+                  <div key={what} className="arx-table cbx-scroll" tabIndex={0} role="region" aria-label={title}>
+                    <table className="cbx-table ivx-prim-table">
+                      <caption>{title}</caption>
+                      <thead><tr><th scope="col">Name</th><th scope="col">Hosts</th><th scope="col">Status</th></tr></thead>
+                      <tbody>
+                        {list.length === 0 ? (
+                          <tr><td colSpan={3} className="arx-empty">{noMatch(what)}</td></tr>
+                        ) : list.map((x) => {
+                          const pct = f.scopedHosts ? Math.round((x.count / f.scopedHosts) * 100) : 0;
+                          return (
+                            <tr key={x.name}>
+                              <td><code>{x.name}</code>{x.kind === 'hash' && <small>Hash</small>}</td>
+                              <td>
+                                <span className="ivx-count">{x.count} ({pct}%)</span>
+                                <span className="ivx-bar" aria-hidden="true"><span className={x.weak ? 'is-weak' : x.quantumVuln ? 'is-quantum' : ''} style={{ width: `${Math.max(2, pct)}%` }} /></span>
+                              </td>
+                              <td>
+                                {x.weak ? <span className="cbx-weak">Deprecated or weak</span>
+                                  : x.quantumVuln ? <span className="cbom-assess-pill tone-conventional">Quantum-vulnerable</span>
+                                    : <span className="cbx-hint">No issue flagged</span>}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
-                );
-              })}
-            </div>
-          </section>
-
-          <section className="eng-panel">
-            <div className="eng-panel-head">
-              <span className="eng-badge-num">02</span>
-              <div className="ov-panel-title-wrap">
-                <h3>Cryptographic Algorithms &amp; Hashes</h3>
-                <p>Symmetric, asymmetric, and hashing primitives detected across your estate.</p>
+                ))}
               </div>
-              <span className="eng-count-pill">{algorithms.length} primitives</span>
-            </div>
-
-            <div className="inv-algo-list">
-              {algorithms.map((a) => {
-                const pct = kpis.totalHosts > 0 ? Math.round((a.count / kpis.totalHosts) * 100) : 0;
-                return (
-                  <div className="inv-algo-row" key={a.name}>
-                    <div className="inv-algo-top">
-                      <div className="inv-algo-name-wrap">
-                        <code className="cbom-algo-main">{a.name}</code>
-                        {a.weak && <span className="cbom-weak-badge">Deprecated / Weak</span>}
-                        {!a.weak && a.quantumVuln && (
-                          <span className="cbom-assess-pill tone-conventional">Quantum-Vulnerable</span>
-                        )}
-                      </div>
-                      <span className="inv-algo-count">
-                        <strong>{a.count}</strong> host(s)
-                      </span>
-                    </div>
-                    <div className="ov-bar-track">
-                      <div
-                        className={`ov-bar-fill ${a.weak ? 'inv-bar-weak' : a.quantumVuln ? 'ov-bar-fill-quantum' : 'ov-bar-fill-classical'}`}
-                        style={{ width: `${Math.max(4, pct)}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        </div>
-      )}
+            )}
+            <p className="ivx-more">
+              Algorithm families, parameter sets, quantum status and migration direction:{' '}
+              <DetailLink tab="algorithm_inventory" keyName="ci-algorithms" navigate={navigate}>Algorithm Inventory</DetailLink>
+            </p>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

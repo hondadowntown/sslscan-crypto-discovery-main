@@ -1,497 +1,247 @@
-import React, { useMemo, useState } from 'react';
-import { sevBadge } from '../utils/uiHelpers.js';
-import TablePagination, { usePagination } from '../components/TablePagination.jsx';
+import React, { useMemo, useRef, useState } from 'react';
+import EnterpriseDataTable from '../components/EnterpriseDataTable.jsx';
+import RecordDrawer from '../components/RecordDrawer.jsx';
+import TreatmentDialog, { StatePill, useTreatmentFlow } from '../components/TreatmentDialog.jsx';
+import { formatEvidenceUtc, sevBadge } from '../utils/uiHelpers.js';
+import { ACTIONS, RISK_FIELDS, SEVERITY_ORDER, STATES, actionsFor, drawerRecord, riskRows, sortRisks } from '../utils/riskRegisterView.js';
+import { WAVE_IDS, backlogFacets, backlogRows, filterBacklog, progressOf, verificationOf, waveById } from '../utils/roadmapView.js';
+import { ACTIONS_UI_DEFAULT, ACTION_EXPORT_COLUMNS, MILESTONE_STATES, PRIORITY_BASIS, milestones } from '../utils/actionsView.js';
 
-function parseTokens(str) {
-  if (!str || str === 'N/A' || str === 'None' || str === 'Disabled') return [];
-  return Array.from(
-    new Set(
-      String(str)
-        .split(',')
-        .map((s) => s.trim())
-        .filter((s) => s && s !== 'N/A' && s !== 'None' && s !== 'Disabled')
-    )
+// PAGE-023 Actions & Milestones. Actions are the risk register's rows (GET /api/risk/register): one
+// lifecycle, the treatment state. A milestone is a migration wave; its counts are its actions. A state
+// change asks for confirmation and goes through App.updateTreatment -> POST /api/risk/treatment
+// (server: write:assessments, audited). "Open Run Scan" only navigates; nothing here starts a scan.
+
+const fmt = (v) => formatEvidenceUtc(v) || v || '—';
+const stateTabId = (s) => `amx-state-${s.toLowerCase()}`;
+const START_NOTE = 'This changes only the action’s treatment state. It does not deploy a fix, change the host or start a scan. The action counts as verified only after a later scan of the host no longer finds the risk.';
+
+const ACTION_FIELDS = [
+  { key: 'wave_name', label: 'Wave', group: 'Plan' },
+  { key: 'wave_basis', label: 'Why this wave', group: 'Plan' },
+  { key: 'verification', label: 'Verification', group: 'Plan' },
+  ...RISK_FIELDS,
+];
+const actionRecord = (r) => ({ ...drawerRecord(r), wave_name: r.wave_name, wave_basis: r.wave_basis, verification: verificationOf(r).label });
+
+function Bar({ value, total, label, tone }) {
+  const pct = total ? Math.round((value / total) * 100) : 0;
+  return (
+    <div className="mrx-bar">
+      <span className="mrx-bar-label">{label}<strong>{total ? `${value} of ${total} (${pct}%)` : '—'}</strong></span>
+      <span className="mrx-bar-track" aria-hidden="true"><span className={`mrx-bar-fill mrx-bar-${tone}`} style={{ width: `${pct}%` }} /></span>
+    </div>
   );
 }
 
-function isExpiredOrEpoch(dateStr) {
-  if (!dateStr || dateStr === 'N/A' || dateStr === '-') return false;
-  const ts = Date.parse(dateStr);
-  return Number.isFinite(ts) && ts < Date.now();
-}
+export default function ActionsMilestonesPage({ risks = [], loading = false, loadError = false, updateTreatment, navigate, ui, setUi }) {
+  const [localUi, setLocalUi] = useState(ACTIONS_UI_DEFAULT);
+  const f = { ...ACTIONS_UI_DEFAULT, ...(ui || localUi) };
+  const setF = setUi || setLocalUi;
+  const [selected, setSelected] = useState(null);
+  const tabRefs = useRef({});
+  const queueRef = useRef(null);
 
-function extractFlatHosts(assets) {
-  const map = new Map();
-  for (const a of assets || []) {
-    const latest = a.latest || null;
-    const sub = latest?.discovered_hosts || [];
-    const items = sub.length > 0
-      ? sub.map((h) => ({
-          ip: h.host || h.ip || a.id,
-          openPorts: (h.open_ports || []).map((p) => Number(typeof p === 'object' ? p.port : p)),
-          cs: h.crypto_summary || {},
-          certs: (h.certificates || []).filter((c) => c.type !== 'short'),
-          hybridGroups: h.hybrid_groups || [],
-        }))
-      : [
-          {
-            ip: a.id,
-            openPorts: latest?.discovered_open_ports || (a.port > 0 ? [a.port] : []),
-            cs: latest?.crypto_summary || {},
-            certs: (latest?.certificates || []).filter((c) => c.type !== 'short'),
-            hybridGroups: latest?.hybrid_groups || [],
-          },
-        ];
+  const ready = !loading && !loadError;
+  const errorText = loadError ? 'The risk register could not be loaded, so there are no actions to show. Reload the page to try again.' : '';
+  const all = useMemo(() => backlogRows(sortRisks(riskRows(risks))), [risks]);
+  const ms = useMemo(() => milestones(all), [all]);
+  const overall = useMemo(() => progressOf(all), [all]);
+  const owned = all.filter((r) => r.owner).length;
+  const rows = useMemo(() => filterBacklog(all, f), [all, f]);
+  const stateCounts = useMemo(() => backlogFacets(all, f, 'state'), [all, f]);
+  const sevCounts = useMemo(() => backlogFacets(all, f, 'severity'), [all, f]);
+  const seenCounts = useMemo(() => backlogFacets(all, f, 'seen'), [all, f]);
+  const waveCounts = useMemo(() => {
+    const base = filterBacklog(all, { ...f, wave: 'ALL' });
+    const out = { ALL: base.length };
+    for (const r of base) out[r.wave] = (out[r.wave] || 0) + 1;
+    return out;
+  }, [all, f]);
+  const stateTabs = ['ALL', 'open', 'progress', 'resolved', ...(overall.other ? ['other'] : [])];
+  const set = (k, v) => setF((x) => ({ ...ACTIONS_UI_DEFAULT, ...x, [k]: v }));
+  const filtered = f.state !== 'ALL' || f.seen !== 'ALL' || f.severity !== 'ALL' || f.q || f.wave !== 'ALL';
 
-    for (const it of items) {
-      const protos = [...parseTokens(it.cs.ssl_version), ...parseTokens(it.cs.tls_version)];
-      const hasTls = protos.length > 0 || it.certs.length > 0;
-      const existing = map.get(it.ip);
-      if (!existing || (hasTls && !existing.hasTls)) {
-        map.set(it.ip, { ...it, protos, hasTls });
-      }
-    }
-  }
-  return Array.from(map.values()).sort((a, b) => a.ip.localeCompare(b.ip));
-}
+  const flow = useTreatmentFlow({ updateTreatment, rows });
+  const { pending, status, statusRef } = flow;
 
-function stateBucket(state) {
-  const s = String(state || 'Open').toLowerCase();
-  if (s.includes('resolv') || s.includes('mitigat') || s.includes('closed')) return 'resolved';
-  if (s.includes('progress') || s.includes('remediat')) return 'progress';
-  return 'open';
-}
-
-export default function ActionsMilestonesPage({ assets = [], risks = [], scans = [], updateTreatment, navigate }) {
-  const [stateFilter, setStateFilter] = useState('ALL');
-  const [search, setSearch] = useState('');
-
-  const hosts = useMemo(() => extractFlatHosts(assets), [assets]);
-  const tlsHosts = useMemo(() => hosts.filter((h) => h.hasTls), [hosts]);
-  const completedScans = useMemo(
-    () => (scans || []).filter((s) => /completed/i.test(String(s.status || ''))).length,
-    [scans]
-  );
-
-  const milestones = useMemo(() => {
-    const total = Math.max(1, hosts.length);
-    const totalTls = Math.max(1, tlsHosts.length);
-
-    const brokenCipherHosts = hosts
-      .filter((h) => /ssl|rc4|des|3des|md5/i.test(`${h.cs.weak_algorithms_detected || ''} ${h.cs.ssl_version || ''} ${h.cs.certificate_signature_algorithm || ''}`))
-      .map((h) => h.ip);
-
-    const weakPkiHosts = hosts
-      .filter((h) => String(h.cs.certificate_key_length || '').includes('1024') || isExpiredOrEpoch(h.cs.certificate_expiry_date))
-      .map((h) => h.ip);
-
-    const oldTlsHosts = hosts
-      .filter((h) => h.protos.some((p) => /1\.0|1\.1/i.test(p)))
-      .map((h) => h.ip);
-
-    const plainHttpHosts = hosts
-      .filter((h) => !h.hasTls && h.openPorts.some((p) => [80, 8080].includes(p)))
-      .map((h) => h.ip);
-
-    const nonPqcHosts = tlsHosts
-      .filter((h) => (h.hybridGroups || []).length === 0)
-      .map((h) => h.ip);
-
-    const pctClean = (rem, denom) => Math.max(0, Math.min(100, Math.round(((denom - rem) / Math.max(1, denom)) * 100)));
-
-    return [
-      {
-        id: 'MS-01',
-        window: 'Completed',
-        owner: 'Security Engineering',
-        title: 'Discovery & CycloneDX 1.7 CBOM Baseline',
-        status: completedScans > 0 ? 'Complete' : 'Pending',
-        tone: completedScans > 0 ? 'blue' : 'high',
-        pct: completedScans > 0 ? 100 : 0,
-        remainingHosts: [],
-        note: `${completedScans} completed scan(s) · ${hosts.length} hosts inventoried`,
-      },
-      {
-        id: 'MS-02',
-        window: 'Day 15 · Wave 1',
-        owner: 'NetOps / AppSec',
-        title: 'Eliminate SSL 3.0, RC4, DES, 3DES & MD5',
-        status: hosts.length === 0 ? 'Pending' : brokenCipherHosts.length === 0 ? 'Complete' : 'At Risk',
-        tone: brokenCipherHosts.length === 0 ? 'blue' : 'critical',
-        pct: hosts.length === 0 ? 0 : pctClean(brokenCipherHosts.length, total),
-        remainingHosts: brokenCipherHosts,
-        note: brokenCipherHosts.length ? `${brokenCipherHosts.length} host(s) still exposing broken crypto` : 'All hosts clean of SSLv3/RC4/DES/MD5',
-      },
-      {
-        id: 'MS-03',
-        window: 'Day 30 · Wave 1',
-        owner: 'PKI & Infrastructure',
-        title: 'Replace 1024-bit RSA & Expired / Epoch Certs',
-        status: tlsHosts.length === 0 ? 'Pending' : weakPkiHosts.length === 0 ? 'Complete' : 'At Risk',
-        tone: weakPkiHosts.length === 0 ? 'blue' : 'critical',
-        pct: tlsHosts.length === 0 ? 0 : pctClean(weakPkiHosts.length, totalTls),
-        remainingHosts: weakPkiHosts,
-        note: weakPkiHosts.length ? `${weakPkiHosts.length} host(s) require re-keying / clock sync` : 'All TLS certs >= 2048-bit & valid',
-      },
-      {
-        id: 'MS-04',
-        window: 'Day 60 · Wave 2',
-        owner: 'Network Engineering',
-        title: 'Retire TLS 1.0 & TLS 1.1 Across Fleet',
-        status: tlsHosts.length === 0 ? 'Pending' : oldTlsHosts.length === 0 ? 'Complete' : 'In Progress',
-        tone: oldTlsHosts.length === 0 ? 'blue' : 'high',
-        pct: tlsHosts.length === 0 ? 0 : pctClean(oldTlsHosts.length, totalTls),
-        remainingHosts: oldTlsHosts,
-        note: oldTlsHosts.length ? `${oldTlsHosts.length} host(s) still accepting TLS 1.0/1.1` : 'TLS 1.2+ enforced across fleet',
-      },
-      {
-        id: 'MS-05',
-        window: 'Day 90 · Wave 2',
-        owner: 'Platform / DevOps',
-        title: 'Encrypt or Retire Plaintext HTTP Services',
-        status: hosts.length === 0 ? 'Pending' : plainHttpHosts.length === 0 ? 'Complete' : 'In Progress',
-        tone: plainHttpHosts.length === 0 ? 'blue' : 'high',
-        pct: hosts.length === 0 ? 0 : pctClean(plainHttpHosts.length, total),
-        remainingHosts: plainHttpHosts,
-        note: plainHttpHosts.length ? `${plainHttpHosts.length} host(s) with no_tls_observed on HTTP ports` : 'Zero plaintext-only HTTP hosts',
-      },
-      {
-        id: 'MS-06',
-        window: 'Month 6–9 · Wave 3',
-        owner: 'Cloud & Gateway Team',
-        title: 'Enable Hybrid ML-KEM (FIPS 203) on TLS 1.3',
-        status: tlsHosts.length === 0 ? 'Pending' : nonPqcHosts.length === 0 ? 'Complete' : 'Planned',
-        tone: 'quantum',
-        pct: tlsHosts.length === 0 ? 0 : pctClean(nonPqcHosts.length, totalTls),
-        remainingHosts: nonPqcHosts,
-        note: nonPqcHosts.length ? `${nonPqcHosts.length} TLS host(s) awaiting hybrid X25519MLKEM768` : 'Hybrid ML-KEM verified across TLS hosts',
-      },
-    ];
-  }, [hosts, tlsHosts, completedScans]);
-
-  const actions = useMemo(
-    () =>
-      (risks || []).map((r) => ({
-        ...r,
-        bucket: stateBucket(r.state),
-        effSev: r.effective_severity || r.automated_severity || 'Unknown',
-        owner: r.treatment?.owner || 'Unassigned',
-        targetDate: r.treatment?.target_date || '—',
-        updatedAt: r.treatment?.updated_at || r.last_seen || '—',
-      })),
-    [risks]
-  );
-
-  const openCount = actions.filter((a) => a.bucket === 'open').length;
-  const progressCount = actions.filter((a) => a.bucket === 'progress').length;
-  const resolvedCount = actions.filter((a) => a.bucket === 'resolved').length;
-  const closurePct = actions.length > 0 ? Math.round((resolvedCount / actions.length) * 100) : 0;
-  const msComplete = milestones.filter((m) => m.status === 'Complete').length;
-
-  const filteredActions = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return actions.filter((a) => {
-      if (stateFilter !== 'ALL' && a.bucket !== stateFilter) return false;
-      if (q) {
-        const hay = [a.asset_id, a.rule_id, a.component, a.owner, a.effSev, a.state].join(' ').toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [actions, stateFilter, search]);
-
-  const actionsPaged = usePagination(filteredActions, 10);
-
-  const exportCsv = () => {
-    const header = ['Action ID', 'Asset', 'Rule', 'Component', 'Severity', 'State', 'Owner', 'Target Date'];
-    const lines = [
-      header.join(','),
-      ...filteredActions.map((a) =>
-        [a.id, a.asset_id, a.rule_id, a.component, a.effSev, a.state || 'Open', a.owner, a.targetDate]
-          .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
-          .join(',')
-      ),
-    ];
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'zeno-actions-milestones.csv';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+  const onTabKey = (e) => {
+    const i = stateTabs.indexOf(f.state);
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: stateTabs.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    const t = stateTabs[(next + stateTabs.length) % stateTabs.length];
+    set('state', t);
+    tabRefs.current[t]?.focus();
+  };
+  const showWave = (id) => {
+    setF((x) => ({ ...ACTIONS_UI_DEFAULT, ...x, wave: id, state: 'ALL' }));
+    setTimeout(() => queueRef.current?.focus(), 0);
   };
 
+  const columns = [
+    { key: 'severity', label: 'Severity', sticky: true, sortValue: (r) => r.severity_rank, render: (r) => <span className={sevBadge(r.severity)}>{r.severity}</span> },
+    { key: 'title', label: 'Action', searchValue: (r) => `${r.title} ${r.rule_id}`, render: (r) => <span className="rrx-risk"><strong>{r.title}</strong><code>{r.rule_id}</code></span> },
+    { key: 'asset_id', label: 'Affected entity', searchValue: (r) => `${r.asset_id} ${r.component}`, render: (r) => <span className="rrx-risk"><strong>{r.asset_id}</strong><small className="cbx-hint">{r.component}</small></span> },
+    { key: 'wave_name', label: 'Wave', sortValue: (r) => WAVE_IDS.indexOf(r.wave), render: (r) => <span title={r.wave_basis}>{waveById(r.wave).short}</span> },
+    { key: 'owner', label: 'Owner & target', render: (r) => (
+      <span className="rrx-risk">{r.owner ? <span>{r.owner}</span> : <span className="amx-unowned">Not assigned</span>}<small className="cbx-hint">Target: {r.target_date || 'not set'}</small></span>
+    ) },
+    { key: 'state', label: 'State & verification', sortValue: (r) => `${r.state_key} ${verificationOf(r).key}`, render: (r) => {
+      const v = verificationOf(r);
+      return <span className="rrx-risk amx-sv"><StatePill r={r} /><span className={`mrx-ver mrx-ver-${v.key}`}>{v.label}</span><small className="cbx-hint">Last seen {fmt(r.last_seen)}</small></span>;
+    } },
+    { key: 'actions', label: 'Change treatment', sortable: false, render: (r) => {
+      const acts = actionsFor(r.state_key);
+      if (!acts.length) return <span className="cbx-hint">Not changed here (state “{r.state}”)</span>;
+      return (
+        <span className="rrx-actions" data-risk-actions={r.id}>
+          {acts.map((a) => (
+            <button key={a} type="button" className={a === 'resolve' ? 'esx-btn-primary rrx-act' : 'esx-btn-ghost rrx-act'} aria-haspopup="dialog"
+              aria-label={`${ACTIONS[a].verb}: ${r.title} on ${r.asset_id}`} onClick={(e) => flow.open(r, a, e.currentTarget)}>
+              {ACTIONS[a].label}
+            </button>
+          ))}
+        </span>
+      );
+    } },
+    { key: 'id', label: 'Action ID', defaultHidden: true },
+  ];
+
   return (
-    <div className="eng-shell">
-      {/* Executive Hero Banner */}
-      <section className="eng-hero">
-        <div className="eng-hero-grid" aria-hidden="true" />
-        <div className="eng-hero-top">
-          <div className="eng-hero-copy">
-            <span className="eng-kicker">
-              <span className="eng-kicker-dot" />
-              05 DRIVE · EXECUTION TRACKING, ACTIONS &amp; MILESTONES
-            </span>
-            <h2>Actions &amp; Milestones</h2>
-            <p>
-              Live evidence-backed remediation milestones and operational action queue tracking closure
-              across classical TLS hardening, PKI modernization, and PQC rollout.
-            </p>
+    <div className="esx esx-define arx-page cbx-page ivx-page rgx-page rrx-page mrx-page amx-page">
+      <section className="esx-card cbx-intro" aria-labelledby="amx-sum-title">
+        <div className="esx-head"><h2 id="amx-sum-title">Milestone completion</h2><span className="cbx-hint">One action per risk in the register; one milestone per migration wave</span></div>
+        <p className="cbx-lead">
+          An action is <strong>completed</strong> when its treatment state is Resolved, a person's record. It is <strong>verified</strong> only when the latest scan of the host no longer finds it. A milestone is complete only when every action in its wave is verified. Its totals are exactly the actions listed below for that wave.
+        </p>
+        {!ready ? <p className="cbx-hint" role={loadError ? 'alert' : 'status'}>{loadError ? errorText : 'Loading the risk register…'}</p> : (
+          <dl className="cbx-stats">
+            <div><dt>Actions</dt><dd>{overall.total}</dd><small>{overall.open} open · {overall.progress} in progress{overall.other ? ` · ${overall.other} other state` : ''}</small></div>
+            <div><dt>Completed (resolved)</dt><dd>{overall.treatedPct === null ? '—' : `${overall.treatedPct}%`}</dd><small>{overall.resolved} of {overall.total}</small></div>
+            <div><dt>Verified by latest scan</dt><dd>{overall.verifiedPct === null ? '—' : `${overall.verifiedPct}%`}</dd><small>{overall.stillSeen ? `${overall.stillSeen} resolved but still seen` : `${overall.verified} of ${overall.total}`}</small></div>
+            <div><dt>Owner assigned</dt><dd>{owned} of {overall.total}</dd><small>{overall.critical} critical actions</small></div>
+          </dl>
+        )}
+        {navigate && (
+          <div className="vpx-cta amx-cta">
+            <button type="button" className="ent-btn-secondary" onClick={() => navigate('start')}>Open Run Scan to verify fixes</button>
+            <p className="cbx-hint">Nothing is queued from this page. Scans start on Run Scan, for a saved scope, and the server checks your role. Verification updates after that scan finishes.</p>
           </div>
-          <div className="diw-hero-actions">
-            <div className="diw-hero-meta">
-              <span className="diw-hero-pill">{msComplete}/{milestones.length} Milestones Complete</span>
-              <span className="diw-hero-pill cbom-pill-warn">{openCount} Open Actions</span>
-              <span className="diw-hero-pill diw-hero-pill-live">{closurePct}% Closed</span>
-            </div>
-            <div className="ov-hero-btns">
-              {navigate && (
-                <button type="button" className="diw-hero-cta" onClick={() => navigate('start')}>
-                  Trigger Re-Scan →
-                </button>
-              )}
-              <button type="button" className="ov-hero-btn-ghost" onClick={exportCsv}>
-                Export Actions CSV
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Executive KPI Strip */}
-      <section className="ov-kpi-grid" aria-label="Actions and milestones summary">
-        <div className="ov-kpi-card ov-kpi-blue">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Milestones</span>
-            <span className="ov-kpi-tag">Program</span>
-          </div>
-          <strong className="ov-kpi-val">{msComplete}/{milestones.length}</strong>
-          <small className="ov-kpi-sub">Evidence-verified milestones</small>
-        </div>
-
-        <div className="ov-kpi-card ov-kpi-critical">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Open Actions</span>
-            <span className="ov-kpi-tag">Backlog</span>
-          </div>
-          <strong className="ov-kpi-val">{openCount}</strong>
-          <small className="ov-kpi-sub">Awaiting engineering start</small>
-        </div>
-
-        <div className="ov-kpi-card ov-kpi-high">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">In Progress</span>
-            <span className="ov-kpi-tag">Active</span>
-          </div>
-          <strong className="ov-kpi-val">{progressCount}</strong>
-          <small className="ov-kpi-sub">Currently under remediation</small>
-        </div>
-
-        <div className="ov-kpi-card cbom-kpi-emerald">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Resolved</span>
-            <span className="ov-kpi-tag">Closed</span>
-          </div>
-          <strong className="ov-kpi-val">{resolvedCount}</strong>
-          <small className="ov-kpi-sub">Completed remediation items</small>
-        </div>
-
-        <div className="ov-kpi-card ov-kpi-quantum">
-          <div className="ov-kpi-top">
-            <span className="ov-kpi-label">Closure Rate</span>
-            <span className="ov-kpi-tag">Drive</span>
-          </div>
-          <strong className="ov-kpi-val">{closurePct}%</strong>
-          <small className="ov-kpi-sub">Overall risk treatment progress</small>
-        </div>
-      </section>
-
-      {/* Panel 01: Live Evidence-Backed Milestones */}
-      <section className="eng-panel">
-        <div className="eng-panel-head">
-          <span className="eng-badge-num">01</span>
-          <div className="ov-panel-title-wrap">
-            <h3>Program Milestones</h3>
-            <p>Completion percentages automatically recalculate from your latest verified scan telemetry.</p>
-          </div>
-          <span className="eng-count-pill">{milestones.length} milestones</span>
-        </div>
-
-        <div className="road-waves-grid">
-          {milestones.map((m) => {
-            const pillTone =
-              m.status === 'Complete'
-                ? 'hybrid'
-                : m.status === 'At Risk'
-                  ? 'notls'
-                  : 'conventional';
-            return (
-              <article key={m.id} className={`road-wave-card tone-${m.tone}`}>
-                <div className="road-wave-top">
-                  <span className="road-wave-badge">{m.id}</span>
-                  <span className={`cbom-assess-pill tone-${pillTone}`}>{m.status}</span>
-                </div>
-                <h4>{m.title}</h4>
-                <div className="road-wave-std">{m.window} · Owner: {m.owner}</div>
-                <p className="road-wave-summary">{m.note}</p>
-
-                <div className="inv-algo-top" style={{ marginTop: 4 }}>
-                  <span className="road-hosts-lbl">Completion</span>
-                  <span className="inv-algo-count"><strong>{m.pct}%</strong></span>
-                </div>
-                <div className="ov-bar-track">
-                  <div
-                    className={`ov-bar-fill ${m.tone === 'critical' ? 'inv-bar-weak' : m.tone === 'quantum' ? 'ov-bar-fill-quantum' : 'ov-bar-fill-classical'}`}
-                    style={{ width: `${Math.max(3, m.pct)}%` }}
-                  />
-                </div>
-
-                {m.remainingHosts.length > 0 && (
-                  <div className="road-wave-foot">
-                    <span className="road-hosts-lbl">Remaining Hosts ({m.remainingHosts.length})</span>
-                    <div className="cbom-ports-row">
-                      {m.remainingHosts.slice(0, 6).map((ip) => (
-                        <code key={ip} className="hist-id-chip">{ip}</code>
-                      ))}
-                      {m.remainingHosts.length > 6 && (
-                        <span className="cbom-more-tag">+{m.remainingHosts.length - 6} more</span>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </article>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Panel 02: Operational Action Queue */}
-      <section className="eng-panel">
-        <div className="eng-panel-head">
-          <span className="eng-badge-num">02</span>
-          <div className="ov-panel-title-wrap">
-            <h3>Remediation Action Queue</h3>
-            <p>Manage treatment state for every discovered risk finding across your scoped assets.</p>
-          </div>
-          <span className="eng-count-pill">{filteredActions.length} of {actions.length} actions</span>
-        </div>
-
-        <div className="cov-filter-row">
-          <div className="cbom-cat-tabs">
-            {[
-              { id: 'ALL', label: `All (${actions.length})` },
-              { id: 'open', label: `Open (${openCount})` },
-              { id: 'progress', label: `In Progress (${progressCount})` },
-              { id: 'resolved', label: `Resolved (${resolvedCount})` },
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={`cbom-cat-tab ${stateFilter === t.id ? 'active' : ''}`}
-                onClick={() => setStateFilter(t.id)}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-          <input
-            type="search"
-            className="diw-search cbom-search"
-            placeholder="Search asset, rule, component, owner..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-
-        {filteredActions.length === 0 ? (
-          <div className="ov-empty-state">
-            <strong>No action items match your filter</strong>
-            <p>All findings in this filter bucket are clear, or run a new scan to refresh findings.</p>
-          </div>
-        ) : (
-          <>
-          <div className="table cbom-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Asset &amp; Rule</th>
-                  <th>Component</th>
-                  <th>Severity</th>
-                  <th>Owner &amp; Target</th>
-                  <th>State</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {actionsPaged.pageItems.map((a) => (
-                  <tr key={a.id}>
-                    <td>
-                      <div className="cbom-asset-cell">
-                        <strong className="ov-cell-strong">{a.asset_id}</strong>
-                        <code className="hist-id-chip">{a.rule_id}</code>
-                      </div>
-                    </td>
-                    <td className="ov-cell-muted">{a.component}</td>
-                    <td><span className={sevBadge(a.effSev)}>{a.effSev}</span></td>
-                    <td>
-                      <div className="cbom-asset-cell">
-                        <span className="ov-cell-muted">{a.owner}</span>
-                        <small className="cbom-algo-sub">Due: {a.targetDate}</small>
-                      </div>
-                    </td>
-                    <td>
-                      <span className={`rr-state-pill state-${a.bucket}`}>
-                        {a.state || 'Open'}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="cbom-actions">
-                        {a.bucket === 'open' && (
-                          <button
-                            type="button"
-                            className="cbom-act-btn"
-                            onClick={() => updateTreatment(a.id, 'In Progress')}
-                          >
-                            Start
-                          </button>
-                        )}
-                        {a.bucket !== 'resolved' ? (
-                          <button
-                            type="button"
-                            className="cbom-act-btn primary"
-                            onClick={() => updateTreatment(a.id, 'Resolved')}
-                          >
-                            Resolve
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="cbom-act-btn"
-                            onClick={() => updateTreatment(a.id, 'Open')}
-                          >
-                            Reopen
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <TablePagination
-            page={actionsPaged.page}
-            totalPages={actionsPaged.totalPages}
-            total={actionsPaged.total}
-            pageSize={actionsPaged.pageSize}
-            onPageChange={actionsPaged.setPage}
-            onPageSizeChange={actionsPaged.setPageSize}
-          />
-          </>
         )}
       </section>
+
+      {ready && (
+        <section className="mrx-waves" aria-label="Milestones">
+          <ol className="mrx-wave-list">
+            {ms.map((m) => {
+              const st = MILESTONE_STATES[m.state];
+              return (
+                <li key={m.id} className={`esx-card mrx-wave mrx-wave-${m.id}`}>
+                  <div className="mrx-wave-head">
+                    <span className="mrx-wave-no" aria-hidden="true">{m.order ?? '?'}</span>
+                    <h3 id={`amx-m-${m.id}`}>{m.name}</h3>
+                  </div>
+                  <p className="amx-ms-state"><span className={`vpx-status vpx-status-${st.tone}`}>{st.label}</span><span className="cbx-hint">{st.note}</span></p>
+                  <p className="mrx-wave-count"><strong>{m.total}</strong> actions · {m.open} open · {m.progress} in progress{m.other ? ` · ${m.other} other state` : ''}</p>
+                  <Bar value={m.resolved} total={m.total} label="Completed (resolved)" tone="treated" />
+                  <Bar value={m.verified} total={m.total} label="Verified by latest scan" tone="verified" />
+                  <dl className="mrx-wave-dl">
+                    <div><dt>Priority now</dt><dd>{m.critical ? `${m.critical} critical not resolved` : 'No critical action left'}</dd></div>
+                    <div><dt>Owners</dt><dd>{m.owners.length ? m.owners.join(', ') : 'None recorded'}{m.unowned ? ` · ${m.unowned} open without owner` : ''}</dd></div>
+                  </dl>
+                  {m.stillSeen > 0 && <p className="rrx-flag mrx-still">{m.stillSeen} resolved but still seen in latest scan</p>}
+                  <button type="button" className="esx-btn-ghost mrx-show" disabled={!m.total} onClick={() => showWave(m.id)} aria-describedby={`amx-m-${m.id}`}>
+                    Show {m.total} actions
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
+
+      <section className="esx-card cbx-card ivx-card" aria-labelledby="amx-q-title">
+        <div className="esx-head"><h2 id="amx-q-title" ref={queueRef} tabIndex={-1}>Action queue</h2>
+          {navigate && <span className="cbx-hint">The same risks as the <button type="button" className="rrx-link" onClick={() => navigate('register')}>Quantum Risk Register</button>; waves as in the <button type="button" className="rrx-link" onClick={() => navigate('roadmap')}>Migration Roadmap</button></span>}
+        </div>
+        <div className="alx-toolbar" role="search" aria-label="Filter actions">
+          <label className="ent-field ent-field-search">
+            <span>Search actions</span>
+            <input type="search" className="ent-search-input" placeholder="Asset, rule, component, title, owner…" value={f.q} onChange={(e) => set('q', e.target.value)} />
+          </label>
+          <label className="ent-field">
+            <span>Wave</span>
+            <select value={f.wave} onChange={(e) => set('wave', e.target.value)}>
+              <option value="ALL">All waves ({waveCounts.ALL || 0})</option>
+              {ms.map((m) => <option key={m.id} value={m.id}>{m.short} ({waveCounts[m.id] || 0})</option>)}
+            </select>
+          </label>
+          <label className="ent-field">
+            <span>Severity</span>
+            <select value={f.severity} onChange={(e) => set('severity', e.target.value)}>
+              <option value="ALL">All severities ({sevCounts.ALL || 0})</option>
+              {SEVERITY_ORDER.filter((s) => all.some((r) => r.severity === s)).map((s) => <option key={s} value={s}>{s} ({sevCounts[s] || 0})</option>)}
+            </select>
+          </label>
+          <label className="ent-field">
+            <span>Latest scan</span>
+            <select value={f.seen} onChange={(e) => set('seen', e.target.value)}>
+              <option value="ALL">Any ({seenCounts.ALL || 0})</option>
+              <option value="true">Seen in latest scan ({seenCounts.true || 0})</option>
+              <option value="false">Not seen in latest scan ({seenCounts.false || 0})</option>
+            </select>
+          </label>
+          {filtered && <button type="button" className="esx-btn-ghost" onClick={() => setF(ACTIONS_UI_DEFAULT)}>Clear filters</button>}
+          <p className="cbx-hint alx-showing" aria-live="polite">{ready ? `${rows.length} of ${all.length} actions shown` : ''}</p>
+        </div>
+        <p ref={statusRef} tabIndex={-1} className={status ? 'rrx-status' : 'arx-sr'} role="status">{status}</p>
+        <div className="ivx-tabbar">
+          <div className="ivx-tabs" role="tablist" aria-label="Treatment state">
+            {stateTabs.map((s) => {
+              const n = stateCounts[s] || 0;
+              return (
+                <button key={s} ref={(el) => { tabRefs.current[s] = el; }} type="button" role="tab" id={stateTabId(s)} aria-selected={f.state === s} aria-controls="amx-panel"
+                  tabIndex={f.state === s ? 0 : -1} className={`${f.state === s ? 'is-on' : ''} ${ready && n === 0 ? 'is-zero' : ''}`} onClick={() => set('state', s)} onKeyDown={onTabKey}>
+                  {s === 'ALL' ? 'All actions' : STATES[s].label}
+                  {ready && <><span aria-hidden="true">{n}</span><span className="arx-sr">, {n} actions</span></>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div role="tabpanel" id="amx-panel" aria-labelledby={stateTabId(f.state)} className="ivx-panel rgx-panel">
+          {f.wave !== 'ALL' && <p className="cbx-hint mrx-crit"><strong>{waveById(f.wave).name}:</strong> {waveById(f.wave).criteria}</p>}
+          <EnterpriseDataTable
+            tableId="actions-queue-v2"
+            title={f.state === 'ALL' ? 'All actions' : `${STATES[f.state].label} actions`}
+            subtitle={`${PRIORITY_BASIS} Details opens the action; Change treatment asks before it saves.`}
+            rows={rows}
+            columns={columns}
+            exportColumns={ACTION_EXPORT_COLUMNS}
+            searchable={false}
+            loading={loading}
+            error={errorText}
+            emptyTitle={all.length === 0 ? 'No actions yet' : 'No action matches these filters'}
+            emptyDescription={all.length === 0 ? 'Actions appear after a scan finishes and the rules raise risks from its evidence.' : 'Clear the filters to see every action.'}
+            onRowClick={setSelected}
+            rowLabel={(r) => `${r.title} on ${r.asset_id}`}
+            exportFilename="zeno-actions-milestones.csv"
+          />
+        </div>
+      </section>
+
+      {selected && (
+        <RecordDrawer row={actionRecord(selected)} raw={selected.raw} fields={ACTION_FIELDS} title={selected.title} kicker={`${waveById(selected.wave).short} · ${selected.asset_id}`} onClose={() => setSelected(null)}>
+          {navigate && (
+            <section className="cbx-sect" aria-labelledby="amx-rel">
+              <h3 id="amx-rel">Related</h3>
+              <p className="cbx-hint">Risk ID <code>{selected.id}</code> in the <button type="button" className="rrx-link" onClick={() => navigate('register')}>Quantum Risk Register</button>; wave plan in the <button type="button" className="rrx-link" onClick={() => navigate('roadmap')}>Migration Roadmap</button>; earlier treatment changes in <button type="button" className="rrx-link" onClick={() => navigate('audit_logs')}>Audit Logs</button>.</p>
+            </section>
+          )}
+        </RecordDrawer>
+      )}
+      {pending && <TreatmentDialog row={pending.row} actionKey={pending.actionKey} onCancel={flow.cancel} onConfirm={flow.confirm} note={START_NOTE} />}
     </div>
   );
 }

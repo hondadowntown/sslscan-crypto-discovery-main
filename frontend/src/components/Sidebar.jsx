@@ -119,7 +119,7 @@ const SIDEBAR_GROUPS = [
     items: [
       { key: 'diag-pqc', tab: 'readiness', label: 'PQC Readiness', icon: 'shield-check' },
       { key: 'diag-risk', tab: 'register', label: 'Quantum Risk Register', icon: 'file' },
-      { key: 'diag-gaps', tab: 'analytics', label: 'Dependencies & Gaps', icon: 'alert' },
+      { key: 'diag-gaps', tab: 'analytics', label: 'Coverage Gaps', icon: 'alert' },
     ],
   },
   {
@@ -184,7 +184,21 @@ function itemMatches(item, tab, activeKey) {
   return false;
 }
 
-export default function Sidebar({ tab, activeKey, onSelect }) {
+// Two menu items can open one page (Coverage Gaps opens Coverage & Evidence). Without a clicked key
+// (a reload, a typed URL, back/forward) or with a key from another page, only the first item for the
+// page is current, so one item is marked at a time.
+function allItems() {
+  return SIDEBAR_GROUPS.flatMap((g) => g.items.flatMap((it) => [it, ...(it.children || [])]));
+}
+export function resolveActiveKey(tab, activeKey) {
+  const items = allItems();
+  const clicked = activeKey && items.find((it) => it.key === activeKey);
+  if (clicked && clicked.tab === tab) return activeKey;
+  return items.find((it) => it.tab === tab && !it.children)?.key || '';
+}
+
+export default function Sidebar({ tab, activeKey: clickedKey, onSelect }) {
+  const activeKey = resolveActiveKey(tab, clickedKey);
   const [openGroups, setOpenGroups] = useState(() => {
     const init = {};
     SIDEBAR_GROUPS.forEach((g, i) => {
@@ -264,41 +278,47 @@ export default function Sidebar({ tab, activeKey, onSelect }) {
                     const subOpen = Boolean(openSubMenus[item.key]);
                     return (
                       <div key={item.key} className="nav-sub-wrap">
-                        <button
-                          type="button"
-                          className="nav-sub-btn"
-                          aria-current={isCurrent ? 'page' : undefined}
-                          aria-expanded={hasChildren ? subOpen : undefined}
-                          onClick={() => {
-                            if (hasChildren) {
-                              setOpenSubMenus((prev) => ({ ...prev, [item.key]: !prev[item.key] }));
-                              onSelect(item.tab, item.key);
-                            } else {
-                              onSelect(item.tab, item.key);
-                            }
-                          }}
-                        >
-                          <Icon name={item.icon} className="nav-sub-icon" />
-                          <span style={{ flex: 1 }}>{item.label}</span>
+                        {/* A parent with pages below it: its name opens its overview page; the chevron
+                            only shows or hides the pages below. Neither does the other's job. */}
+                        <div className={hasChildren ? 'nav-sub-row' : undefined}>
+                          <button
+                            type="button"
+                            className="nav-sub-btn"
+                            aria-current={isCurrent ? 'page' : undefined}
+                            onClick={() => onSelect(item.tab, item.key)}
+                          >
+                            <Icon name={item.icon} className="nav-sub-icon" />
+                            <span style={{ flex: 1 }}>{item.label}</span>
+                          </button>
                           {hasChildren && (
-                            <svg
-                              className={`nav-stage-chevron ${subOpen ? 'open' : ''}`}
-                              width="12"
-                              height="12"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2.2"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              aria-hidden="true"
+                            <button
+                              type="button"
+                              className="nav-sub-disclosure"
+                              aria-expanded={subOpen}
+                              aria-controls={`nav-children-${item.key}`}
+                              aria-label={`${item.label} pages`}
+                              title={subOpen ? `Hide ${item.label} pages` : `Show ${item.label} pages`}
+                              onClick={() => setOpenSubMenus((prev) => ({ ...prev, [item.key]: !prev[item.key] }))}
                             >
-                              <polyline points="9 18 15 12 9 6" />
-                            </svg>
+                              <svg
+                                className={`nav-stage-chevron ${subOpen ? 'open' : ''}`}
+                                width="12"
+                                height="12"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <polyline points="9 18 15 12 9 6" />
+                              </svg>
+                            </button>
                           )}
-                        </button>
+                        </div>
                         {hasChildren && subOpen && (
-                          <div className="nav-nested-list">
+                          <div className="nav-nested-list" id={`nav-children-${item.key}`} role="group" aria-label={`${item.label} pages`}>
                             {item.children.map((child) => {
                               const isChildCurrent = activeKey ? activeKey === child.key : tab === child.tab;
                               return (

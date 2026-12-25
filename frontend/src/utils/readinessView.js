@@ -1,6 +1,20 @@
 // Pure helpers for the Quantum Readiness dashboard (PAGE-002). They only read fields the
 // /api/enterprise/dashboard response already has; nothing is estimated or filled in.
 
+// Plain names for the backend's readiness dimensions (shared by the Quantum Readiness dashboard
+// and the PQC Readiness page).
+export const DIMENSION_NAMES = {
+  discovery_coverage: 'Scan coverage',
+  exposure: 'Quantum-vulnerable algorithms',
+  pqc_capability_negotiation: 'PQC support',
+  hybrid_implementation: 'Hybrid key exchange in use',
+  crypto_agility: 'TLS 1.3 adoption',
+  vendor_readiness: 'Vendor / software readiness',
+  hndl_risk: 'Long-term data protection',
+  migration_execution: 'Remediation progress',
+  governance_compliance: 'Policy compliance',
+};
+
 const PQC_STATUSES = new Set(['hybrid_advertised_or_negotiated', 'pure_pqc']);
 const PQC_CERT_RE = /ML-DSA|SLH-DSA|FN-DSA|Falcon|Dilithium|SPHINCS/i;
 

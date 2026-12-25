@@ -62,6 +62,18 @@ function weakOf(cs, protocols) {
   return { weak, hasWeak: weak.length > 0 || protocols.some(isDeprecatedProto) };
 }
 
+// sslscan reports each certificate twice (type "full" and type "short"): keep the full copies, as the
+// server does when it builds the CBOM (backend/src/cbom.js filterFullCertificates).
+export function fullCertificates(certs) {
+  const list = Array.isArray(certs) ? certs : [];
+  const fulls = list.filter((c) => String(c?.type || '').toLowerCase() !== 'short');
+  return fulls.length ? fulls : list;
+}
+
+// One identity per certificate: fingerprint when the scan has one, else issuer + serial.
+export const certIdentity = (c) => (c.sha256 || c.fingerprint_sha256 || c.fingerprint
+  || (c.serial ? `${c.issuer || ''}|${c.serial}` : `${c.subject || ''}|${c.not_valid_after || ''}|${c.public_key_bits || ''}`));
+
 export const isRange = (asset) => {
   const l = asset?.latest;
   return Boolean(l?.subnet || (l?.discovered_hosts || []).length || /\/\d{1,3}$/.test(String(asset?.id || asset?.host || '')));
@@ -72,7 +84,7 @@ export function buildAssetRow(asset) {
   const latest = asset.latest || null;
   const cs = latest?.crypto_summary || {};
   const hybridGroups = latest?.hybrid_groups || [];
-  const certs = latest?.certificates || [];
+  const certs = fullCertificates(latest?.certificates);
   const ciphers = latest?.ciphers || [];
   const discoveredHosts = latest?.discovered_hosts || [];
   const openPorts = latest?.discovered_open_ports || (asset.port > 0 ? [asset.port] : []);
@@ -107,6 +119,8 @@ export function buildAssetRow(asset) {
     category: range ? 'Range' : classifyCategory(assetType, openPorts),
     openPorts,
     protocols,
+    algos: parseUniqueTokens(cs.cryptographic_algorithm),
+    hashes: parseUniqueTokens(cs.hashing_algorithm),
     algorithm,
     keyLength: cs.key_length || certKey || '-',
     hashing: cs.hashing_algorithm || '-',
@@ -134,43 +148,68 @@ export function buildAssetRow(asset) {
   };
 }
 
-// One host found inside a scanned range, in the same shape the summary needs.
-export function discoveredHostRow(h) {
+// One host found inside a scanned range, in the same shape the summary needs. With the range's
+// register row, it also carries the range's application, hosting and scan (the evidence for the host).
+export function discoveredHostRow(h, range = null) {
   const cs = h.crypto_summary || {};
   const protocols = [...parseUniqueTokens(cs.ssl_version), ...parseUniqueTokens(cs.tls_version)];
   const { weak, hasWeak } = weakOf(cs, protocols);
+  const openPorts = h.open_ports || [];
+  const state = tlsState(h, cs, protocols);
+  const hybrid = (h.hybrid_groups || []).length > 0;
+  const assessment = hybrid ? 'Hybrid PQC' : ASSESS_BY_STATE[state];
   return {
     host: h.host || h.ip,
     name: h.actual_name || h.hostname || '',
     assetType: h.asset_type || 'Host',
-    openPorts: h.open_ports || [],
+    category: classifyCategory(h.asset_type, openPorts),
+    openPorts,
     protocols,
+    algos: parseUniqueTokens(cs.cryptographic_algorithm),
+    hashes: parseUniqueTokens(cs.hashing_algorithm),
     weakTokens: weak,
     hasWeak,
-    tls: tlsState(h, cs, protocols),
-    hybrid: (h.hybrid_groups || []).length > 0,
+    tls: state,
+    assessment,
+    assessTone: ASSESS_TONE[assessment],
+    hybrid,
     certKeyLength: cs.certificate_key_length || '',
+    certificates: fullCertificates(h.certificates),
+    application: range?.application || 'Unassigned',
+    source: range?.source || 'On-premises',
+    environment: range?.environment || 'Production',
+    latestScanId: range?.latestScanId || null,
+    lastObserved: range?.lastObserved || '',
+    rangeId: range?.id || null,
   };
 }
 
-const certKey = (c) => (c.sha256 || c.fingerprint_sha256 || c.fingerprint
-  || (c.serial ? `${c.issuer || ''}|${c.serial}` : `${c.subject || ''}|${c.not_valid_after || ''}|${c.public_key_bits || ''}`));
-
-// Library summary: hosts are counted once, even when they appear both as their own row and
-// inside a scanned range; certificates are counted once per certificate.
-export function summarize(rows) {
+// Every host once: its own register row, or the host as found inside a scanned range. The own row
+// wins, unless it has no result yet and a range scan has one for that host.
+export function inventoryHosts(rows) {
   const hosts = new Map();
-  for (const r of rows) if (r.kind === 'host') hosts.set(r.target, r);
+  for (const r of rows) if (r.kind === 'host') hosts.set(r.target, { ...r, host: r.target, rangeId: null });
   for (const r of rows) {
     if (r.kind !== 'range') continue;
     for (const h of r.discoveredHosts) {
-      const d = discoveredHostRow(h);
-      if (d.host && !hosts.has(d.host)) hosts.set(d.host, d);
+      const d = discoveredHostRow(h, r);
+      if (!d.host) continue;
+      const own = hosts.get(d.host);
+      if (!own || (own.tls === 'pending' && d.tls !== 'pending')) hosts.set(d.host, d);
     }
   }
-  const list = [...hosts.values()];
+  return [...hosts.values()];
+}
+
+// Library summary: hosts are counted once, even when they appear both as their own row and
+// inside a scanned range; certificates are counted once per certificate (full copies only).
+export function summarize(rows) {
+  const list = inventoryHosts(rows);
   const certs = new Set();
-  for (const r of rows) for (const c of r.certificates) certs.add(certKey(c));
+  for (const r of rows) {
+    for (const c of r.certificates) certs.add(certIdentity(c));
+    for (const h of r.discoveredHosts) for (const c of fullCertificates(h.certificates)) certs.add(certIdentity(c));
+  }
   return {
     rows: rows.length,
     ranges: rows.filter((r) => r.kind === 'range').length,

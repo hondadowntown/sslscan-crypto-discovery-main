@@ -1,5 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import TablePagination from './TablePagination.jsx';
+import { exportRowsCsv, rowsToCsv } from '../utils/tableExport.js';
+
+export { rowsToCsv };
 
 /**
  * Strict 5-Color Semantic Badge Helper (Section 3):
@@ -79,28 +82,6 @@ export function SemanticBadge({ status, children, title }) {
   );
 }
 
-function exportRowsCsv(filename, columns, rows) {
-  const header = columns.map((c) => `"${String(c.label || c.key).replace(/"/g, '""')}"`).join(',');
-  const lines = rows.map((r) =>
-    columns
-      .map((c) => {
-        const raw = c.exportValue ? c.exportValue(r) : r[c.key];
-        const str = Array.isArray(raw) ? raw.join('; ') : raw === null || raw === undefined ? '' : String(raw);
-        return `"${str.replace(/"/g, '""')}"`;
-      })
-      .join(',')
-  );
-  const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
 /**
  * Reusable Enterprise Data Table (Section 3):
  * Searchable, multi-filterable, sortable, column visibility selector, paginated, accessible ARIA, CSV export.
@@ -121,7 +102,13 @@ export default function EnterpriseDataTable({
   exportFilename = null,
   headerActions = null,
   initialSearch = '',
+  rowLabel = null, // (row) => text naming the row, for the Details button's accessible name
+  exportColumns = null, // defaults to every column, shown or hidden
+  searchable = true, // false when the page filters the rows itself (its counts must match the table)
 }) {
+  const colButtonRef = useRef(null);
+  const colPanelRef = useRef(null);
+  const panelId = `${tableId}-columns`;
   const storageKey = `zeno_cols_${tableId}`;
   const [search, setSearch] = useState(initialSearch);
   const [filterValues, setFilterValues] = useState({});
@@ -155,6 +142,22 @@ export default function EnterpriseDataTable({
     });
   };
 
+  const resetColumns = (showAll) => {
+    const next = new Set(showAll ? [] : columns.filter((c) => c.defaultHidden).map((c) => c.key));
+    setHiddenCols(next);
+    try { localStorage.setItem(storageKey, JSON.stringify(Array.from(next))); } catch { /* ignore */ }
+  };
+
+  useEffect(() => {
+    if (!colMenuOpen) return undefined;
+    colPanelRef.current?.querySelector('input, button')?.focus();
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); setColMenuOpen(false); colButtonRef.current?.focus(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [colMenuOpen]);
+
   const visibleColumns = useMemo(
     () => columns.filter((c) => !hiddenCols.has(c.key)),
     [columns, hiddenCols]
@@ -178,7 +181,8 @@ export default function EnterpriseDataTable({
       return columns.some((c) => {
         const v = c.searchValue ? c.searchValue(row) : row[c.key];
         if (v === null || v === undefined) return false;
-        return String(Array.isArray(v) ? v.join(' ') : v).toLowerCase().includes(q);
+        const text = Array.isArray(v) ? v.join(' ') : typeof v === 'object' ? JSON.stringify(v) : String(v);
+        return text.toLowerCase().includes(q);
       });
     });
   }, [rows, search, filterValues, filters, columns]);
@@ -227,17 +231,21 @@ export default function EnterpriseDataTable({
 
       <div className="ent-table-toolbar">
         <div className="ent-table-filters">
-          <input
-            type="search"
-            className="ent-search-input"
-            placeholder="Search records, endpoints, algorithms, IDs..."
-            aria-label="Search table records"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-          />
+          {searchable && (
+          <label className="ent-field ent-field-search">
+            <span>Search</span>
+            <input
+              type="search"
+              className="ent-search-input"
+              placeholder="Records, endpoints, algorithms, IDs…"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+          </label>
+          )}
 
           {filters.map((f) => {
             const opts = f.options || Array.from(
@@ -253,23 +261,24 @@ export default function EnterpriseDataTable({
             ).sort();
 
             return (
+              <label key={f.key} className="ent-field">
+              <span>{f.label}</span>
               <select
-                key={f.key}
                 className="ent-filter-select"
-                aria-label={`Filter by ${f.label}`}
                 value={filterValues[f.key] || 'ALL'}
                 onChange={(e) => {
                   setFilterValues((prev) => ({ ...prev, [f.key]: e.target.value }));
                   setPage(1);
                 }}
               >
-                <option value="ALL">{f.label}: All</option>
+                <option value="ALL">All</option>
                 {opts.map((o) => (
                   <option key={o} value={o}>
                     {o}
                   </option>
                 ))}
               </select>
+              </label>
             );
           })}
 
@@ -295,20 +304,26 @@ export default function EnterpriseDataTable({
 
           <div className="ent-col-picker-wrap">
             <button
+              ref={colButtonRef}
               type="button"
               className="ent-btn-secondary"
               aria-expanded={colMenuOpen}
+              aria-controls={panelId}
               onClick={() => setColMenuOpen((v) => !v)}
             >
-              Columns ({visibleColumns.length}/{columns.length}) ▾
+              Columns: {visibleColumns.length} of {columns.length} shown ▾
             </button>
             {colMenuOpen && (
-              <div className="ent-col-dropdown" role="menu">
+              <div ref={colPanelRef} id={panelId} className="ent-col-dropdown" role="group" aria-label="Choose columns">
                 <div className="ent-col-dropdown-head">
-                  <strong>Visible Columns</strong>
-                  <button type="button" className="ent-btn-ghost" onClick={() => setColMenuOpen(false)}>
+                  <strong>Columns shown</strong>
+                  <button type="button" className="ent-btn-ghost" onClick={() => { setColMenuOpen(false); colButtonRef.current?.focus(); }}>
                     Close
                   </button>
+                </div>
+                <div className="ent-col-dropdown-actions">
+                  <button type="button" className="ent-btn-ghost" onClick={() => resetColumns(true)}>Show all</button>
+                  <button type="button" className="ent-btn-ghost" onClick={() => resetColumns(false)}>Default</button>
                 </div>
                 {columns.map((c) => (
                   <label key={c.key} className="ent-col-option">
@@ -328,9 +343,10 @@ export default function EnterpriseDataTable({
             <button
               type="button"
               className="ent-btn-secondary"
-              onClick={() => exportRowsCsv(exportFilename, visibleColumns, sortedRows)}
+              onClick={() => exportRowsCsv(exportFilename, exportColumns || columns, sortedRows)}
+              title="Rows that match search and filters, with every column"
             >
-              Export CSV
+              Export CSV ({sortedRows.length} rows · {(exportColumns || columns).length} columns)
             </button>
           )}
         </div>
@@ -362,35 +378,46 @@ export default function EnterpriseDataTable({
                         key={col.key}
                         scope="col"
                         title={col.tooltip || col.label}
-                        aria-sort={isSorted ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
-                        onClick={() => col.sortable !== false && handleSort(col.key)}
-                        style={{ cursor: col.sortable === false ? 'default' : 'pointer', width: col.width || 'auto' }}
+                        aria-sort={col.sortable === false ? undefined : isSorted ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                        className={col.sticky ? 'ent-sticky' : undefined}
+                        style={{ width: col.width || 'auto' }}
                       >
-                        <span className="ent-th-inner">
-                          <span>{col.label}</span>
-                          {col.sortable !== false && (
+                        {col.sortable === false ? col.label : (
+                          <button type="button" className="ent-th-inner ent-sort-btn" onClick={() => handleSort(col.key)}>
+                            <span>{col.label}</span>
                             <span className="ent-sort-ind" aria-hidden="true">
                               {isSorted ? (sortDir === 'asc' ? '▲' : '▼') : '⇅'}
                             </span>
-                          )}
-                        </span>
+                          </button>
+                        )}
                       </th>
                     );
                   })}
+                  {onRowClick && <th scope="col" className="ent-sticky-end"><span className="arx-sr">Actions</span></th>}
                 </tr>
               </thead>
               <tbody>
                 {pagedRows.map((row, idx) => (
                   <tr
-                    key={row.id || row.implementation_id || row.observation_id || row.component_id || idx}
+                    // Index added: the API can return the same record twice, and keys must be unique.
+                    key={`${row.id || row.implementation_id || row.observation_id || row.component_id || ''}#${(page - 1) * pageSize + idx}`}
                     className={onRowClick ? 'ent-row-clickable' : undefined}
-                    onClick={onRowClick ? () => onRowClick(row) : undefined}
+                    onClick={onRowClick ? (e) => { if (!e.target.closest('button, a, input, select')) onRowClick(row); } : undefined}
                   >
                     {visibleColumns.map((col) => (
-                      <td key={col.key}>
+                      <td key={col.key} className={col.sticky ? 'ent-sticky' : undefined}>
                         {col.render ? col.render(row) : (row[col.key] ?? '—')}
                       </td>
                     ))}
+                    {onRowClick && (
+                      <td className="ent-sticky-end">
+                        <button type="button" className="rsx-add" aria-haspopup="dialog"
+                          aria-label={rowLabel ? `Details for ${rowLabel(row)}` : 'Details'}
+                          onClick={() => onRowClick(row)}>
+                          Details
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -401,6 +428,7 @@ export default function EnterpriseDataTable({
             total={sortedRows.length}
             page={page}
             pageSize={pageSize}
+            pageSizeOptions={[...new Set([defaultPageSize, 10, 25, 50, 100])].sort((x, y) => x - y)}
             onPageChange={setPage}
             onPageSizeChange={(sz) => {
               setPageSize(sz);

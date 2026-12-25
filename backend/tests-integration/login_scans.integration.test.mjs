@@ -78,9 +78,9 @@ async function scanRow(id) {
   return { ...r[0], req: typeof r[0].request_json === 'string' ? JSON.parse(r[0].request_json) : r[0].request_json };
 }
 
-// Known defect DEF-01: these read routes answer without a session. Reported as TODO until fixed.
-test('DEF-01: scan and scanner lists need a session', { todo: 'DEF-01 open: GET /workers, /scans, /scans/:id are public' }, async () => {
-  for (const p of ['/workers', '/scans?limit=1']) {
+// DEF-01 (fixed): these read routes need a session.
+test('DEF-01: scan and scanner lists need a session', async () => {
+  for (const p of ['/workers', '/scans?limit=1', '/scans/zz-no-such-scan']) {
     const r = await fetch(B + p);
     if (r.status !== 401) throw new Error(`${p} answered ${r.status} without a session`);
   }
