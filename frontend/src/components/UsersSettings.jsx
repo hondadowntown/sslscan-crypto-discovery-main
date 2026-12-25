@@ -81,8 +81,10 @@ export default function UsersSettings({ ctx }) {
     const body = what === 'create' ? createBody(form) : roleBody(edit.user.username, edit.role);
     const who = body.username;
     try {
-      await apiFetch('/api/enterprise/users', { method: 'POST', body: JSON.stringify(body) });
-      const text = what === 'create' ? `Account ${who} created as ${roleName(body.role)} ${formatEvidenceUtc(new Date().toISOString())}.` : `${who} changed to ${roleName(body.role)} ${formatEvidenceUtc(new Date().toISOString())}. It applies at their next sign-in.`;
+      const resp = await apiFetch('/api/enterprise/users', { method: 'POST', body: JSON.stringify(body) });
+      const ended = Number(resp?.sessions_ended);
+      const after = Number.isFinite(ended) ? `${ended} open session${ended === 1 ? ' was' : 's were'} ended, so it applies at once.` : 'It applies at their next sign-in.';
+      const text = what === 'create' ? `Account ${who} created as ${roleName(body.role)} ${formatEvidenceUtc(new Date().toISOString())}.` : `${who} changed to ${roleName(body.role)} ${formatEvidenceUtc(new Date().toISOString())}. ${after}`;
       setResult({ ok: true, text });
       ctx.setMessage?.({ type: 'ok', text });
       if (what === 'create') { setForm(EMPTY); setTouched(false); setShow(false); } else { setEdit(null); setMode('create'); }

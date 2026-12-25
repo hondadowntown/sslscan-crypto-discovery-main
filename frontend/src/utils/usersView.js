@@ -9,7 +9,7 @@
 export const ROLES = [
   { id: 'admin', name: 'Admin', about: 'Everything, including users, scanners and settings.' },
   { id: 'architect', name: 'Architect', about: 'Scopes, scans, CBOM import, compliance and migration plans.' },
-  { id: 'analyst', name: 'Analyst', about: 'Scopes, scans, warnings and migration tasks.' },
+  { id: 'analyst', name: 'Analyst', about: 'Scopes, scans, CBOM import, warnings and migration tasks.' },
   { id: 'auditor', name: 'Auditor', about: 'Reading, plus audit logs and report export.' },
   { id: 'executive', name: 'Executive', about: 'Reading, plus report export.' },
 ];
@@ -18,7 +18,7 @@ export const ROLE_IDS = ROLES.map((r) => r.id);
 export const ROLE_PERMS = {
   admin: ['*'],
   architect: ['read:all', 'write:assessments', 'write:scans', 'write:assets_verify', 'write:cbom_ingest', 'write:hndl', 'write:agility_vendor', 'write:compliance_validate', 'write:migration_tasks', 'write:warnings', 'export:reports'],
-  analyst: ['read:all', 'write:assessments', 'write:scans', 'write:assets_verify', 'write:warnings', 'write:migration_tasks', 'export:reports'],
+  analyst: ['read:all', 'write:assessments', 'write:scans', 'write:assets_verify', 'write:cbom_ingest', 'write:warnings', 'write:migration_tasks', 'export:reports'],
   auditor: ['read:all', 'read:audit', 'export:reports'],
   executive: ['read:all', 'export:reports'],
 };
@@ -41,7 +41,7 @@ export const PERMS = [
 
 // Permissions at least one API route checks (requirePermission). Every other request only needs a
 // signed-in session, whatever the role.
-export const ENFORCED = ['admin', 'write:assessments', 'write:assets_verify', 'write:scans'];
+export const ENFORCED = ['admin', 'write:assessments', 'write:assets_verify', 'write:cbom_ingest', 'write:compliance_validate', 'write:scans'];
 export const ENFORCEMENT = {
   enforced: { label: 'Checked by the server', tone: 'pass' },
   login: { label: 'Any signed-in user', tone: 'part' },
@@ -103,11 +103,11 @@ export function activeAdmins(users) {
 // What happens when this role change is saved, from the server's code.
 export function changeNotes({ user, toRole, users = [], me = '' }) {
   const notes = [];
-  notes.push('The new role applies at the user\'s next sign-in. A session that is already open keeps the old role until it ends (up to 24 hours after a password sign-in, 7 days after an automatic one).');
+  notes.push('Saving ends the user\'s open sessions, so the new role applies at once; they sign in again. The password is not changed.');
   if (user && !user.active) notes.push(`${user.username} is disabled now. Saving re-enables the account.`);
-  if (me && user && sameName(me, user.username)) notes.push('This is your own account.');
+  if (me && user && sameName(me, user.username)) notes.push('This is your own account: saving signs you out, and you sign in again with the new role.');
   if (user?.role_key === 'admin' && toRole !== 'admin' && activeAdmins(users).length <= 1) {
-    notes.push('This is the only active admin. After the change no user account can manage users or settings; only the server\'s ADMIN_TOKEN still can.');
+    notes.push('This is the only active admin. The server refuses this change; give another user the admin role first.');
   }
   return notes;
 }

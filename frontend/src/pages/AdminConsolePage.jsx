@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../api.js';
 import { isScannerOnline as isOnline } from '../utils/uiHelpers.js';
 import { fmtDate } from '../utils/scopeView.js';
@@ -8,6 +8,9 @@ import UsersSettings from '../components/UsersSettings.jsx';
 import GroupsSettings from '../components/GroupsSettings.jsx';
 import PoliciesBrowser from '../components/PoliciesBrowser.jsx';
 import MethodologySettings from '../components/MethodologySettings.jsx';
+import RiskSettings from '../components/RiskSettings.jsx';
+import RemediationCatalogue from '../components/RemediationCatalogue.jsx';
+import ComplianceFrameworks from '../components/ComplianceFrameworks.jsx';
 
 export const ADMIN_SECTIONS = [
   { id: 'admin_org', label: 'Organization', about: 'Who this workspace belongs to and what it holds.' },
@@ -26,35 +29,6 @@ export const ADMIN_SECTIONS = [
 ];
 
 // Roles, permissions and the matrix live in utils/usersView.js (PAGE-027).
-
-const SEV_ORDER = { Critical: 0, High: 1, Medium: 2, Low: 3, Info: 4 };
-const sevClass = (s) => `adx-sev adx-sev-${String(s || 'info').toLowerCase()}`;
-
-// Fixes for the scanner's own rule ids (the policy rules carry their own).
-const SCANNER_FIXES = {
-  'TLS-DEPRECATED-PROTOCOL': ['Deprecated TLS/SSL version enabled', 'Turn off SSL 2.0/3.0 and TLS 1.0/1.1. Allow TLS 1.2 and TLS 1.3 only.'],
-  'TLS-1.3-MISSING': ['TLS 1.3 not enabled', 'Enable TLS 1.3. It is required for hybrid post-quantum key exchange (ML-KEM).'],
-  'TLS-WEAK-CIPHERS': ['Weak cipher suites accepted', 'Remove RC4, DES, 3DES, NULL, EXPORT and anonymous suites. Keep AES-GCM or ChaCha20-Poly1305 with ECDHE.'],
-  'TLS-HEARTBLEED': ['Heartbleed (CVE-2014-0160)', 'Patch OpenSSL on the server now, restart the service, then replace the certificate and private key and revoke the old certificate.'],
-  'TLS-INSECURE-RENEGOTIATION': ['Insecure TLS renegotiation', 'Update the TLS library or turn off client-initiated renegotiation so only secure renegotiation (RFC 5746) is allowed.'],
-  'TLS-COMPRESSION': ['TLS compression enabled (CRIME)', 'Turn off TLS-level compression in the server or TLS library settings.'],
-  'CERT-EXPIRED': ['Certificate expired', 'Issue and install a new certificate. Check the clock on the device if the dates look wrong.'],
-  'CERT-NOT-YET-VALID': ['Certificate not yet valid', 'Check the device clock, or reissue the certificate with a correct start date.'],
-  'CERT-SELF-SIGNED': ['Self-signed certificate', 'Replace with a certificate from your internal or public CA so clients can verify it.'],
-  'CERT-WEAK-SIGNATURE': ['Certificate signed with MD5/SHA-1', 'Reissue the certificate signed with SHA-256 or stronger.'],
-  'CERT-SHORT-RSA-KEY': ['RSA key under 2048 bits', 'Reissue with RSA 3072-bit or ECDSA P-256 or stronger.'],
-  'PQC-NO-HYBRID-KEX': ['No post-quantum key exchange', 'Upgrade to a TLS stack with ML-KEM (e.g. OpenSSL 3.5+) and enable X25519MLKEM768.'],
-  'SSH-WEAK-ALGORITHMS': ['Weak SSH algorithms', 'Remove SHA-1 key exchange, ssh-rsa/DSA host keys, CBC/3DES ciphers and MD5 / SHA-1 MACs.'],
-  'SSH-NO-PQC-KEX': ['No post-quantum SSH key exchange', 'Upgrade OpenSSH to 9.9+ and enable mlkem768x25519-sha256.'],
-  'STARTTLS-NOT-OFFERED': ['STARTTLS not offered', 'Enable STARTTLS on the service, or move clients to the TLS port.'],
-  'DNSSEC-UNSIGNED': ['DNS zone not signed', 'Sign the zone with DNSSEC (ECDSA P-256 or Ed25519).'],
-  'DNSSEC-NOT-PQC': ['DNSSEC keys are classical', 'Track post-quantum DNSSEC algorithms; plan key rollover when your DNS provider supports them.'],
-  'IKE-WEAK-ACCEPTED': ['VPN accepts weak IKE settings', 'Remove DES, 3DES, MD5, SHA-1 and DH groups 1/2/5 from IKE proposals.'],
-  'IKEV1-ENABLED': ['VPN answers IKEv1', 'Move peers to IKEv2 and turn IKEv1 off.'],
-  'IKE-NO-PQC': ['VPN has no ML-KEM', 'Enable an ML-KEM additional key exchange (RFC 9370) or a post-quantum PPK where the firmware supports it.'],
-  'MSSQL-NO-ENCRYPTION': ['SQL Server without encryption', 'Install a certificate and turn on Force Encryption.'],
-  'MSSQL-ENCRYPTION-NOT-FORCED': ['SQL Server encryption not forced', 'Turn on Force Encryption so clients cannot connect in clear text.'],
-};
 
 function useApi(path) {
   const [state, setState] = useState({ data: null, loading: true, error: '' });
@@ -141,233 +115,30 @@ function PoliciesSection({ ctx }) {
 /* ------------------------------------------------------------------ */
 /* 5. Assessment Methodology & 6. Risk settings (share one config)     */
 /* ------------------------------------------------------------------ */
-function useMethodology(ctx) {
-  const meth = useApi('/api/enterprise/methodology');
-  const active = (meth.data || []).find((m) => m.is_active) || (meth.data || [])[0];
-  const save = async (patch, okText) => {
-    const config = { ...(active?.config || {}), ...patch };
-    await apiFetch('/api/enterprise/methodology', { method: 'PUT', body: JSON.stringify({ version: active.version, name: active.name, config }) });
-    ctx.setMessage?.({ type: 'ok', text: okText });
-    meth.reload();
-    ctx.onRefresh?.();
-  };
-  return { meth, active, save };
-}
-
 // PAGE-030: active version, draft, impact preview and versions live in components/MethodologySettings.jsx.
 function MethodologySection({ ctx }) {
   return <MethodologySettings ctx={ctx} />;
 }
 
+// PAGE-031: the two risk values, impact preview and rating scale live in components/RiskSettings.jsx.
 function RiskSettingsSection({ ctx }) {
-  const { meth, active, save } = useMethodology(ctx);
-  const rules = useApi('/api/enterprise/rules');
-  const [v, setV] = useState(null);
-  const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    if (active) setV({ urgent: active.config.expiring_windows_days?.urgent ?? 30, horizon: active.config.quantum_horizon_years_default ?? 10 });
-  }, [active]);
-  if (!active || !v) return <section className="esx-card esx-grow"><Loading state={meth} /></section>;
-  const sevCount = ((rules.data || {}).rules || []).reduce((m, r) => ({ ...m, [r.severity]: (m[r.severity] || 0) + 1 }), {});
-  const doSave = async () => {
-    setSaving(true);
-    try {
-      await save({
-        expiring_windows_days: { ...(active.config.expiring_windows_days || {}), urgent: Math.max(1, Number(v.urgent) || 30) },
-        quantum_horizon_years_default: Math.max(1, Math.min(40, Number(v.horizon) || 10)),
-      }, 'Risk settings saved. Dashboards are recalculated.');
-    } catch (err) { ctx.setMessage?.({ type: 'error', text: err.message }); } finally { setSaving(false); }
-  };
-
-  return (
-    <div className="adx-grid-2">
-      <section className="esx-card">
-        <div className="esx-head"><h3>Rating values</h3></div>
-        <div className="esx-body">
-          <label className="esx-field"><span>Certificate “expiring soon” (days)</span>
-            <input type="text" inputMode="numeric" value={v.urgent} onChange={(e) => setV({ ...v, urgent: e.target.value.replace(/\D/g, '') })} />
-          </label>
-          <p className="esx-muted esx-note">Certificates that end within this many days are counted as Expiring soon on dashboards and in the Certificate Inventory.</p>
-          <label className="esx-field"><span>Quantum threat horizon (years)</span>
-            <input type="text" inputMode="numeric" value={v.horizon} onChange={(e) => setV({ ...v, horizon: e.target.value.replace(/\D/g, '') })} />
-          </label>
-          <p className="esx-muted esx-note">Expected years until a quantum computer can break RSA/ECC. Data that must stay secret longer than this (plus migration time) is marked as HNDL exposed. Default 10.</p>
-        </div>
-        <div className="esx-foot adx-foot"><button type="button" className="esx-btn-primary" disabled={saving} onClick={doSave}>{saving ? 'Saving…' : 'Save'}</button></div>
-      </section>
-      <section className="esx-card">
-        <div className="esx-head"><h3>How risks are rated</h3></div>
-        <div className="esx-body esx-scroll">
-          <ul className="adx-scale">
-            {['Critical', 'High', 'Medium', 'Low'].map((s) => (
-              <li key={s}><span className={sevClass(s)}>{s}</span><span>{{
-                Critical: 'Broken today: fix now (e.g. DES, MD5 signature, expired certificate).',
-                High: 'Weak or deprecated: plan the fix soon (e.g. TLS 1.0/1.1, 3DES, classical key exchange).',
-                Medium: 'Needs attention in the migration plan (e.g. classical signatures).',
-                Low: 'Small margin issue (e.g. 128-bit symmetric keys against Grover).',
-              }[s]}</span><b>{sevCount[s] || 0} rule{sevCount[s] === 1 ? '' : 's'}</b></li>
-            ))}
-          </ul>
-          <p className="esx-muted esx-note">Each finding keeps the severity from its rule. A person can change it on the Quantum Risk Register; the original stays recorded.</p>
-          <button type="button" className="arx-link" onClick={() => ctx.navigate?.('register', 'diag-risk')}>Open Quantum Risk Register →</button>
-        </div>
-      </section>
-    </div>
-  );
+  return <RiskSettings ctx={ctx} />;
 }
 
 /* ------------------------------------------------------------------ */
 /* 7. Remediation Catalogue                                            */
 /* ------------------------------------------------------------------ */
-function RemediationSection() {
-  const rules = useApi('/api/enterprise/rules');
-  const risks = useApi('/api/risk/register');
-  const [q, setQ] = useState('');
-  const [onlyOpen, setOnlyOpen] = useState(true);
-
-  const rows = useMemo(() => {
-    const riskList = Array.isArray(risks.data) ? risks.data : [];
-    const m = new Map();
-    for (const r of ((rules.data || {}).rules || [])) m.set(r.rule_id, { id: r.rule_id, title: r.title, severity: r.severity, fix: r.migration_direction, open: 0, hosts: new Set() });
-    for (const [id, [title, fix]] of Object.entries(SCANNER_FIXES)) if (!m.has(id)) m.set(id, { id, title, severity: '', fix, open: 0, hosts: new Set() });
-    for (const r of riskList) {
-      if (!m.has(r.rule_id)) m.set(r.rule_id, { id: r.rule_id, title: r.payload?.title || r.rule_id, severity: '', fix: r.payload?.migration_direction || '', open: 0, hosts: new Set() });
-      const row = m.get(r.rule_id);
-      if (r.state !== 'Closed' && r.state !== 'Accepted') { row.open += 1; row.hosts.add(r.asset_id); }
-      if (!row.severity) row.severity = r.effective_severity || r.automated_severity;
-    }
-    return [...m.values()].sort((a, b) => b.open - a.open || (SEV_ORDER[a.severity] ?? 9) - (SEV_ORDER[b.severity] ?? 9));
-  }, [rules.data, risks.data]);
-
-  const shown = rows.filter((r) => (!onlyOpen || r.open > 0) && (!q || `${r.id} ${r.title} ${r.fix}`.toLowerCase().includes(q.toLowerCase())));
-  const totalOpen = rows.reduce((n, r) => n + r.open, 0);
-
-  return (
-    <section className="esx-card esx-grow">
-      <div className="esx-head">
-        <h3>Fixes by finding</h3>
-        <span className="esx-pill">{totalOpen} open findings</span>
-        <div className="esx-head-action adx-tools">
-          <div className="esx-seg">
-            <button type="button" className={onlyOpen ? 'is-on' : ''} onClick={() => setOnlyOpen(true)}>Found in scans</button>
-            <button type="button" className={!onlyOpen ? 'is-on' : ''} onClick={() => setOnlyOpen(false)}>All ({rows.length})</button>
-          </div>
-          <input type="text" className="adx-search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
-          <button type="button" className="esx-btn-ghost" onClick={() => downloadCsv('remediation-catalogue.csv', ['Rule', 'Finding', 'Severity', 'Open', 'Fix'], shown.map((r) => [r.id, r.title, r.severity, r.open, r.fix]))}>CSV</button>
-        </div>
-      </div>
-      <Loading state={risks.loading ? risks : rules} />
-      <div className="arx-table adx-table adx-wrap">
-        <table>
-          <thead><tr><th>Finding</th><th>Severity</th><th>Open</th><th>What to change</th></tr></thead>
-          <tbody>
-            {shown.map((r) => (
-              <tr key={r.id}>
-                <td><strong>{r.title}</strong><small className="adx-sub"><code>{r.id}</code></small></td>
-                <td>{r.severity ? <span className={sevClass(r.severity)}>{r.severity}</span> : '—'}</td>
-                <td>{r.open}</td>
-                <td>{r.fix || '—'}</td>
-              </tr>
-            ))}
-            {!shown.length && <tr><td colSpan={4} className="esx-muted">Nothing matches.</td></tr>}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
+// PAGE-032: the read-only catalogue (type, applicability, evidence, source, limits) lives in components/RemediationCatalogue.jsx.
+function RemediationSection({ ctx }) {
+  return <RemediationCatalogue ctx={ctx} />;
 }
 
 /* ------------------------------------------------------------------ */
 /* 8. Compliance Frameworks                                            */
 /* ------------------------------------------------------------------ */
+// PAGE-033: measuring on/off, control results with evidence, and the guarded change live in components/ComplianceFrameworks.jsx.
 function ComplianceSection({ ctx }) {
-  const comp = useApi('/api/enterprise/compliance');
-  const [pick, setPick] = useState('');
-  const [confirm, setConfirm] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const baselines = (comp.data || {}).baselines || [];
-  const b = baselines.find((x) => x.id === pick) || baselines[0];
-  useEffect(() => setConfirm(false), [b?.id]);
-  if (!b) return <section className="esx-card esx-grow"><Loading state={comp} /></section>;
-
-  const controls = Array.isArray(b.controls) ? b.controls : (() => { try { return JSON.parse(b.controls_json || '[]'); } catch { return []; } })();
-  const evals = ((comp.data || {}).evaluations || []).filter((e) => e.baseline_id === b.id);
-  const evalFor = (cid) => evals.find((e) => e.control === cid);
-
-  const setActive = async (on) => {
-    setSaving(true);
-    try {
-      await apiFetch(`/api/enterprise/baselines/${encodeURIComponent(b.id)}/validate-activate`, { method: 'POST', body: JSON.stringify({ is_active: on, applicability_confirmed: on ? confirm : Boolean(b.is_validated) }) });
-      ctx.setMessage?.({ type: 'ok', text: `${b.name} ${on ? 'turned on' : 'turned off'}.` });
-      comp.reload();
-      ctx.onRefresh?.();
-    } catch (err) { ctx.setMessage?.({ type: 'error', text: err.message }); } finally { setSaving(false); }
-  };
-
-  return (
-    <div className="adx-grid-side adx-side-wide">
-      <section className="esx-card">
-        <div className="esx-head"><h3>Frameworks</h3><span className="esx-pill">{baselines.filter((x) => x.is_active).length} on</span></div>
-        <ul className="hsx-apps">
-          {baselines.map((x) => (
-            <li key={x.id}>
-              <button type="button" className={`adx-pick adx-pick-rule ${b.id === x.id ? 'is-on' : ''}`} onClick={() => setPick(x.id)}>
-                <span><em className={`adx-state ${x.is_active ? 'is-on' : ''}`}>{x.is_active ? 'On' : 'Off'}</em> {x.name}<small className="adx-sub">{x.authority}</small></span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section className="esx-card">
-        <div className="esx-head">
-          <h3>{b.name}</h3>
-          <span className={`adx-state ${b.is_active ? 'is-on' : ''}`}>{b.is_active ? 'On' : 'Off'}</span>
-        </div>
-        <div className="esx-body adx-detail">
-          <div className="adx-kv">
-            <div><span>Authority</span>{b.authority}</div>
-            <div><span>Document</span>{b.framework_code}</div>
-            <div><span>Version</span>{b.version}</div>
-            <div><span>Applies to</span>{b.jurisdiction}</div>
-          </div>
-          <p className="esx-muted esx-note">{b.applicability_notes}</p>
-        </div>
-        <div className="arx-table adx-table adx-wrap">
-          <table>
-            <thead><tr><th>Control</th><th>Requirement</th><th>Result from scans</th></tr></thead>
-            <tbody>
-              {controls.map((c) => {
-                const e = evalFor(c.control_id);
-                return (
-                  <tr key={c.control_id}>
-                    <td><code>{c.control_id}</code></td>
-                    <td>{c.requirement}</td>
-                    <td>{!b.is_active ? <span className="esx-muted">Turn on to check</span>
-                      : !e ? <span className="esx-muted">Needs manual check</span>
-                      : e.affected_assets_count > 0 ? <span className="adx-bad">{e.affected_assets_count} host{e.affected_assets_count === 1 ? '' : 's'} fail</span>
-                      : <span className="adx-ok">No failures</span>}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <div className="esx-foot adx-foot adx-foot-split">
-          {b.is_active ? (
-            <>
-              <span className="esx-muted esx-note">Turned on by {b.validated_by || '—'} · {fmtDate(b.validated_at)}</span>
-              <button type="button" className="esx-btn-ghost" disabled={saving} onClick={() => setActive(false)}>Turn off</button>
-            </>
-          ) : (
-            <>
-              <label className="esx-check"><input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /> I checked these requirements and they apply to our organization</label>
-              <button type="button" className="esx-btn-primary" disabled={!confirm || saving} onClick={() => setActive(true)}>Turn on</button>
-            </>
-          )}
-        </div>
-      </section>
-    </div>
-  );
+  return <ComplianceFrameworks ctx={ctx} />;
 }
 
 /* ------------------------------------------------------------------ */

@@ -34,6 +34,7 @@ import {
 } from '../services/reportingEngine.js';
 import {
   requirePermission,
+  VALID_ROLES,
 } from '../services/securityGuard.js';
 import { evaluateApiCompatibility } from '../services/scannerContractValidator.js';
 import { sendServerError, sendError } from '../services/httpErrors.js';
@@ -147,7 +148,7 @@ router.get('/enterprise/methodology', async (_req, res) => {
   }
 });
 
-router.put('/enterprise/methodology', async (req, res) => {
+router.put('/enterprise/methodology', requirePermission('admin'), async (req, res) => {
   try {
     const b = req.body || {};
     const version = String(b.version || 'Zeno-QRM-v2.0').trim();
@@ -190,7 +191,7 @@ router.get('/enterprise/dependency-graph', async (req, res) => {
 // ---------------------------------------------------------------------------
 // 10. CycloneDX 1.7 CBOM Ingestion, Validation, Consolidation & Comparison (Section 15)
 // ---------------------------------------------------------------------------
-router.post('/cbom/ingest', async (req, res) => {
+router.post('/cbom/ingest', requirePermission('write:cbom_ingest'), async (req, res) => {
   try {
     const { cbom, scope_level = 'application', scope_ref = 'ingested', label = 'Imported CycloneDX CBOM' } = req.body || {};
     if (!cbom || typeof cbom !== 'object') {
@@ -487,7 +488,7 @@ router.get('/enterprise/compliance', async (_req, res) => {
   }
 });
 
-router.post('/enterprise/baselines/:id/validate-activate', async (req, res) => {
+router.post('/enterprise/baselines/:id/validate-activate', requirePermission('write:compliance_validate'), async (req, res) => {
   try {
     const b = req.body || {};
     const activate = Boolean(b.is_active);
@@ -540,20 +541,54 @@ router.get('/enterprise/users', async (_req, res) => {
   }
 });
 
+// Create a user (password required) or change an existing user's role (password ignored, never
+// reset). The role must be a known role; a role change ends that user's open sessions so the new role
+// applies at once, and the last active admin cannot be demoted.
 router.post('/enterprise/users', requirePermission('admin'), async (req, res) => {
   try {
     const username = String(req.body?.username || '').trim();
-    const password = String(req.body?.password || 'zeno-enterprise-user');
-    const role = String(req.body?.role || 'analyst').trim();
+    const role = String(req.body?.role || 'analyst').trim().toLowerCase();
     if (!username) return res.status(400).json({ error: 'Username is required.' });
-    await pool.execute(
-      `INSERT INTO users (username, password_hash, role, is_active, created_at)
-       VALUES (?, ?, ?, TRUE, ?)
-       ON DUPLICATE KEY UPDATE role = VALUES(role), is_active = TRUE`,
-      [username, hashPassword(password), role, toMysqlDate()]
+    if (!VALID_ROLES.includes(role)) {
+      return res.status(400).json({ error: `Unknown role "${role}". Use one of: ${VALID_ROLES.join(', ')}.` });
+    }
+    const [existing] = await pool.execute('SELECT id, role, is_active FROM users WHERE username = ? LIMIT 1', [username]);
+    if (!existing.length) {
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      if (password.length < 8 || password.length > 256) {
+        return res.status(400).json({ error: 'A password of 8 to 256 characters is required for a new user.' });
+      }
+      try {
+        await pool.execute(
+          'INSERT INTO users (username, password_hash, role, is_active, created_at) VALUES (?, ?, ?, TRUE, ?)',
+          [username, hashPassword(password), role, toMysqlDate()]
+        );
+      } catch (err) {
+        if (err?.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'This username was created by someone else just now. Reload and try again.' });
+        throw err;
+      }
+      await recordAudit(req.actor || 'admin', 'user_created', username, `Created user ${username} with role ${role}`);
+      return res.status(201).json({ ok: true, username, role, created: true });
+    }
+    const prev = existing[0];
+    const prevRole = String(prev.role || '').toLowerCase();
+    if (prevRole === 'admin' && role !== 'admin') {
+      const [[{ n }]] = await pool.query("SELECT COUNT(*) AS n FROM users WHERE LOWER(role) = 'admin' AND is_active = TRUE");
+      if (Number(n) <= 1) return res.status(409).json({ error: 'This is the only active admin. Give another user the admin role first.' });
+    }
+    await pool.execute('UPDATE users SET role = ?, is_active = TRUE WHERE id = ?', [role, prev.id]);
+    let ended = 0;
+    if (prevRole !== role) {
+      const [r] = await pool.execute('UPDATE user_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [toMysqlDate(), prev.id]);
+      ended = Number(r?.affectedRows || 0);
+    }
+    await recordAudit(
+      req.actor || 'admin',
+      'user_role_changed',
+      username,
+      prevRole === role ? `Role of ${username} kept as ${role}` : `Role of ${username}: ${prevRole || 'none'} -> ${role}; ${ended} open session(s) ended`
     );
-    await recordAudit(req.actor || 'admin', 'user_upserted', username, `Upserted user ${username} with role ${role}`);
-    res.status(201).json({ ok: true, username, role });
+    return res.status(201).json({ ok: true, username, role, created: false, previous_role: prevRole, sessions_ended: ended });
   } catch (err) {
     sendServerError(res, err);
   }

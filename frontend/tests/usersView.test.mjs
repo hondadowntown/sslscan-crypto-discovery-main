@@ -26,12 +26,17 @@ test('ENFORCED is exactly the set of permissions some route checks', () => {
   assert.deepEqual([...used].sort(), [...ENFORCED].sort());
   assert.equal(enforcementOf('write:scans'), 'enforced');
   assert.equal(enforcementOf('read:all'), 'login');
-  assert.equal(enforcementOf('write:cbom_ingest'), 'listed');
+  assert.equal(enforcementOf('write:cbom_ingest'), 'enforced');
+  assert.equal(enforcementOf('write:hndl'), 'listed');
 });
 
-test('the server still upserts, ignores the password of an existing user, and has no reset/disable/delete', () => {
+test('the server creates (password required) or changes the role (password ignored, sessions ended), and has no reset/disable/delete', () => {
   const src = backend('routes/enterprise.js');
-  assert.match(src, /ON DUPLICATE KEY UPDATE role = VALUES\(role\), is_active = TRUE/);
+  assert.match(src, /A password of 8 to 256 characters is required for a new user/);
+  assert.match(src, /UPDATE users SET role = \?, is_active = TRUE WHERE id = \?/);
+  assert.match(src, /UPDATE user_sessions SET revoked_at = \? WHERE user_id = \? AND revoked_at IS NULL/);
+  assert.match(src, /if \(!VALID_ROLES\.includes\(role\)\)/);
+  assert.doesNotMatch(src, /zeno-enterprise-user/);
   assert.match(src, /router\.post\('\/enterprise\/users', requirePermission\('admin'\)/);
   assert.doesNotMatch(src, /router\.(put|patch|delete)\('\/enterprise\/users/);
   const auth = backend('auth.js');
@@ -67,11 +72,12 @@ test('privilege change: gained/lost permissions with enforcement, and the notes 
   const d = permDiff('analyst', 'admin');
   assert.deepEqual(d.lost, []);
   assert.ok(d.gained.some((p) => p.key === 'admin' && p.enforcement === 'enforced'));
-  assert.ok(d.gained.some((p) => p.key === 'write:cbom_ingest' && p.enforcement === 'listed'));
+  assert.ok(permDiff('executive', 'admin').gained.some((p) => p.key === 'write:cbom_ingest' && p.enforcement === 'enforced'));
+  assert.ok(!d.gained.some((p) => p.key === 'write:cbom_ingest'), 'analysts already import CBOM');
   assert.deepEqual(permDiff('executive', 'executive'), { gained: [], lost: [] });
   const r = userRows(users);
   const n1 = changeNotes({ user: r[1], toRole: 'admin', users, me: 'zz-admin' });
-  assert.match(n1[0], /next sign-in/); assert.ok(n1.some((n) => /re-enables/.test(n)));
+  assert.match(n1[0], /ends the user's open sessions/); assert.ok(n1.some((n) => /re-enables/.test(n)));
   const n2 = changeNotes({ user: r[0], toRole: 'analyst', users, me: 'ZZ-ADMIN' });
   assert.ok(n2.some((n) => /your own account/.test(n))); assert.ok(n2.some((n) => /only active admin/.test(n)));
 });

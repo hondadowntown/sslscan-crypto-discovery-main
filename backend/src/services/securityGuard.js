@@ -30,6 +30,7 @@ export const ROLE_PERMISSIONS = {
     'write:assessments',
     'write:scans',
     'write:assets_verify',
+    'write:cbom_ingest',
     'write:warnings',
     'write:migration_tasks',
     'export:reports',
@@ -37,6 +38,9 @@ export const ROLE_PERMISSIONS = {
   auditor: ['read:all', 'read:audit', 'export:reports'],
   executive: ['read:all', 'export:reports'],
 };
+
+// The roles a user record may hold. Anything else is refused by POST /enterprise/users.
+export const VALID_ROLES = Object.keys(ROLE_PERMISSIONS);
 
 export function hasPermission(role, permission) {
   const normRole = String(role || '').toLowerCase();
