@@ -328,9 +328,9 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
           <p className="zd-panel-hint">Click an application to list its services above. Counts: encrypted services that offer PQC key exchange / all its encrypted services.</p>
         </article>
 
-        <article className="zd-card-lg zd-col-5 zd-card-compact">
+        <article className="zd-card-lg zd-col-5 zd-card-compact" id="zd-qr-areas" tabIndex={-1} aria-labelledby="zd-qr-areas-title">
           <header className="zd-card-head">
-            <h2 className="zd-h2">Score by area</h2>
+            <h2 className="zd-h2" id="zd-qr-areas-title">Score by area</h2>
             <span className="zd-panel-hint">Lowest first</span>
           </header>
           {dims.length === 0 ? (

@@ -83,3 +83,21 @@ test('Business Priorities page: no save without authorization, errors announced,
   assert.match(app, /return \{ ok: false, error: err\.message \};/);
   assert.match(app, /methodology=\{enterpriseDashboard\?\.methodology\}/);
 });
+
+test('Business Priorities: no HNDL effect box while the lifetime is Unknown; Review still says not scored', () => {
+  const src = fs.readFileSync(new URL('../src/pages/BusinessPrioritiesPage.jsx', import.meta.url), 'utf8');
+  assert.match(src, /\{effect\.tone !== 'unknown' && \(\s*<p id="bp-hndl-effect"/);
+  assert.match(src, /aria-describedby=\{effect\.tone === 'unknown' \? undefined : 'bp-hndl-effect'\}/);
+  assert.match(src, /\{ctx\.confidentialityPeriod\}\{effect\.tone === 'unknown' \? ' \(HNDL not scored\)' : ''\}/);
+});
+
+test('Business Priorities: checkbox in step 2, audit record and ready list in step 3 Review', () => {
+  const src = fs.readFileSync(new URL('../src/pages/BusinessPrioritiesPage.jsx', import.meta.url), 'utf8');
+  const risk = src.slice(src.indexOf('id="bp-risk-title"'), src.indexOf('id="bp-review-title"'));
+  const review = src.slice(src.indexOf('id="bp-review-title"'));
+  assert.match(risk, /<input id="bp-authorize" type="checkbox"/);
+  assert.match(risk, /Not saved: \{saveError\}/);
+  assert.ok(!/bp-record|esx-ready/.test(risk), 'record and list are not in step 2');
+  assert.match(review, /<div className="bp-review-status" role="group" aria-label="Authorization status">\s*<p className="bp-record" aria-live="polite">/);
+  assert.match(review, /<ul className="esx-ready">[\s\S]*Scan authorization confirmed/);
+});

@@ -1,9 +1,11 @@
 import React from 'react';
-import { overviewModel, ringDash, BANDS_NOTE } from '../utils/executiveOverviewView.js';
+import { overviewModel, ringDash, BANDS_NOTE, openAreaScores } from '../utils/executiveOverviewView.js';
 
-// Executive Dashboard: "Quantum readiness at a glance". Every value comes from
-// /api/enterprise/dashboard via utils/executiveOverviewView.js; a missing value shows as
-// "Not scored" or "Not reported", never as 0.
+// Executive Dashboard: "Executive summary". Only the headline readiness, the areas that need
+// attention first, business exposure and migration progress. The score of every area belongs to
+// the Quantum Readiness Dashboard ("Score by area"), which the summary links to.
+// Every value comes from /api/enterprise/dashboard via utils/executiveOverviewView.js; a missing
+// value shows as "Not scored" or "Not reported", never as 0.
 
 const fmt = (v) => (v === null || v === undefined ? '—' : typeof v === 'number' ? v.toLocaleString('en-US') : String(v));
 
@@ -52,7 +54,7 @@ export default function ExecutiveOverview({ data, onNavigate }) {
   if (m.empty) {
     return (
       <section className="exo" aria-labelledby="exo-title">
-        <div className="exo-head"><h2 id="exo-title">Quantum readiness at a glance</h2></div>
+        <div className="exo-head"><h2 id="exo-title">Executive summary</h2></div>
         <div className="exo-card exo-empty">No readiness data yet. Run a scan to see the readiness of your encrypted services.</div>
       </section>
     );
@@ -61,7 +63,7 @@ export default function ExecutiveOverview({ data, onNavigate }) {
   return (
     <section className="exo" aria-labelledby="exo-title">
       <div className="exo-head">
-        <h2 id="exo-title">Quantum readiness at a glance</h2>
+        <h2 id="exo-title">Executive summary</h2>
         <p className="exo-source">
           <span className="exo-dot" aria-hidden="true" />
           {m.source.version ? `Model ${m.source.version}` : 'Model not reported'}{m.source.ruleset ? ` · rules ${m.source.ruleset}` : ''}
@@ -100,39 +102,14 @@ export default function ExecutiveOverview({ data, onNavigate }) {
               </li>
             ))}
           </ul>
-          <a className="exo-link" href="#exo-scorecard" onClick={(e) => { e.preventDefault(); const el = document.getElementById('exo-scorecard'); el?.scrollIntoView({ behavior: 'smooth', block: 'start' }); el?.focus({ preventScroll: true }); }}>
-            View all {a.total} areas
-          </a>
+          {onNavigate && (
+            <button type="button" className="exo-link" onClick={() => openAreaScores(onNavigate)}>
+              See all {a.total} areas in the Quantum Readiness Dashboard
+            </button>
+          )}
         </div>
       </div>
-
-      <div className="exo-card" id="exo-scorecard" tabIndex={-1} aria-labelledby="exo-sc-title">
-        <h3 className="exo-h" id="exo-sc-title">Readiness scorecard</h3>
-        <p className="exo-sub">Score out of 100 per area · select an area to see its evidence</p>
-        <ul className="exo-grid">
-          {m.scorecard.map((s) => {
-            const inner = (
-              <>
-                <span className="exo-sc-name">{s.name}</span>
-                <span className="exo-sc-line">
-                  <span className={`exo-sc-score${s.scored ? '' : ' exo-none'}`}>{s.scored ? s.score : 'Not scored'}</span>
-                  {s.scored && <span className={`exo-sc-prio ${s.priority.cls}`}>{s.priority.label}</span>}
-                </span>
-                <span className="exo-bar" aria-hidden="true"><span className={s.priority.cls} style={{ width: `${s.scored ? s.score : 0}%` }} /></span>
-                {!s.scored && <span className="exo-metric-note">{s.finding}</span>}
-              </>
-            );
-            return (
-              <li key={s.id}>
-                {s.route && onNavigate
-                  ? <button type="button" className="exo-sc" onClick={() => onNavigate(s.route.tab)} aria-label={`${s.name}: ${s.scored ? `${s.score} out of 100, ${s.priority.label.toLowerCase()}` : 'not scored'}. Open ${s.route.label}`}>{inner}</button>
-                  : <div className="exo-sc">{inner}</div>}
-              </li>
-            );
-          })}
-        </ul>
-        <p className="exo-note">{BANDS_NOTE}</p>
-      </div>
+      <p className="exo-note">{BANDS_NOTE}</p>
 
       <div className="exo-row">
         <div className="exo-card">

@@ -1,4 +1,4 @@
-// Executive Dashboard overview ("Quantum readiness at a glance"). Pure logic over the
+// Executive Dashboard summary ("Executive summary"). Pure logic over the
 // /api/enterprise/dashboard response. It reuses the readiness helpers of the Quantum Readiness
 // dashboard and the PQC Readiness page, so the three pages show the same scores, names and bands.
 // Nothing is estimated: an area without enough evidence is "Not scored", never 0, and is left out
@@ -45,7 +45,6 @@ export function overviewModel(data) {
   const vuln = kpi(data, 'vulnerable_implementations');
   const hndl = hndlCoverage(data?.assets, kpi(data, 'hndl_exposed_assets'));
   const migration = rows.find((r) => r.id === 'migration_execution') || null;
-  const order = Array.isArray(data?.methodology?.config?.dimensions) && data.methodology.config.dimensions.length ? data.methodology.config.dimensions : ORDER;
 
   return {
     source: src,
@@ -74,10 +73,6 @@ export function overviewModel(data) {
       items: attention.map((r) => ({ id: r.id, name: r.name, finding: r.finding, score: r.score, scored: r.scored, priority: priorityOf(r.score) })),
       total: rows.length,
     },
-    scorecard: rows
-      .slice()
-      .sort((a, b) => rank(order, a.id) - rank(order, b.id))
-      .map((r) => ({ id: r.id, name: r.name, score: r.score, scored: r.scored, priority: priorityOf(r.score), finding: r.finding, route: r.route })),
     exposure: [
       { id: 'vulnerable', label: 'Quantum-vulnerable implementations', value: vuln, of: impl, share: share(vuln, impl), bad: vuln > 0, view: 'quantum_vulnerabilities' },
       { id: 'p1', label: 'P1 immediate remediation items', value: kpi(data, 'p1_migration_items'), bad: kpi(data, 'p1_migration_items') > 0, view: 'migration_roadmap' },
@@ -93,10 +88,19 @@ export function overviewModel(data) {
   };
 }
 
-// The backend's order of the nine areas (methodology config), so the scorecard does not reshuffle.
-export const ORDER = ['discovery_coverage', 'exposure', 'pqc_capability_negotiation', 'hybrid_implementation', 'crypto_agility', 'vendor_readiness', 'hndl_risk', 'migration_execution', 'governance_compliance'];
-
-const rank = (order, id) => (order.indexOf(id) === -1 ? order.length : order.indexOf(id));
+// The score of every area is shown on the Quantum Readiness Dashboard, not here: open it and
+// move to its "Score by area" card (id AREA_SCORES_ID), once that page has rendered.
+export const AREA_SCORES_ID = 'zd-qr-areas';
+export function openAreaScores(onNavigate, doc = typeof document === 'undefined' ? null : document, tries = 20) {
+  onNavigate('quantum_readiness');
+  if (!doc) return;
+  const step = (n) => {
+    const el = doc.getElementById(AREA_SCORES_ID);
+    if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.focus({ preventScroll: true }); return; }
+    if (n > 0) requestAnimationFrame(() => step(n - 1));
+  };
+  requestAnimationFrame(() => step(tries));
+}
 
 /** SVG ring geometry for a 0–100 score (null draws only the track). */
 export function ringDash(score, r = 66) {

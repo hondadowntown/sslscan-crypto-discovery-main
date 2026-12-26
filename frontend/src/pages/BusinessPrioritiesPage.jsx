@@ -122,7 +122,7 @@ export default function BusinessPrioritiesPage({
     }
   };
 
-  const reason = saving ? 'Saving…' : authorized ? `Saves the risk context and records the authorization for ${appName}.` : 'Confirm the authorization in step 3 first.';
+  const reason = saving ? 'Saving…' : authorized ? `Saves the risk context and records the authorization for ${appName}.` : 'Tick the scan authorization in step 2 first.';
 
   return (
     <form onSubmit={handleSubmit} className="esx esx-define" noValidate>
@@ -167,7 +167,7 @@ export default function BusinessPrioritiesPage({
           </div>
         </section>
 
-        {/* Step 2: risk context, optional */}
+        {/* Step 2: risk context (optional) and the scan authorization (required) */}
         <section className="esx-card" aria-labelledby="bp-risk-title">
           <header className="esx-head">
             <span className="esx-num">2</span>
@@ -200,22 +200,41 @@ export default function BusinessPrioritiesPage({
             </label>
             <label className="esx-field">
               <span>How long the data must stay confidential</span>
-              <select value={ctx.confidentialityPeriod} onChange={(e) => set('confidentialityPeriod')(e.target.value)} aria-describedby="bp-hndl-effect">
+              <select value={ctx.confidentialityPeriod} onChange={(e) => set('confidentialityPeriod')(e.target.value)} aria-describedby={effect.tone === 'unknown' ? undefined : 'bp-hndl-effect'}>
                 {CONFIDENTIALITY_PERIOD_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
               </select>
             </label>
-            <p id="bp-hndl-effect" className={`bp-hndl bp-hndl-${effect.tone}`}>
-              <strong>Effect on HNDL:</strong> {effect.text}
-            </p>
+            {/* Unknown lifetime: no effect box; the Review card already says "HNDL not scored". */}
+            {effect.tone !== 'unknown' && (
+              <p id="bp-hndl-effect" className={`bp-hndl bp-hndl-${effect.tone}`}>
+                <strong>Effect on HNDL:</strong> {effect.text}
+              </p>
+            )}
             <p className="esx-muted bp-small">A lifetime set on a single host in Assets takes priority over this value.</p>
+
+            <div className="bp-auth-section" role="group" aria-labelledby="bp-auth-title">
+              <h4 id="bp-auth-title" className="bp-auth-title">Scan authorization <span className="esx-pill">Required</span></h4>
+              <label className={`bp-auth-box esx-auth-box ${authorized ? 'checked' : ''}`} htmlFor="bp-authorize">
+                <input id="bp-authorize" type="checkbox" checked={authorized} onChange={(e) => { setAuthorized(e.target.checked); setBlockedTry(false); }}
+                  aria-describedby="bp-audit-line" aria-invalid={blockedTry && !authorized ? true : undefined} />
+                <div>
+                  <strong>I confirm I am authorized to scan the {counts.targets} target{counts.targets === 1 ? '' : 's'} of “{appName}” ({env}) listed in step 3.</strong>
+                  <small id="bp-audit-line">Saving writes a <code>scope_priorities_saved</code> entry for scope <code>{selectedScope.id}</code> to the audit log, with your user name and the time.</small>
+                </div>
+              </label>
+              {blockedTry && !authorized && (
+                <p className="esx-err" role="alert">Tick the confirmation above to save. Nothing was saved.</p>
+              )}
+              {saveError && <p className="esx-err" role="alert">Not saved: {saveError}</p>}
+            </div>
           </div>
         </section>
 
-        {/* Step 3: review exactly what is authorized, then confirm */}
+        {/* Step 3: exactly what the authorization in step 2 covers */}
         <section className="esx-card" aria-labelledby="bp-review-title">
           <header className="esx-head">
             <span className="esx-num">3</span>
-            <h3 id="bp-review-title">Review &amp; authorize</h3>
+            <h3 id="bp-review-title">Review</h3>
             <span className={`esx-pill bp-state bp-state-${auth.key}`}>{auth.label}</span>
           </header>
           <div className="esx-body esx-scroll">
@@ -247,25 +266,14 @@ export default function BusinessPrioritiesPage({
               </p>
             )}
 
-            <div className="bp-auth-section">
-              <label className={`bp-auth-box esx-auth-box ${authorized ? 'checked' : ''}`} htmlFor="bp-authorize">
-                <input id="bp-authorize" type="checkbox" checked={authorized} onChange={(e) => { setAuthorized(e.target.checked); setBlockedTry(false); }}
-                  aria-describedby="bp-audit-line" aria-invalid={blockedTry && !authorized ? true : undefined} />
-                <div>
-                  <strong>I confirm I am authorized to scan the {counts.targets} target{counts.targets === 1 ? '' : 's'} of “{appName}” ({env}) listed above.</strong>
-                  <small id="bp-audit-line">Saving writes a <code>scope_priorities_saved</code> entry for scope <code>{selectedScope.id}</code> to the audit log, with your user name and the time.</small>
-                </div>
-              </label>
-              {blockedTry && !authorized && (
-                <p className="esx-err" role="alert">Tick the confirmation above to save. Nothing was saved.</p>
-              )}
+            {/* Status of this scope: last recorded confirmation and what is ready to save. */}
+            <div className="bp-review-status" role="group" aria-label="Authorization status">
               <p className="bp-record" aria-live="polite">
                 {audit.state === 'loading' ? 'Reading the audit log…'
                   : audit.state === 'error' ? `Could not read the audit log: ${audit.error}`
                     : record ? <>Last confirmed {fmtTime(record.created_at)} by <b>{record.actor}</b> (audit entry #{record.id}).</>
                       : 'No confirmation recorded for this scope in the last 1,000 audit entries.'}
               </p>
-              {saveError && <p className="esx-err" role="alert">Not saved: {saveError}</p>}
               <ul className="esx-ready">
                 <li className="ok">✓ Scope selected</li>
                 <li className={contextSet ? 'ok' : ''}>{contextSet ? '✓' : '○'} Risk context set (optional)</li>

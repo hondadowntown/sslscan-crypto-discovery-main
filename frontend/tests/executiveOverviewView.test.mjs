@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { overviewModel, priorityOf, share, ringDash, ORDER, PRIORITY } from '../src/utils/executiveOverviewView.js';
-import { scoreTone } from '../src/utils/pqcReadinessView.js';
+import { overviewModel, priorityOf, share, ringDash, openAreaScores, AREA_SCORES_ID } from '../src/utils/executiveOverviewView.js';
 import { DIMENSION_NAMES } from '../src/utils/readinessView.js';
 import { computeAnalyticsFromDataset } from '../../backend/src/services/evidenceProcessor.js';
 
@@ -35,7 +34,7 @@ test('backend: the overall score is the plain average of the scored areas (so th
   assert.match(m.gauge.label, /^Average of the \d+ scored areas$/);
 });
 
-test('gauge, context and scorecard agree with the dashboard payload', () => {
+test('gauge and context agree with the dashboard payload', () => {
   const m = overviewModel(withApps);
   const r = withApps.readiness;
   const scored = r.dimensions.filter((d) => !d.suppressed && d.score != null);
@@ -47,15 +46,6 @@ test('gauge, context and scorecard agree with the dashboard payload', () => {
   const ctx = Object.fromEntries(m.context);
   assert.equal(ctx.Applications, withApps.kpis.applications.value);
   assert.equal(ctx['Assets assessed'], `${withApps.kpis.assessed_assets.value} of ${withApps.kpis.discovered_assets.value}`);
-  // Scorecard: one card per area, in the methodology's order, with the shared names; unscored has no number.
-  const order = withApps.methodology?.config?.dimensions || ORDER;
-  assert.deepEqual(m.scorecard.map((s) => s.id), order.filter((id) => r.dimensions.some((d) => d.id === id)));
-  for (const s of m.scorecard) {
-    const d = r.dimensions.find((x) => x.id === s.id);
-    assert.equal(s.name, DIMENSION_NAMES[s.id]);
-    if (d.suppressed || d.score == null) { assert.equal(s.score, null); assert.equal(s.priority.label, 'Not scored'); assert.ok(s.finding.length > 0); assert.ok(!/^Suppressed:/i.test(s.finding)); }
-    else { assert.equal(s.score, d.score); assert.equal(s.priority, PRIORITY[scoreTone(d.score)]); }
-  }
 });
 
 test('attention: unscored areas first, then the lowest scores; count of high-priority areas', () => {
@@ -94,14 +84,13 @@ test('empty dashboard: no overall score, every area not scored, no invented zero
   assert.equal(m.gauge.eligible, false);
   assert.equal(m.gauge.priority.label, 'Not scored');
   assert.ok(m.gauge.reasons.length > 0);
-  assert.ok(m.scorecard.every((s) => s.score === null));
+  assert.ok(m.attention.items.every((i) => i.score === null && i.priority.label === 'Not scored'));
   assert.equal(overviewModel({}).empty, true);
   assert.equal(overviewModel(null).empty, true);
 });
 
 test('priority bands match the Quantum Readiness dashboard; ring geometry', () => {
   for (const [s, label] of [[0, 'High priority'], [44, 'High priority'], [45, 'Medium priority'], [74, 'Medium priority'], [75, 'Lower priority'], [null, 'Not scored']]) assert.equal(priorityOf(s).label, label, String(s));
-  assert.equal(ORDER.length, 9);
   const half = ringDash(50, 10);
   assert.equal(Number(half.dash.split(' ')[0]).toFixed(3), (Math.PI * 10).toFixed(3));
   assert.equal(ringDash(null).dash.split(' ')[0], '0');
@@ -118,4 +107,41 @@ test('wiring: dashboard renders the overview above the scan results; top bar has
   const css = read('../src/styles.css');
   assert.match(css, /\[data-theme="light"\] \.sidebar \{ background: #fbfcfe;/);
   assert.match(css, /@media \(min-width: 901px\) \{\s*\.shell > \.sidebar \{ position: sticky; top: 0; height: 100vh;/);
+});
+
+test('each dashboard shows its own data: area scores live on the Quantum Readiness Dashboard only', () => {
+  const m = overviewModel(withApps);
+  assert.equal(m.scorecard, undefined, 'no per-area scorecard in the executive summary');
+  assert.equal(m.attention.items.length, Math.min(3, withApps.readiness.dimensions.length), 'only the top areas');
+  for (const i of m.attention.items) assert.equal(i.name, DIMENSION_NAMES[i.id]);
+  const comp = read('../src/components/ExecutiveOverview.jsx');
+  assert.ok(!/at a glance|exo-scorecard|Readiness scorecard/.test(comp));
+  assert.equal(comp.match(/<h2 id="exo-title">Executive summary<\/h2>/g).length, 2, 'heading in the empty and the filled state');
+  assert.match(comp, /onClick=\{\(\) => openAreaScores\(onNavigate\)\}>\s*See all \{a\.total\} areas in the Quantum Readiness Dashboard/);
+  const qr = read('../src/pages/EnterpriseOverviewDashboards.jsx');
+  assert.match(qr, new RegExp(`<article className="zd-card-lg zd-col-5 zd-card-compact" id="${AREA_SCORES_ID}" tabIndex=\\{-1\\} aria-labelledby="zd-qr-areas-title">\\s*<header className="zd-card-head">\\s*<h2 className="zd-h2" id="zd-qr-areas-title">Score by area</h2>`));
+  // App route alias: 'quantum_readiness' opens the Quantum Readiness Dashboard tab.
+  assert.match(read('../src/App.jsx'), /quantum_readiness: \['ov_quantum_readiness', 'ov-qreadiness'\]/);
+});
+
+test('openAreaScores: opens the Quantum Readiness Dashboard, then focuses "Score by area" once it renders', async () => {
+  const calls = [];
+  const el = { scrolled: 0, focused: 0, scrollIntoView() { this.scrolled += 1; }, focus(o) { this.focused += 1; calls.push(o); } };
+  let rendered = false;
+  const doc = { getElementById: (id) => (id === AREA_SCORES_ID && rendered ? el : null) };
+  const frames = [];
+  globalThis.requestAnimationFrame = (f) => frames.push(f);
+  const nav = [];
+  openAreaScores((t) => nav.push(t), doc, 5);
+  assert.deepEqual(nav, ['quantum_readiness']);
+  frames.shift()(); assert.equal(el.focused, 0, 'not rendered yet: waits');
+  rendered = true; frames.shift()();
+  assert.equal(el.scrolled, 1); assert.equal(el.focused, 1); assert.deepEqual(calls[0], { preventScroll: true });
+  assert.equal(frames.length, 0, 'stops once found');
+  // Never found: gives up after the given number of frames.
+  rendered = false; frames.length = 0; openAreaScores(() => {}, doc, 2);
+  let n = 0; while (frames.length) { frames.shift()(); n += 1; }
+  assert.equal(n, 3);
+  delete globalThis.requestAnimationFrame;
+  openAreaScores((t) => nav.push(t), null); assert.equal(nav.at(-1), 'quantum_readiness', 'no document: still navigates');
 });
