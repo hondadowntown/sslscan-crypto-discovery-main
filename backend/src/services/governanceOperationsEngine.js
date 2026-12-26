@@ -224,6 +224,13 @@ export function buildScanResultsWorkspace(scanRow, extraContext = {}) {
             findings: dh.findings || [],
             warnings: dh.warnings || [],
             crypto_summary: dh.crypto_summary || null,
+            // Per-port / per-protocol evidence, as routes/worker.js stores it for Assets, so a subnet
+            // scan's services keep their own state (SSH banner, plain HTTP banner, failed handshake).
+            per_port: dh.per_port || {},
+            port_probes: dh.port_probes || {},
+            ssh_banners: dh.ssh_banners || {},
+            ssh_algorithms: dh.ssh_algorithms || {},
+            http_banners: dh.http_banners || {},
           },
         });
       }
