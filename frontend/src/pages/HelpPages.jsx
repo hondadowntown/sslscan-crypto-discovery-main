@@ -1,8 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { apiFetch } from '../api.js';
 import { PageHeader, Segmented, isOnline } from './dashboardShared.jsx';
 import { FAQ } from './UserGuideView.jsx';
+import {
+  SECTIONS, STAGES, COLLECT, IMPACT_ROWS, HNDL_LIKELIHOOD, SEVERITY_BANDS, SCORE_TIMING, SERVER_RULE_NOTE, TLS_ONLY_NOTE,
+  GLOSSARY, REFERENCES, APPLIED_NOTE, AREA_RULE, appliedConfig, eligibility, areas, hndlText, ruleGroups, serverRules,
+  sectionFromHash, sectionHref,
+} from '../utils/methodologyHelpView.js';
+import { axisLabel } from '../utils/policiesView.js';
 import '../stitch-dashboards.css';
 
 function Code({ children }) {
@@ -18,149 +24,199 @@ function withCode(text) {
 /* ------------------------------------------------------------------ */
 /* Methodology: how the scanner finds things and how risk is scored   */
 /* ------------------------------------------------------------------ */
+// PAGE-040. Content and logic live in utils/methodologyHelpView.js. Configurable values come from
+// the server (dashboard methodology, GET /api/enterprise/rules); this page computes no score.
 
-const STAGES = [
-  ['01 Define', 'Name the application, add hosts or subnets with their type and ports, and set business priorities (criticality, data classification, how long data must stay secret).'],
-  ['02 Discover', 'The scanner finds open ports, checks every encrypted service and builds the cryptographic inventory (CBOM).'],
-  ['03 Diagnose', 'Each finding is scored against the business priorities and listed in the Quantum Risk Register.'],
-  ['04 Design', 'Target requirements, migration roadmap and validation plan are drawn from the findings.'],
-  ['05 Drive', 'Actions are tracked, hosts are re-scanned, and progress is reported.'],
-];
+function useRules() {
+  const [s, setS] = useState({ data: null, loading: true, error: '' });
+  const load = useCallback(async () => {
+    setS((x) => ({ ...x, loading: true, error: '' }));
+    try { setS({ data: await apiFetch('/api/enterprise/rules'), loading: false, error: '' }); }
+    catch (err) { setS({ data: null, loading: false, error: err.message }); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  return { ...s, reload: load };
+}
 
-const COLLECT = [
-  ['Port discovery', 'TCP connect to the ports set for each host (or the common list for Auto-detect / subnets).', 'All targets'],
-  ['TLS handshake', 'sslscan records every protocol version (SSL 2.0 – TLS 1.3) and cipher suite the service accepts.', 'All TLS ports'],
-  ['Certificates', 'Key type and size, signature algorithm, issuer, validity and self-signed status of the presented certificate.', 'All TLS ports'],
-  ['Post-quantum groups', 'OpenSSL 3.5 offers ML-KEM groups (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, MLKEM512/768/1024) and records which the server accepts.', 'All TLS ports'],
-  ['STARTTLS', 'SMTP (25, 587), POP3 (110), IMAP (143), LDAP (389, 3268), FTP (21), MySQL (3306), PostgreSQL (5432) and XMPP (5222) are upgraded to TLS first, then checked.', 'Mail, Database, Directory, File Transfer'],
-  ['SSH algorithms', 'Key exchange, host key, cipher and MAC algorithms offered by the SSH server.', 'SSH ports'],
-  ['JWT signing keys', 'Downloads the JWKS URL you entered and lists key types and sizes.', 'API Gateway'],
-  ['DNSSEC', 'Queries the DNSKEY records of the zone you entered and lists their algorithms.', 'DNS Server'],
-  ['Windows inventory (optional)', 'With a read-only login over OpenSSH: SChannel protocols, cipher suites and key-exchange groups, certificates in the machine store, IIS bindings, .NET TLS and the Remote Desktop security layer.', 'Windows hosts with a login'],
-  ['SQL Server', 'Finds instances through SQL Browser (UDP 1434), sends a TDS PRELOGIN to each port to read whether encryption is off, on, required or not supported, then runs a TLS handshake inside TDS to record the accepted TLS versions, cipher and certificate. SQL Server 2022 strict mode (TDS 8) is checked as plain TLS. No database login is made.', 'Database, port 1433'],
-  ['Database server settings (optional)', 'With a login to the database server: Oracle sqlnet.ora (Native Network Encryption, algorithms, checksums, TCPS), SQL Server Force Encryption and its certificate (Windows registry) or mssql.conf (Linux).', 'Database servers with a login'],
-  ['IPsec VPN (IKE)', 'Sends IKEv2 / IKEv1 offers to UDP 500: which suite the gateway chooses, whether it still accepts DES, 3DES, MD5, SHA-1 or DH groups 1/2/5, and whether it accepts ML-KEM (RFC 9370). Gateways that only answer configured peers give no answer.', 'VPN Gateway, Firewall, Router / Switch'],
-  ['Device configuration (optional)', 'With a read-only login and the Device OS chosen: the vendor\'s show commands for IKE / IPsec proposals, IKE version, SNMP and firmware. Pre-shared keys and passwords are hidden before anything is saved.', 'Cisco IOS / ASA, FortiGate, Palo Alto, Juniper, MikroTik'],
-  ['Host inventory (optional)', 'With a read-only SSH login: OpenSSL / OpenSSH versions, host keys, certificate files, web server TLS settings and crypto policy.', 'Linux hosts with a login'],
-];
-
-const RULES = [
-  ['TLS-DEPRECATED-PROTOCOL', 'SSL 2.0, SSL 3.0, TLS 1.0 or TLS 1.1 is enabled.', 'Classical', 4],
-  ['TLS-1.3-MISSING', 'TLS 1.3 is not enabled.', 'Classical', 3],
-  ['TLS-WEAK-CIPHERS', 'Weak, medium, NULL or anonymous cipher suites are accepted.', 'Classical', '3–4'],
-  ['TLS-HEARTBLEED', 'The TLS server is vulnerable to Heartbleed (CVE-2014-0160).', 'Classical', 5],
-  ['TLS-INSECURE-RENEGOTIATION', 'Insecure TLS renegotiation is supported (CVE-2009-3555).', 'Classical', 3],
-  ['TLS-COMPRESSION', 'TLS compression is enabled (CRIME, CVE-2012-4929).', 'Classical', 3],
-  ['CERT-EXPIRED / CERT-NOT-YET-VALID', 'Certificate is outside its validity period.', 'Classical', '5 / 4'],
-  ['CERT-SELF-SIGNED', 'Certificate is self-signed.', 'Classical', 3],
-  ['CERT-WEAK-SIGNATURE', 'Certificate signed with MD5 or SHA-1.', 'Classical', 5],
-  ['CERT-SHORT-RSA-KEY', 'RSA key shorter than 2048 bits.', 'Classical', 4],
-  ['PQC-NO-HYBRID-KEX', 'No ML-KEM (post-quantum) key exchange is offered.', 'Quantum', 'From data lifetime'],
-  ['SSH-WEAK-ALGORITHMS', 'SSH offers SHA-1 key exchange, DSA / ssh-rsa host keys, CBC / 3DES / arcfour ciphers or MD5 / SHA-1 / 96-bit MACs.', 'Classical', 4],
-  ['SSH-NO-PQC-KEX', 'SSH offers no mlkem768x25519 / sntrup761x25519 key exchange.', 'Quantum', 'From data lifetime'],
-  ['STARTTLS-NOT-OFFERED', 'A mail / directory / database port does not offer STARTTLS.', 'Classical', 5],
-  ['JWKS-SECRET-EXPOSED', 'The JWKS URL publishes private or symmetric key material.', 'Classical', 5],
-  ['JWT-SIGNING-NOT-PQC', 'JWT signing keys are RSA / EC only.', 'Quantum', 3],
-  ['DNSSEC-UNSIGNED / DNSSEC-NOT-PQC', 'Zone is unsigned, or signed only with classical algorithms.', 'Classical / Quantum', '3 / 2'],
-  ['IKE-WEAK-ACCEPTED', 'The VPN gateway accepts DES, 3DES, MD5, SHA-1 or DH group 1/2/5 when offered.', 'Classical', 4],
-  ['IKEV1-ENABLED', 'The VPN gateway answers IKEv1.', 'Classical', 3],
-  ['IKE-NO-PQC', 'The VPN gateway does not accept an ML-KEM additional key exchange.', 'Quantum', 3],
-  ['VPN-CONFIG-WEAK-ALGORITHMS', 'Device or host VPN configuration names DES, 3DES, MD5, SHA-1 or DH group 1/2/5.', 'Classical', 4],
-  ['VPN-CONFIG-IKEV1', 'VPN configuration uses IKEv1 (4 with Aggressive Mode).', 'Classical', '3–4'],
-  ['VPN-CONFIG-NO-PQC', 'VPN configuration has no ML-KEM / PPK.', 'Quantum', 3],
-  ['DEVICE-SNMP-WEAK', 'SNMP v1/v2c is enabled, or SNMPv3 uses MD5, SHA-1 or DES.', 'Classical', 3],
-  ['WIN-SCHANNEL-OLD-PROTOCOL', 'SSL 2.0/3.0 or TLS 1.0/1.1 is switched on for the server in the registry.', 'Classical', 4],
-  ['WIN-WEAK-CIPHER-SUITES', 'Windows cipher suite list contains RC4, DES, 3DES, EXPORT or MD5 suites.', 'Classical', 4],
-  ['WIN-TLS-NO-PQC', 'Windows TLS key-exchange groups have no ML-KEM.', 'Quantum', 3],
-  ['WIN-DOTNET-WEAK-TLS', '.NET Framework strong crypto is not set.', 'Classical', 2],
-  ['WIN-RDP-NO-TLS', 'Remote Desktop uses the old RDP security layer instead of TLS.', 'Classical', 4],
-  ['MSSQL-NO-ENCRYPTION', 'SQL Server does not support encryption: logins and data in clear text.', 'Classical', 5],
-  ['MSSQL-ENCRYPTION-NOT-FORCED', 'SQL Server offers encryption but does not force it.', 'Classical', 3],
-  ['MSSQL-OLD-TLS', 'SQL Server accepts TLS 1.0 or 1.1.', 'Classical', 4],
-  ['MSSQL-WEAK-CERT', 'SQL Server uses its self-signed fallback certificate, a short RSA key, SHA-1 / MD5 or an expired certificate.', 'Classical', 3],
-  ['ORACLE-NNE-NOT-REQUIRED', 'Oracle SQLNET.ENCRYPTION_SERVER is not REQUIRED (4 if REJECTED).', 'Classical', '3–4'],
-  ['ORACLE-NNE-WEAK-ALGORITHMS', 'Oracle allows DES, 3DES, RC4, MD5 or SHA-1, or ALLOW_WEAK_CRYPTO is TRUE.', 'Classical', 4],
-  ['ORACLE-TCPS-OLD-TLS', 'Oracle SSL_VERSION allows TLS 1.0 / 1.1.', 'Classical', 4],
-  ['HOST-*', 'Findings from the SSH host inventory: OpenSSL without ML-KEM, weak SSH host keys, SSH without PQC, weak or expired certificate files, old TLS in web server config, legacy crypto policy.', 'Both', '3–4'],
-];
-
-export function MethodologyView({ onNavigate }) {
-  const go = (t, key) => () => onNavigate?.(t, key);
+function Section({ id, title, children }) {
   return (
-    <div className="z-dash zd-guide">
-      <PageHeader title="Methodology" subtitle="How the scanner collects evidence and how each finding is scored." />
+    <section className="zd-card-lg mhx-section" aria-labelledby={`mhx-h-${id}`}>
+      <h2 className="zd-h2" id={`mhx-h-${id}`} tabIndex={-1}>{title}</h2>
+      {children}
+    </section>
+  );
+}
 
-      <article className="zd-card-lg">
-        <h2 className="zd-h2">Assessment stages</h2>
-        <table className="zd-table zd-table-flat zd-kv">
-          <tbody>
-            {STAGES.map(([s, d]) => <tr key={s}><td className="zd-strong">{s}</td><td>{d}</td></tr>)}
-          </tbody>
-        </table>
-      </article>
+// Tables of 3+ columns keep a readable minimum width and scroll sideways in their own region on
+// narrow screens instead of breaking words.
+function Table({ id, caption, cols, children }) {
+  const wide = cols && cols.length >= 3;
+  const ref = useRef(null);
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!wide || !el) return undefined;
+    const measure = () => setOver(el.scrollWidth > el.clientWidth + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [wide]);
+  return (
+    <>
+    {wide && <p className="mhx-scroll-hint" aria-hidden="true" hidden={!over}>Scroll the table sideways to see all columns.</p>}
+    <div className="mhx-scroll" ref={ref} role="region" aria-labelledby={`mhx-cap-${id}`} tabIndex={0}>
+      <table className={`zd-table zd-table-flat zd-kv mhx-table${wide ? ` mhx-cols-${cols.length}` : ''}`}>
+        <caption id={`mhx-cap-${id}`} className="arx-sr">{caption}</caption>
+        {cols && <thead><tr>{cols.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>}
+        {children}
+      </table>
+    </div>
+    </>
+  );
+}
 
-      <article className="zd-card-lg">
-        <h2 className="zd-h2">What the scanner collects</h2>
-        <p className="zd-step-text">
-          Everything is observed from the network unless a read-only SSH login is added. The scanner never changes a target.
-        </p>
-        <table className="zd-table zd-table-flat zd-kv">
-          <thead><tr><th>Check</th><th>How</th><th>Applies to</th></tr></thead>
-          <tbody>
-            {COLLECT.map(([c, how, to]) => <tr key={c}><td className="zd-strong">{c}</td><td>{how}</td><td>{to}</td></tr>)}
-          </tbody>
-        </table>
-      </article>
+const sectionTitle = (id) => SECTIONS.find((s) => s.id === id)?.label || id;
 
-      <article className="zd-card-lg">
-        <h2 className="zd-h2">How a finding is scored</h2>
-        <p className="zd-step-text">
-          <b>Risk score = Impact × Likelihood</b> (each 1–5).
-        </p>
-        <table className="zd-table zd-table-flat zd-kv">
-          <tbody>
-            <tr><td className="zd-strong">Impact</td><td>From <b>Business Priorities</b>: application criticality (Critical 5, High 4, Medium 3, Low 2; unknown 3). Confidential data raises it to at least 4, highly confidential to 5.</td></tr>
-            <tr><td className="zd-strong">Likelihood</td><td>Set by each rule (table below). For quantum findings it comes from how long the data must stay secret (“harvest now, decrypt later”): more than 10 years 5, 5–10 years 4, 1–5 years 3, less than 1 year lower.</td></tr>
-            <tr>
-              <td className="zd-strong">Severity</td>
-              <td>
-                <span className="zd-pill zd-pill-error">Critical</span> 16 or more ·{' '}
-                <span className="zd-pill zd-pill-warning">High</span> 10–15 ·{' '}
-                <span className="zd-pill zd-pill-neutral">Medium</span> 5–9 ·{' '}
-                <span className="zd-pill zd-pill-success">Low</span> below 5
-              </td>
-            </tr>
-            <tr><td className="zd-strong">Channel</td><td><b>Classical</b>: weak today. <b>Quantum</b>: safe today, but breakable by a future quantum computer.</td></tr>
-          </tbody>
-        </table>
+export function MethodologyView({ onNavigate, methodology, dashboardLoad = 'loading' }) {
+  const go = (t, key) => () => onNavigate?.(t, key);
+  const rules = useRules();
+  const applied = appliedConfig(methodology, dashboardLoad);
+  const elig = eligibility(methodology);
+  const server = serverRules(rules);
+  const groups = ruleGroups();
+
+  // #/methodology/<section> scrolls to the section and moves focus to its heading.
+  const jump = useCallback((id) => {
+    const el = document.getElementById(id.startsWith('rules-') ? `mhx-g-${id.slice(6)}` : `mhx-h-${id}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'start' });
+    el.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    const onHash = () => { const id = sectionFromHash(window.location.hash); if (id) setTimeout(() => jump(id), 0); };
+    onHash();
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [jump]);
+  // A link to the section already in the hash fires no hashchange: jump directly.
+  const onLink = (id) => (e) => { if (window.location.hash === sectionHref(id)) { e.preventDefault(); jump(id); } };
+
+  return (
+    <div className="z-dash zd-guide mhx-page">
+      <PageHeader title="Methodology" subtitle="How the scanner collects evidence, how each finding is scored and when a readiness score is shown." />
+
+      <nav className="zd-card-lg mhx-toc" aria-label="On this page">
+        <h2 className="mhx-toc-title" id="mhx-toc-title">On this page</h2>
+        <ol aria-labelledby="mhx-toc-title">
+          {SECTIONS.map((s) => <li key={s.id}><a href={sectionHref(s.id)} onClick={onLink(s.id)}>{s.label}</a></li>)}
+        </ol>
+      </nav>
+
+      <Section id="stages" title={sectionTitle('stages')}>
+        <Table id="stages" caption="Assessment stages, in order" cols={['Stage', 'What happens']}>
+          <tbody>{STAGES.map(([s, d]) => <tr key={s}><th scope="row" className="zd-strong">{s}</th><td>{d}</td></tr>)}</tbody>
+        </Table>
+      </Section>
+
+      <Section id="collection" title={sectionTitle('collection')}>
+        <p className="zd-step-text">Everything is observed from the network unless a read-only SSH login is added. The scanner never changes a target.</p>
+        <Table id="collect" caption="Checks the scanner runs, how, and which targets they apply to" cols={['Check', 'How', 'Applies to']}>
+          <tbody>{COLLECT.map(([c, how, to]) => <tr key={c}><th scope="row" className="zd-strong">{c}</th><td>{how}</td><td>{to}</td></tr>)}</tbody>
+        </Table>
+      </Section>
+
+      <Section id="finding-score" title={sectionTitle('finding-score')}>
+        <p className="zd-step-text"><b>Risk score = Impact × Likelihood</b> (each 1–5) for scanner rules. {SERVER_RULE_NOTE}</p>
+        <h3 className="zd-h4">Impact, from Business Priorities</h3>
+        <Table id="impact" caption="How impact is set" cols={['Input', 'Impact']}>
+          <tbody>{IMPACT_ROWS.map(([k, v]) => <tr key={k}><th scope="row" className="zd-strong">{k}</th><td>{v}</td></tr>)}</tbody>
+        </Table>
+        <h3 className="zd-h4">Likelihood</h3>
+        <p className="zd-step-text">Set by each rule (Rule index). For quantum rules marked “From data lifetime”, it comes from how long the data must stay secret (“harvest now, decrypt later”):</p>
+        <Table id="hndl" caption="Likelihood of quantum findings by data lifetime" cols={['Data lifetime', 'Likelihood']}>
+          <tbody>{HNDL_LIKELIHOOD.map(([k, v]) => <tr key={k}><th scope="row">{k}</th><td>{v}</td></tr>)}</tbody>
+        </Table>
+        <h3 className="zd-h4">Severity</h3>
+        <ul className="mhx-bands">
+          {SEVERITY_BANDS.map((b) => <li key={b.label}><span className={`zd-pill zd-pill-${b.tone}`}>{b.label}</span> score {b.range}</li>)}
+        </ul>
+        <p className="zd-step-text">{SCORE_TIMING}</p>
         <button type="button" className="zd-link-btn" onClick={go('priorities', 'define-priorities')}>Set business priorities →</button>
-      </article>
+      </Section>
 
-      <article className="zd-card-lg">
-        <h2 className="zd-h2">Rules</h2>
-        <table className="zd-table zd-table-flat zd-kv">
-          <thead><tr><th>Rule</th><th>Raised when</th><th>Channel</th><th>Likelihood</th></tr></thead>
-          <tbody>
-            {RULES.map(([id, when, ch, l]) => (
-              <tr key={id}><td><code>{id}</code></td><td>{when}</td><td>{ch}</td><td>{l}</td></tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="zd-panel-hint">
-          TLS rules run only when a TLS service was seen, so hosts without TLS do not get TLS findings.
+      <Section id="readiness-score" title={sectionTitle('readiness-score')}>
+        <h3 className="zd-h4">Scoring configuration in use</h3>
+        {applied.state === 'ok' ? (
+          <>
+            <dl className="mhx-kv">
+              {applied.rows.map((r) => <div key={r.key}><dt>{r.label}</dt><dd>{r.value}</dd></div>)}
+            </dl>
+            <p className="zd-panel-hint">{APPLIED_NOTE}</p>
+          </>
+        ) : (
+          <p className={applied.state === 'loading' ? 'cbx-hint' : 'rrx-error'} role={applied.state === 'loading' ? 'status' : 'alert'}>{applied.text}</p>
+        )}
+        <h3 className="zd-h4">The overall score is shown only when</h3>
+        <ul className="mhx-list">
+          {elig.gates.map((t) => <li key={t}>{t}</li>)}
+          {elig.fixed.map((t) => <li key={t}>{t}</li>)}
+        </ul>
+        <p className="zd-step-text">Otherwise dashboards show “not enough evidence” with the unmet reason. {AREA_RULE}</p>
+        <h3 className="zd-h4">Areas</h3>
+        <Table id="areas" caption="Readiness areas and what each one measures" cols={['Area', 'Measures']}>
+          <tbody>{areas().map((a) => <tr key={a.key}><th scope="row" className="zd-strong">{a.name}</th><td>{a.text}</td></tr>)}</tbody>
+        </Table>
+        <p className="zd-step-text">{hndlText(applied.state === 'ok' ? applied.horizon : 'the configured')}</p>
+        <p className="mhx-links">
+          <button type="button" className="zd-link-btn" onClick={go('ov_quantum_readiness', 'ov-qreadiness')}>See the current scores and reasons (Quantum Readiness Dashboard) →</button>
+          <button type="button" className="zd-link-btn" onClick={go('admin_methodology', 'admin-method')}>Versions and gates (Assessment Methodology) →</button>
         </p>
-      </article>
+      </Section>
 
-      <article className="zd-card-lg">
-        <h2 className="zd-h2">References</h2>
-        <table className="zd-table zd-table-flat zd-kv">
-          <tbody>
-            <tr><td className="zd-strong">NIST FIPS 203</td><td>ML-KEM, the post-quantum key exchange checked in TLS and SSH.</td></tr>
-            <tr><td className="zd-strong">NIST FIPS 204 / 205</td><td>ML-DSA and SLH-DSA, post-quantum signatures (target for certificates and JWT keys).</td></tr>
-            <tr><td className="zd-strong">CycloneDX 1.6 / 1.7 CBOM</td><td>Format of the cryptographic bill of materials export.</td></tr>
-          </tbody>
-        </table>
-      </article>
+      <Section id="rules" title={sectionTitle('rules')}>
+        <h3 className="zd-h4">Scanner rules</h3>
+        <p className="zd-step-text">Jump to a group:</p>
+        <ul className="mhx-index" aria-label="Scanner rule groups">
+          {groups.map((g) => <li key={g.id}><a href={sectionHref(`rules-${g.id}`)} onClick={onLink(`rules-${g.id}`)}>{g.label} <span className="mhx-count">({g.rules.length})</span></a></li>)}
+        </ul>
+        <Table id="rules" caption="Scanner rules by group: when each is raised, its channel and likelihood" cols={['Rule', 'Raised when', 'Channel', 'Likelihood']}>
+          {groups.map((g) => (
+            <tbody key={g.id}>
+              <tr className="mhx-group"><th scope="rowgroup" colSpan={4} id={`mhx-g-${g.id}`} tabIndex={-1}>{g.label}</th></tr>
+              {g.rules.map(([rid, when, ch, l]) => <tr key={rid}><th scope="row"><code>{rid}</code></th><td>{when}</td><td>{ch}</td><td>{l}</td></tr>)}
+            </tbody>
+          ))}
+        </Table>
+        <p className="zd-panel-hint">{TLS_ONLY_NOTE}</p>
+
+        <h3 className="zd-h4">Server ruleset{server.state === 'ok' ? ` ${server.version}` : ''}</h3>
+        {server.state === 'ok' ? (
+          <Table id="server-rules" caption="Server ruleset: fixed severity, area and published sources of each rule" cols={['Rule', 'Raised when', 'Area', 'Severity', 'Sources']}>
+            <tbody>{server.rows.map((r) => <tr key={r.id}><th scope="row"><code>{r.id}</code></th><td>{r.title}</td><td>{axisLabel(r.axis)}</td><td>{r.severity}</td><td>{r.sources.join('; ') || 'None listed'}</td></tr>)}</tbody>
+          </Table>
+        ) : (
+          <div>
+            <p className={server.state === 'loading' ? 'cbx-hint' : 'rrx-error'} role={server.state === 'loading' ? 'status' : 'alert'}>{server.text}</p>
+            {server.state === 'error' && <button type="button" className="esx-btn-ghost" onClick={rules.reload}>Try again</button>}
+          </div>
+        )}
+        <button type="button" className="zd-link-btn" onClick={go('admin_policies', 'admin-policies')}>Rationale and fix for each server rule (Cryptographic Policies) →</button>
+      </Section>
+
+      <Section id="glossary" title={sectionTitle('glossary')}>
+        <dl className="mhx-glossary">
+          {GLOSSARY.map(([t, d]) => <div key={t}><dt>{t}</dt><dd>{d}</dd></div>)}
+        </dl>
+      </Section>
+
+      <Section id="references" title={sectionTitle('references')}>
+        <Table id="refs" caption="Standards the methodology refers to" cols={['Standard', 'Used for']}>
+          <tbody>{REFERENCES.map(([k, v]) => <tr key={k}><th scope="row" className="zd-strong">{k}</th><td>{v}</td></tr>)}</tbody>
+        </Table>
+        <p className="zd-panel-hint">Each server rule lists its own sources in the Rule index.</p>
+      </Section>
     </div>
   );
 }

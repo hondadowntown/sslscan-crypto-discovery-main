@@ -1,121 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { PageHeader, Segmented, isOnline } from './dashboardShared.jsx';
+import React, { useEffect, useRef, useState } from 'react';
+import { PageHeader } from './dashboardShared.jsx';
 import '../stitch-dashboards.css';
+import { MENU, FAQ, TABS, tabMove, setupSteps, progressOf, STATE_LABEL } from '../utils/userGuideView.js';
 
-const TABS = [
-  ['start', 'Getting started'],
-  ['scanner', 'Connect scanner'],
-  ['scan', 'Run a scan'],
-  ['results', 'Read the results'],
-  ['menus', 'Menu reference'],
-];
-
-const MENU = [
-  {
-    group: 'Overview',
-    items: [
-      ['Executive Dashboard', 'Summary of the last scan: key findings and a TLS check for every service.', 'overview', 'ov-exec'],
-      ['Quantum Readiness Dashboard', 'Which services offer quantum-safe (ML-KEM) key exchange, certificate keys, and score by area.', 'ov_quantum_readiness', 'ov-qreadiness'],
-      ['Assessment Coverage Dashboard', 'Hosts and ports scanned, plain HTTP ports, and ports that could not be checked.', 'ov_assessment_coverage', 'ov-coverage'],
-    ],
-  },
-  {
-    group: '01 Define',
-    items: [
-      ['Engagement & Scope', 'Create a scope: application, environment, hosts or subnets, and the checks to run.', 'new', 'define-scope'],
-      ['Business Priorities', 'Set criticality and how long data must stay confidential. Used for long-term data risk.', 'priorities', 'define-priorities'],
-      ['Architecture & DIWs', 'Hosting model, providers and data flows for each application.', 'architecture', 'define-arch'],
-    ],
-  },
-  {
-    group: '02 Discover',
-    items: [
-      ['Collection Setup', 'Scanner status and setup instructions.', 'setup', 'disc-setup'],
-      ['Run Scan / Import', 'Start a scan for one or more saved scopes.', 'start', 'disc-run'],
-      ['Scan History', 'Every scan with its status. Inspect, re-scan or delete.', 'history', 'disc-history'],
-      ['CBOM Library', 'Download the CycloneDX cryptographic bill of materials per asset.', 'assets', 'disc-cbom'],
-      ['Cryptographic Inventory', 'Asset register, algorithms, certificates, keys and dependencies.', 'crypto_register', 'ci-register'],
-      ['Coverage & Evidence', 'Protocol, cipher and certificate charts across all assets.', 'analytics', 'disc-cov'],
-    ],
-  },
-  {
-    group: '03 Diagnose',
-    items: [
-      ['PQC Readiness', 'Post-quantum and hybrid key exchange found per service.', 'readiness', 'diag-pqc'],
-      ['Quantum Risk Register', 'All findings with severity. Filter and change their status.', 'register', 'diag-risk'],
-    ],
-  },
-  {
-    group: '04 Design',
-    items: [
-      ['Target Requirements', 'Policy baselines the results are checked against (NIST, FIPS 203–205 and others).', 'requirements', 'des-req'],
-      ['Migration Roadmap', 'Fixes grouped into waves: clean-up, TLS 1.3, hybrid key exchange, PQC certificates.', 'roadmap', 'des-road'],
-      ['Validation Plan', 'Tests to run before a change goes to production.', 'validation', 'des-val'],
-    ],
-  },
-  {
-    group: '05 Drive',
-    items: [
-      ['Actions & Milestones', 'Track each finding: Open, In progress, Mitigated or Accepted.', 'treatment', 'drv-act'],
-      ['Inventory Refresh', 'Re-scan fixed assets to confirm the fix.', 'refresh', 'drv-ref'],
-      ['Progress & Reporting', 'Progress over time and report / CBOM / CSV downloads.', 'reporting', 'drv-prog'],
-    ],
-  },
-  {
-    group: '06 Administration',
-    items: [
-      ['Organization', 'Organization details, data location and retention.', 'admin_org', 'admin-org'],
-      ['Users & Permissions', 'User accounts and what each role can do.', 'users', 'admin-users'],
-      ['Groups & Owners', 'Team and owners for each application.', 'admin_groups', 'admin-groups'],
-      ['Cryptographic Policies', 'The rules scan results are checked against.', 'admin_policies', 'admin-policies'],
-      ['Assessment Methodology', 'Readiness areas and when a score is shown.', 'admin_methodology', 'admin-method'],
-      ['Risk Management Settings', 'Certificate expiry window and quantum horizon.', 'admin_risk', 'admin-risk'],
-      ['Remediation Catalogue', 'The fix for each finding and how many are open.', 'admin_remediation', 'admin-remed'],
-      ['Compliance Frameworks', 'Turn NIST, NCA and SAMA frameworks on or off.', 'admin_compliance', 'admin-comp'],
-      ['Integrations', 'Scanner, CBOM import/export, reports and REST API.', 'admin_integrations', 'admin-integ'],
-      ['Sensor Packages', 'Scanner setup files and the tools inside.', 'admin_sensors', 'admin-sensors'],
-      ['Notifications', 'Which pop-up messages to show.', 'admin_notifications', 'admin-notify'],
-      ['Audit Logs', 'Every change and scan event.', 'audit_logs', 'admin-audit'],
-      ['System Settings', 'Theme and server status.', 'settings', 'admin-settings'],
-    ],
-  },
-  {
-    group: 'Help & Support',
-    items: [
-      ['User Guide', 'How to connect a scanner, run a scan and read the results.', 'user_guide', 'help-guide'],
-      ['Methodology', 'What the scanner checks and how each finding is scored.', 'methodology', 'help-method'],
-      ['Documentation', 'API, exports, scanner settings and files.', 'documentation', 'help-docs'],
-      ['Support', 'System status, common problems and what to send when asking for help.', 'support', 'help-support'],
-    ],
-  },
-];
-
-export const FAQ = [
-  [
-    'The scanner shows offline',
-    'Run `docker ps` and check that sslscan-worker is Up. Then run `docker logs -f sslscan-worker`. A 401 error means WORKER_TOKEN does not match the backend. A connection error means SSLSCAN_API_URL is wrong. For a backend on the same PC, use http://host.docker.internal:8010.',
-  ],
-  [
-    'My scan stays in "queued"',
-    'The scanner checks for new jobs every POLL_INTERVAL seconds (default 120). Wait up to two minutes, or lower POLL_INTERVAL in worker/.env and restart the container.',
-  ],
-  [
-    'A port shows "Could not check"',
-    'The port is open, but no direct TLS handshake was possible. SMB (445) and MySQL (3306) do not use direct TLS. SSH on port 22 needs ssh-audit in the scanner. Use Re-scan on the Assessment Coverage page after fixing the cause.',
-  ],
-  [
-    'Key exchange shows "Not reported"',
-    'The scanner did not return the list of key-exchange groups for that service, so quantum readiness cannot be decided. Re-scan with the PQC check (engine 03) enabled.',
-  ],
-  [
-    'A certificate shows "Invalid dates"',
-    'The certificate has 1970-era or otherwise impossible validity dates. This is common on factory-default device certificates. Replace it with a properly issued certificate.',
-  ],
-  [
-    'Numbers did not change after a fix',
-    'Dashboards show the latest completed scan. Run the scope again (Run Scan / Import) or use Inventory Refresh, then wait for the scan to finish.',
-  ],
-];
+export { FAQ };
 
 function Code({ children }) {
   return <pre className="zd-code"><code>{children}</code></pre>;
@@ -134,23 +22,35 @@ function Step({ n, title, children, action }) {
   );
 }
 
-function Check({ done, label, hint, onClick, cta }) {
+// One setup step: its state in words (not only a mark), what was found, and an explicit link.
+function SetupStep({ n, step, isNext, onOpen, onGuide }) {
   return (
-    <li className="zd-check-item">
-      <span className={`zd-check-mark ${done ? 'is-done' : ''}`} aria-hidden="true">{done ? '✓' : ''}</span>
-      <div style={{ flex: 1 }}>
-        <p className="zd-strong">{label}</p>
-        <p className="zd-cell-sub">{hint}</p>
+    <li className={`ugx-step ugx-${step.state} ${isNext ? 'is-next' : ''}`}>
+      <span className="ugx-mark" aria-hidden="true">{step.state === 'done' ? '✓' : n}</span>
+      <div className="ugx-step-body">
+        <h3 className="ugx-step-title">{n}. {step.title} <span className={`ugx-state ugx-state-${step.state}`}>{STATE_LABEL[step.state]}{isNext ? ' · next step' : ''}</span></h3>
+        <p className="ugx-step-text" role={step.state === 'unknown' ? 'alert' : undefined}>{step.text}</p>
+        <p className="ugx-step-links">
+          {step.link && <button type="button" className={isNext ? 'esx-btn-primary' : 'zd-link-btn'} onClick={onOpen}>Open {step.link.label}<span className="arx-sr"> page</span> →</button>}
+          <button type="button" className="zd-link-btn" onClick={onGuide}>How to<span className="arx-sr">: {step.title}</span></button>
+        </p>
       </div>
-      {onClick && (
-        <button type="button" className="zd-link-btn" onClick={onClick}>{cta} →</button>
-      )}
     </li>
   );
 }
 
-export default function UserGuideView({ enterpriseData, workers = [], onNavigate }) {
+export default function UserGuideView({ enterpriseData, dashboardLoad, workers = [], workersLoad, savedScopes, scopesLoad, scans, scansLoad, hasOlderScans, onNavigate }) {
   const [tab, setTab] = useState('start');
+  const tabRefs = useRef({});
+  const onTabKey = (e) => {
+    const keys = TABS.map(([k]) => k);
+    const i = tabMove(e.key, keys.indexOf(tab), keys.length);
+    if (i === null) return;
+    e.preventDefault();
+    setTab(keys[i]);
+    tabRefs.current[keys[i]]?.focus();
+  };
+  const openGuide = (t) => { setTab(t); setTimeout(() => tabRefs.current[t]?.focus(), 0); };
   const go = (t, key) => () => onNavigate?.(t, key);
 
   // Links like "#/user_guide/read-only-user" open the right tab and scroll to that section.
@@ -174,10 +74,9 @@ export default function UserGuideView({ enterpriseData, workers = [], onNavigate
     return () => window.removeEventListener('hashchange', openSection);
   }, []);
 
-  const k = enterpriseData?.kpis || {};
-  const online = (workers || []).filter(isOnline).length;
-  const scopes = k.scopes?.value ?? 0;
-  const scanned = k.assessed_assets?.value ?? 0;
+  // Older callers pass only enterpriseData and workers: their missing load states read as still loading.
+  const steps = setupSteps({ workers, workersLoad, savedScopes, scopesLoad, scans, scansLoad, hasOlderScans, kpis: enterpriseData?.kpis, dashboardLoad });
+  const progress = progressOf(steps);
 
   return (
     <div className="z-dash zd-guide">
@@ -186,43 +85,31 @@ export default function UserGuideView({ enterpriseData, workers = [], onNavigate
         subtitle="How to connect a scanner, scan your hosts and read the results."
       />
 
-      <article className="zd-card-lg">
+      <section className="zd-card-lg ugx-setup" aria-labelledby="ugx-setup-title">
         <header className="zd-card-head">
-          <h2 className="zd-h2">Your setup</h2>
+          <h2 className="zd-h2" id="ugx-setup-title">Your setup</h2>
         </header>
-        <ul className="zd-checklist">
-          <Check
-            done={online > 0}
-            label="1. Scanner connected"
-            hint={online > 0 ? `${online} of ${workers.length} scanner(s) online` : 'No scanner online yet'}
-            onClick={go('setup', 'disc-setup')}
-            cta="Collection Setup"
-          />
-          <Check
-            done={scopes > 0}
-            label="2. Scope created"
-            hint={scopes > 0 ? `${scopes} scope(s) saved` : 'Tell the app which hosts to scan'}
-            onClick={go('new', 'define-scope')}
-            cta="Engagement & Scope"
-          />
-          <Check
-            done={scanned > 0}
-            label="3. Scan completed"
-            hint={scanned > 0 ? `${scanned} host(s) scanned` : 'Start a scan for your scope'}
-            onClick={go('start', 'disc-run')}
-            cta="Run Scan"
-          />
-          <Check
-            done={false}
-            label="4. Review and fix"
-            hint="Check the dashboards, fix failed checks, then re-scan"
-            onClick={go('overview', 'ov-exec')}
-            cta="Executive Dashboard"
-          />
-        </ul>
-      </article>
+        <p className="ugx-progress" role="status" aria-live="polite">{progress.text}</p>
+        <p className="cbx-hint">Each step is read from what this app already holds (scanners, saved scopes and scans). This page changes nothing.</p>
+        <ol className="ugx-steps">
+          {steps.map((st, i) => (
+            <SetupStep key={st.id} n={i + 1} step={st} isNext={progress.next === st.id}
+              onOpen={go(st.link.tab, st.link.key)} onGuide={() => openGuide(st.guideTab)} />
+          ))}
+        </ol>
+      </section>
 
-      <Segmented options={TABS} value={tab} onChange={setTab} />
+      <div className="zd-seg ugx-tabs" role="tablist" aria-label="User Guide topics">
+        {TABS.map(([key, label]) => (
+          <button key={key} ref={(el) => { tabRefs.current[key] = el; }} type="button" role="tab" id={`ugx-tab-${key}`}
+            aria-selected={tab === key} aria-controls="ugx-panel" tabIndex={tab === key ? 0 : -1}
+            className={`zd-seg-btn ${tab === key ? 'is-active' : ''}`} onClick={() => setTab(key)} onKeyDown={onTabKey}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div role="tabpanel" id="ugx-panel" aria-labelledby={`ugx-tab-${tab}`} tabIndex={0} className="ugx-panel">
 
       {tab === 'start' && (
         <article className="zd-card-lg">
@@ -569,7 +456,7 @@ export default function UserGuideView({ enterpriseData, workers = [], onNavigate
                 </tr>
                 <tr>
                   <td><span className="zd-pill zd-pill-neutral">Not reported</span></td>
-                  <td>The scanner did not return key-exchange groups. Re-scan with check 03.</td>
+                  <td>The scanner did not return key-exchange groups. The post-quantum check is part of every scan: re-scan, and if it stays, check the tool versions on Sensor Packages.</td>
                 </tr>
               </tbody>
             </table>
@@ -612,6 +499,7 @@ export default function UserGuideView({ enterpriseData, workers = [], onNavigate
           ))}
         </div>
       )}
+      </div>
 
     </div>
   );

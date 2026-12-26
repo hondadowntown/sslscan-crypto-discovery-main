@@ -24,3 +24,12 @@ export function setNotifyPrefs(prefs) {
     /* storage unavailable */
   }
 }
+
+// True when this browser holds saved choices (false means the defaults are in use).
+export function hasStoredPrefs() {
+  try {
+    return localStorage.getItem(KEY) !== null;
+  } catch {
+    return false;
+  }
+}

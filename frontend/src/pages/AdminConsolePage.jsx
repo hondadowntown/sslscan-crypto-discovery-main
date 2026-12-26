@@ -1,8 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { apiFetch } from '../api.js';
-import { isScannerOnline as isOnline } from '../utils/uiHelpers.js';
-import { fmtDate } from '../utils/scopeView.js';
-import { getNotifyPrefs, setNotifyPrefs } from '../utils/notifyPrefs.js';
+import React from 'react';
 import OrganizationSettings from '../components/OrganizationSettings.jsx';
 import UsersSettings from '../components/UsersSettings.jsx';
 import GroupsSettings from '../components/GroupsSettings.jsx';
@@ -11,6 +7,11 @@ import MethodologySettings from '../components/MethodologySettings.jsx';
 import RiskSettings from '../components/RiskSettings.jsx';
 import RemediationCatalogue from '../components/RemediationCatalogue.jsx';
 import ComplianceFrameworks from '../components/ComplianceFrameworks.jsx';
+import IntegrationsOverview from '../components/IntegrationsOverview.jsx';
+import SensorPackages from '../components/SensorPackages.jsx';
+import NotificationSettings from '../components/NotificationSettings.jsx';
+import AuditLog from '../components/AuditLog.jsx';
+import SystemSettings from '../components/SystemSettings.jsx';
 
 export const ADMIN_SECTIONS = [
   { id: 'admin_org', label: 'Organization', about: 'Who this workspace belongs to and what it holds.' },
@@ -29,56 +30,6 @@ export const ADMIN_SECTIONS = [
 ];
 
 // Roles, permissions and the matrix live in utils/usersView.js (PAGE-027).
-
-function useApi(path) {
-  const [state, setState] = useState({ data: null, loading: true, error: '' });
-  const load = useCallback(async () => {
-    if (!path) return;
-    setState((s) => ({ ...s, loading: true, error: '' }));
-    try {
-      const data = await apiFetch(path);
-      setState({ data, loading: false, error: '' });
-    } catch (err) {
-      setState({ data: null, loading: false, error: err.message });
-    }
-  }, [path]);
-  useEffect(() => { load(); }, [load]);
-  return { ...state, reload: load };
-}
-
-function downloadCsv(name, header, rows) {
-  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const csv = [header.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-const fmtTime = (v) => {
-  const d = new Date(v);
-  if (!v || Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-};
-const cleanVer = (v) => String(v || '').replace(/\u001b\[[0-9;]*m/g, '').replace(/#\s*/, '').replace(/,\s*https?:\S+/, '').replace(/\(Library:.*\)/, '').replace(/\s+/g, ' ').trim();
-
-function Loading({ state }) {
-  if (state.loading) return <p className="esx-muted adx-pad">Loading…</p>;
-  if (state.error) return <p className="esx-muted adx-pad esx-danger">Could not load: {state.error}</p>;
-  return null;
-}
-
-function Stat({ label, value, sub }) {
-  return (
-    <div className="adx-stat">
-      <strong>{value}</strong>
-      <span>{label}</span>
-      {sub && <small>{sub}</small>}
-    </div>
-  );
-}
 
 /* ------------------------------------------------------------------ */
 /* 1. Organization                                                    */
@@ -144,296 +95,41 @@ function ComplianceSection({ ctx }) {
 /* ------------------------------------------------------------------ */
 /* 9. Integrations                                                     */
 /* ------------------------------------------------------------------ */
+// PAGE-034: available pathways, API-only and not-built lists live in components/IntegrationsOverview.jsx.
 function IntegrationsSection({ ctx }) {
-  const setup = useApi('/api/workers/setup-info');
-  const base = setup.data?.saas_api_url || `${window.location.origin}/api`;
-  const online = (ctx.workers || []).filter(isOnline).length;
-  const done = (ctx.scans || []).filter((s) => /^Completed|Partially/.test(s.status || '')).length;
-  const items = [
-    { name: 'Scanners', dir: 'In', state: online ? `${online} connected` : 'None connected', on: online > 0, how: 'Scanners call this server over HTTPS with a scanner token and send results back.', go: ['setup', 'disc-setup', 'Collection Setup'] },
-    { name: 'CBOM import (CycloneDX 1.6 / 1.7)', dir: 'In', state: 'Available', on: true, how: 'Upload a CBOM made by another tool. Its algorithms, certificates and keys are added to the inventory.', api: 'POST /api/cbom/ingest', go: ['start', 'disc-run', 'Run Scan / Import'] },
-    { name: 'CBOM export per scan', dir: 'Out', state: `${done} scans ready`, on: done > 0, how: 'Download a CycloneDX 1.6 or 1.7 CBOM for any finished scan from Scan History → Inspect → CBOM.', api: 'GET /api/scans/{id}/cbom', go: ['history', 'disc-history', 'Scan History'] },
-    { name: 'Reports', dir: 'Out', state: 'Available', on: true, how: 'Executive and inventory reports from Progress & Reporting.', api: 'GET /api/reports/export', go: ['reporting', 'drv-prog', 'Progress & Reporting'] },
-    { name: 'REST API', dir: 'In / Out', state: 'Available', on: true, how: 'Every screen uses this API. Send the admin token as “Authorization: Bearer …”.', api: base },
-  ];
-  return (
-    <div className="adx-grid-2 adx-grid-integ">
-      <section className="esx-card esx-grow">
-        <div className="esx-head"><h3>Connections</h3></div>
-        <ul className="adx-integ">
-          {items.map((it) => (
-            <li key={it.name}>
-              <div className="adx-integ-top">
-                <strong>{it.name}</strong>
-                <span className="esx-chip">{it.dir}</span>
-                <span className={`adx-state ${it.on ? 'is-on' : ''}`}>{it.state}</span>
-              </div>
-              <p>{it.how}</p>
-              <div className="adx-integ-foot">
-                {it.api && <code>{it.api}</code>}
-                {it.go && <button type="button" className="arx-link" onClick={() => ctx.navigate?.(it.go[0], it.go[1])}>{it.go[2]} →</button>}
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section className="esx-card">
-        <div className="esx-head"><h3>Not available yet</h3></div>
-        <div className="esx-body">
-          <p className="esx-muted">These are not built in this version, so nothing is sent to them:</p>
-          <ul className="adx-plain">
-            <li>SIEM (Splunk, Sentinel, QRadar)</li>
-            <li>Ticketing (Jira, ServiceNow)</li>
-            <li>Email, Slack or Teams alerts</li>
-            <li>Cloud key stores (AWS KMS, Azure Key Vault)</li>
-            <li>Certificate managers (Venafi, AppViewX)</li>
-          </ul>
-          <p className="esx-muted esx-note">Until then, use the CSV / CBOM exports or the REST API to move data into these tools.</p>
-        </div>
-      </section>
-    </div>
-  );
+  return <IntegrationsOverview ctx={ctx} />;
 }
 
 /* ------------------------------------------------------------------ */
 /* 10. Sensor Packages                                                 */
 /* ------------------------------------------------------------------ */
-const TOOL_TEXT = {
-  sslscan: 'TLS versions and cipher suites',
-  openssl: 'TLS handshakes and ML-KEM groups',
-  pqcscan: 'Post-quantum key exchange checks',
-  'ssh-audit': 'SSH algorithms',
-  'testssl.sh': 'Extra TLS checks',
-  nmap: 'Port discovery (not in this image)',
-  'cbom-lens': 'Source / file CBOM (not in this image)',
-};
-
+// PAGE-035: package catalogue and observed scanner installations live in components/SensorPackages.jsx.
 function SensorsSection({ ctx }) {
-  const setup = useApi('/api/workers/setup-info');
-  const s = setup.data || {};
-  const workers = ctx.workers || [];
-  const toolNames = [...new Set(workers.flatMap((w) => Object.keys(w.metadata?.tools || {})))].sort();
-  return (
-    <div className="adx-grid-2">
-      <div className="esx-col">
-        <section className="esx-card">
-          <div className="esx-head"><h3>Packages</h3><span className={`adx-state ${s.bundle_ready ? 'is-on' : ''}`}>{s.bundle_ready ? 'Ready' : 'Missing'}</span></div>
-          <Loading state={setup} />
-          <div className="arx-table adx-table adx-wrap">
-            <table>
-              <thead><tr><th>Package</th><th>For</th><th>Contents</th></tr></thead>
-              <tbody>
-                <tr><td><strong>Windows setup</strong><small className="adx-sub">.bat file</small></td><td>Windows 10/11 + Docker Desktop</td><td>Downloads the scanner, writes its settings, builds and starts it</td></tr>
-                <tr><td><strong>Linux setup</strong><small className="adx-sub">.sh file</small></td><td>Linux + Docker Engine</td><td>Same steps as Windows</td></tr>
-                <tr><td><strong>Scanner bundle</strong><small className="adx-sub">tar.gz</small></td><td>Fetched by the setup file</td><td>{s.bundle_files || 0} source files, Dockerfile, scan tools</td></tr>
-              </tbody>
-            </table>
-          </div>
-          <div className="esx-body">
-            <div className="adx-kv">
-              <div><span>Scanner token</span>{s.token_configured ? <span className="adx-ok">Set on server</span> : <span className="adx-bad">Not set</span>}</div>
-              <div><span>Checks for work every</span>{s.poll_interval || 60} seconds</div>
-              <div><span>Default folder (Windows)</span><code>{s.default_windows_dir || '—'}</code></div>
-              <div><span>Default folder (Linux)</span><code>{s.default_linux_dir || '—'}</code></div>
-            </div>
-          </div>
-          <div className="esx-foot adx-foot"><button type="button" className="esx-btn-primary" onClick={() => ctx.navigate?.('setup', 'disc-setup')}>Download on Collection Setup →</button></div>
-        </section>
-      </div>
-      <section className="esx-card">
-        <div className="esx-head"><h3>Tools in installed scanners</h3><span className="esx-pill">{workers.length} scanner{workers.length === 1 ? '' : 's'}</span></div>
-        <div className="arx-table adx-table adx-wrap">
-          <table>
-            <thead><tr><th>Tool</th><th>Used for</th>{workers.map((w) => <th key={w.id}>{w.id}</th>)}</tr></thead>
-            <tbody>
-              {toolNames.map((t) => (
-                <tr key={t}>
-                  <td><strong>{t}</strong></td>
-                  <td>{TOOL_TEXT[t] || '—'}</td>
-                  {workers.map((w) => {
-                    const tool = (w.metadata?.tools || {})[t];
-                    return <td key={w.id}>{tool?.available ? <span className="adx-ok">{cleanVer(tool.version).replace(new RegExp(`^${t}\\s*`, 'i'), '') || 'Installed'}</span> : <span className="esx-muted">Not installed</span>}</td>;
-                  })}
-                </tr>
-              ))}
-              {!workers.length && <tr><td colSpan={2} className="esx-muted">No scanner has connected yet.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-        <p className="esx-muted esx-note adx-pad">Versions are reported by each scanner when it signs in.</p>
-      </section>
-    </div>
-  );
+  return <SensorPackages ctx={ctx} />;
 }
 
 /* ------------------------------------------------------------------ */
 /* 11. Notifications                                                   */
 /* ------------------------------------------------------------------ */
-const NOTIFY_ROWS = [
-  ['scan_completed', 'Scan finished', 'When a scan completes, with or without warnings.'],
-  ['scan_failed', 'Scan failed or cancelled', 'When a scan stops without results.'],
-  ['scanner_offline', 'Scanner disconnected', 'When a scanner has not signed in for 5 minutes.'],
-  ['scanner_online', 'Scanner connected', 'When a scanner signs in again.'],
-];
-const EVENT_ACTIONS = ['scan_completed', 'scan_failed', 'job_failed', 'scan_cancelled'];
-
+// PAGE-036: pop-up settings (explicit Save) and recorded scan events live in components/NotificationSettings.jsx.
 function NotificationsSection({ ctx }) {
-  const [prefs, setPrefs] = useState(getNotifyPrefs);
-  const audit = useApi('/api/audit?limit=200');
-  const flip = (k) => {
-    const next = { ...prefs, [k]: !prefs[k] };
-    setPrefs(next);
-    setNotifyPrefs(next);
-    ctx.setMessage?.({ type: 'ok', text: 'Notification setting saved.' });
-  };
-  const events = (Array.isArray(audit.data) ? audit.data : []).filter((a) => EVENT_ACTIONS.includes(a.action)).slice(0, 40);
-  return (
-    <div className="adx-grid-2">
-      <section className="esx-card">
-        <div className="esx-head"><h3>Show a pop-up when…</h3></div>
-        <ul className="adx-toggles">
-          {NOTIFY_ROWS.map(([k, label, about]) => (
-            <li key={k}>
-              <div><strong>{label}</strong><span>{about}</span></div>
-              <button type="button" role="switch" aria-checked={prefs[k]} className={`adx-switch ${prefs[k] ? 'is-on' : ''}`} onClick={() => flip(k)}><i /></button>
-            </li>
-          ))}
-        </ul>
-        <p className="esx-muted esx-note adx-pad">Saved in this browser, and shown while the app is open. Email, Slack and Teams delivery are not available in this version.</p>
-      </section>
-      <section className="esx-card">
-        <div className="esx-head"><h3>Recent scan events</h3><span className="esx-pill">{events.length}</span></div>
-        <Loading state={audit} />
-        <div className="arx-table adx-table adx-wrap">
-          <table>
-            <thead><tr><th>Time</th><th>Event</th><th>Details</th></tr></thead>
-            <tbody>
-              {events.map((a) => <tr key={a.id}><td className="adx-nowrap">{fmtTime(a.created_at)}</td><td className="adx-nowrap">{a.action.replace(/_/g, ' ')}</td><td>{a.details}</td></tr>)}
-              {!audit.loading && !events.length && <tr><td colSpan={3} className="esx-muted">No scan events yet.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </div>
-  );
+  return <NotificationSettings ctx={ctx} />;
 }
 
 /* ------------------------------------------------------------------ */
 /* 12. Audit Logs                                                      */
 /* ------------------------------------------------------------------ */
-const ACTION_GROUPS = [
-  ['scan', 'Scans', /^(scan_|job_|request_)/],
-  ['scope', 'Scopes', /^scope_/],
-  ['scanner', 'Scanners', /^(worker_|scanner_)/],
-  ['admin', 'Settings & users', /^(user_|organization_|methodology_|baseline_|residency_|backup_)/],
-];
-
+// PAGE-037: the read-only audit log lives in components/AuditLog.jsx.
 function AuditSection() {
-  const audit = useApi('/api/audit?limit=1000');
-  const [group, setGroup] = useState('');
-  const [actor, setActor] = useState('');
-  const [q, setQ] = useState('');
-  const all = Array.isArray(audit.data) ? audit.data : [];
-  const groupOf = (a) => (ACTION_GROUPS.find(([, , re]) => re.test(a.action)) || ['other'])[0];
-  const actors = [...new Set(all.map((a) => a.actor))].sort();
-  const rows = all.filter((a) => (!group || groupOf(a) === group) && (!actor || a.actor === actor)
-    && (!q || `${a.action} ${a.subject} ${a.details} ${a.actor}`.toLowerCase().includes(q.toLowerCase())));
-  const countG = (g) => all.filter((a) => groupOf(a) === g).length;
-  const detailText = (d) => (typeof d === 'string' ? d : JSON.stringify(d));
-
-  return (
-    <>
-      <div className="esx-bar">
-        <div className="hsx-filters">
-          <button type="button" className={`hsx-filter ${!group ? 'is-on' : ''}`} onClick={() => setGroup('')}>All <b>{all.length}</b></button>
-          {ACTION_GROUPS.map(([g, label]) => <button key={g} type="button" className={`hsx-filter ${group === g ? 'is-on' : ''}`} onClick={() => setGroup(g)}>{label} <b>{countG(g)}</b></button>)}
-          {countG('other') > 0 && <button type="button" className={`hsx-filter ${group === 'other' ? 'is-on' : ''}`} onClick={() => setGroup('other')}>Other <b>{countG('other')}</b></button>}
-        </div>
-        <div className="esx-bar-right">
-          <select className="adx-select" value={actor} onChange={(e) => setActor(e.target.value)}>
-            <option value="">All actors</option>
-            {actors.map((x) => <option key={x}>{x}</option>)}
-          </select>
-          <input type="text" className="adx-search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
-          <button type="button" className="esx-btn-ghost" onClick={() => downloadCsv('audit-log.csv', ['Time', 'Actor', 'Action', 'Subject', 'Details'], rows.map((a) => [a.created_at, a.actor, a.action, a.subject, detailText(a.details)]))}>CSV</button>
-          <button type="button" className="esx-btn-ghost" onClick={audit.reload}>↻</button>
-        </div>
-      </div>
-      <section className="esx-card esx-grow">
-        <Loading state={audit} />
-        <div className="arx-table adx-table adx-wrap">
-          <table>
-            <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Subject</th><th>Details</th></tr></thead>
-            <tbody>
-              {rows.map((a) => (
-                <tr key={a.id}>
-                  <td className="adx-nowrap">{fmtTime(a.created_at)}</td>
-                  <td className="adx-nowrap">{a.actor}</td>
-                  <td className="adx-nowrap"><span className="esx-chip">{a.action.replace(/_/g, ' ')}</span></td>
-                  <td><code>{a.subject}</code></td>
-                  <td>{detailText(a.details)}</td>
-                </tr>
-              ))}
-              {!audit.loading && !rows.length && <tr><td colSpan={5} className="esx-muted">No entries match.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-        <p className="esx-muted esx-note adx-pad">Showing the latest {all.length} entries. Entries cannot be edited or deleted.</p>
-      </section>
-    </>
-  );
+  return <AuditLog />;
 }
 
 /* ------------------------------------------------------------------ */
 /* 13. System Settings                                                 */
 /* ------------------------------------------------------------------ */
+// PAGE-038: theme, server check and database update history live in components/SystemSettings.jsx.
 function SystemSection({ ctx }) {
-  const health = useApi('/api/health');
-  const setup = useApi('/api/workers/setup-info');
-  const gov = useApi('/api/enterprise/governance-security');
-  const h = health.data || {};
-  const migrations = (gov.data || {}).schema_migrations || [];
-  return (
-    <div className="adx-grid-2">
-      <div className="esx-col">
-        <section className="esx-card">
-          <div className="esx-head"><h3>Appearance</h3></div>
-          <div className="esx-body">
-            <div className="esx-seg adx-seg-wide">
-              <button type="button" className={ctx.theme !== 'dark' ? 'is-on' : ''} onClick={() => ctx.setTheme?.('light')}>Light</button>
-              <button type="button" className={ctx.theme === 'dark' ? 'is-on' : ''} onClick={() => ctx.setTheme?.('dark')}>Dark</button>
-            </div>
-            <p className="esx-muted esx-note">Saved in this browser.</p>
-          </div>
-        </section>
-        <section className="esx-card esx-grow">
-          <div className="esx-head"><h3>Server</h3><button type="button" className="esx-btn-ghost esx-head-action" onClick={() => { health.reload(); setup.reload(); }}>↻ Check</button></div>
-          <div className="esx-body">
-            <div className="adx-kv adx-kv-1">
-              <div><span>API</span>{health.error ? <span className="adx-bad">Not reachable</span> : h.status === 'ok' ? <span className="adx-ok">Running</span> : '…'}</div>
-              <div><span>Database</span>{h.status === 'ok' ? <span className="adx-ok">Connected ({h.database})</span> : health.error ? <span className="adx-bad">{health.error}</span> : '…'}</div>
-              <div><span>Scanners connected</span>{h.workers_online ?? '…'}</div>
-              <div><span>Server time</span>{h.time ? fmtTime(h.time) : '…'}</div>
-              <div><span>Server address</span><code>{setup.data?.saas_api_url || '—'}</code></div>
-              <div><span>Scanner token</span>{setup.data ? (setup.data.token_configured ? <span className="adx-ok">Set</span> : <span className="adx-bad">Not set — scanners cannot connect</span>) : '…'}</div>
-              <div><span>Scanner package</span>{setup.data ? (setup.data.bundle_ready ? <span className="adx-ok">Ready ({setup.data.bundle_files} files)</span> : <span className="adx-bad">Missing</span>) : '…'}</div>
-              <div><span>Signed in as</span>{ctx.username || 'admin'}</div>
-            </div>
-          </div>
-        </section>
-      </div>
-      <section className="esx-card">
-        <div className="esx-head"><h3>Database updates applied</h3><span className="esx-pill">{migrations.length}</span></div>
-        <Loading state={gov} />
-        <div className="arx-table adx-table adx-wrap">
-          <table>
-            <thead><tr><th>Version</th><th>What changed</th><th>Applied</th></tr></thead>
-            <tbody>{migrations.map((m) => <tr key={m.version}><td><code>{m.version}</code></td><td>{m.description}</td><td className="adx-nowrap">{fmtDate(m.applied_at)}</td></tr>)}</tbody>
-          </table>
-        </div>
-      </section>
-    </div>
-  );
+  return <SystemSettings ctx={ctx} />;
 }
 
 const RENDER = {

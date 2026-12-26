@@ -34,7 +34,10 @@ export async function apiFetch(path, options = {}) {
     window.dispatchEvent(new Event('zeno:unauthorized'));
   }
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    // The status lets callers tell an answering server with a failing part (e.g. 503) from one that is unreachable.
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
   }
   return data;
 }

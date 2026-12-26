@@ -1420,14 +1420,21 @@ export default function App() {
           />
         )}
 
-        {tab === 'methodology' && <MethodologyView onNavigate={navigate} />}
+        {tab === 'methodology' && <MethodologyView onNavigate={navigate} methodology={enterpriseDashboard?.methodology} dashboardLoad={dashboardLoad} />}
         {tab === 'documentation' && <DocumentationView />}
         {tab === 'support' && <SupportView workers={workers} scans={scans} onNavigate={navigate} />}
 
         {tab === 'user_guide' && (
           <UserGuideView
             enterpriseData={enterpriseDashboard}
+            dashboardLoad={dashboardLoad}
             workers={workers}
+            workersLoad={workersLoad}
+            savedScopes={savedScopes}
+            scopesLoad={scopesLoad}
+            scans={scans}
+            scansLoad={scansLoad}
+            hasOlderScans={hasOlderScans}
             onNavigate={navigate}
           />
         )}
@@ -1656,8 +1663,11 @@ export default function App() {
             savedScopes={savedScopes}
             scopesLoad={scopesLoad}
             scans={scans}
+            scansLoad={scansLoad}
+            hasOlderScans={hasOlderScans}
             assets={assets}
             workers={workers}
+            workersLoad={workersLoad}
             theme={theme}
             setTheme={setTheme}
             username={loginForm.username}
