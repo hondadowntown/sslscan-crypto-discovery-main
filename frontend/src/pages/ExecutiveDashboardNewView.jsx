@@ -19,6 +19,7 @@ import {
   portPopulation,
 } from './dashboardShared.jsx';
 import { requestCoverageList } from '../utils/portPopulation.js';
+import ExecutiveOverview from '../components/ExecutiveOverview.jsx';
 import '../stitch-dashboards.css';
 
 const ROW_LIMIT = 10;
@@ -186,6 +187,10 @@ export default function ExecutiveDashboardNewView({
         <button type="button" className="zd-btn-secondary" onClick={handleDownload}>Download report</button>
         <button type="button" className="zd-btn-primary" onClick={() => onNavigate?.('scan_jobs')}>Run scan</button>
       </PageHeader>
+
+      {/* Readiness overview first; the scan-level results below are unchanged. */}
+      <ExecutiveOverview data={enterpriseData} onNavigate={onNavigate} />
+      <h2 className="exo-section-h">Scan results</h2>
 
       <section className="zd-kpi-grid" aria-label="Summary">
         <StatTile
