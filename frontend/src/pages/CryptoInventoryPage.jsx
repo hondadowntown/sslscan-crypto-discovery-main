@@ -1,8 +1,9 @@
-import React, { useMemo, useRef } from 'react';
-import TablePagination from '../components/TablePagination.jsx';
+import React, { useMemo, useRef, useState } from 'react';
+import EnterpriseDataTable from '../components/EnterpriseDataTable.jsx';
+import RecordDrawer from '../components/RecordDrawer.jsx';
 import { TLS_STATE, isDeprecatedProto } from '../utils/cbomLibraryView.js';
 import {
-  HEALTH, HOST_CATEGORIES, VIEWS, buildHostsCsv, buildInventory, filterInventory, pageSlice, scopeSummary,
+  CERT_FIELDS, HEALTH, HOST_CATEGORIES, VIEWS, buildHostsCsv, buildInventory, certRecord, filterInventory, scopeSummary,
   summarizeInventory,
 } from '../utils/inventoryView.js';
 import MoreInfo from '../components/MoreInfo.jsx';
@@ -62,6 +63,79 @@ function TlsCell({ state, protocols }) {
   return (<><span className={`cbx-tls tone-${s.tone}`}>{s.label}</span><small className="cbx-hint">{s.hint}</small></>);
 }
 
+const portList = (ports) => (ports || []).map((p) => (typeof p === 'object' && p ? p.port : p));
+
+// Hosts: the five essential columns shown; the rest under Columns.
+const HOST_COLUMNS = [
+  { key: 'host', label: 'Host', sticky: true, render: (h) => {
+    const ports = portList(h.openPorts);
+    return (
+      <>
+        <strong>{h.host}</strong>
+        {h.name && <small>{h.name}</small>}
+        <small>
+          {h.category}
+          {h.rangeId && <> · found in range <code>{h.rangeId}</code></>}
+          {ports.length > 0 && ` · ports ${ports.slice(0, 4).join(', ')}${ports.length > 4 ? ` +${ports.length - 4}` : ''}`}
+        </small>
+      </>
+    );
+  } },
+  { key: 'application', label: 'Application · hosting', render: (h) => <>{h.application}<small>{h.hosting} · {h.environment}</small></> },
+  { key: 'tls', label: 'TLS', sortValue: (h) => `${h.tls} ${h.protocols.join(' ')}`, render: (h) => <TlsCell state={h.tls} protocols={h.protocols} /> },
+  { key: 'algos', label: 'Algorithms · certificate key', sortValue: (h) => h.algos.length, render: (h) => (
+    <>
+      {h.algos.length ? <code className="ivx-algos">{h.algos.join(', ')}</code> : <small className="cbx-hint">None recorded</small>}
+      <small>{h.certKeyLength ? `Certificate key ${h.certKeyLength}` : 'No certificate'}</small>
+    </>
+  ) },
+  { key: 'assessment', label: 'PQC · risk', render: (h) => (
+    <>
+      <span className={`cbom-assess-pill tone-${h.assessTone}`}>{h.assessment}</span>
+      {h.hasWeak && <small className="cbx-weak" title={h.weakTokens.join(', ')}>{h.weakTokens.length ? h.weakTokens.slice(0, 3).join(', ') + (h.weakTokens.length > 3 ? ` +${h.weakTokens.length - 3}` : '') : 'Deprecated protocol'}</small>}
+    </>
+  ) },
+  { key: 'category', label: 'Category', defaultHidden: true },
+  { key: 'environment', label: 'Environment', defaultHidden: true },
+  { key: 'openPorts', label: 'Open ports', defaultHidden: true, sortValue: (h) => portList(h.openPorts).length, render: (h) => portList(h.openPorts).join(', ') || '—' },
+  { key: 'rangeId', label: 'Found in range', defaultHidden: true, render: (h) => (h.rangeId ? <code>{h.rangeId}</code> : '—') },
+  { key: 'scanId', label: 'Scan ID', defaultHidden: true, render: (h) => (h.scanId ? <code>{h.scanId}</code> : '—') },
+];
+
+// Certificates: subject, key, expiry and hosts shown; the parts under Columns; every field in the drawer.
+const CERT_COLUMNS = [
+  { key: 'subject', label: 'Subject · issuer', sticky: true, render: (c) => (
+    <><strong className="ivx-wrap">{c.subject || 'Subject not recorded'}</strong><small className="ivx-wrap">Issuer: {c.issuer || 'not recorded'}</small>{c.serial && <small>Serial <code>{c.serial}</code></small>}</>
+  ) },
+  { key: 'pkAlg', label: 'Key · signature', render: (c) => (
+    <>
+      <code>{c.pkAlg || 'Key type not recorded'}{c.bits ? `-${c.bits}` : ''}</code>
+      <small>{c.sig || 'Signature not recorded'}</small>
+      {c.weakKey && <small className="cbx-weak">Weak key (RSA under 2048 bits)</small>}
+      {c.weakSig && <small className="cbx-weak">Weak signature</small>}
+    </>
+  ) },
+  { key: 'expiry', label: 'Expiry · trust', sortValue: (c) => { const t = Date.parse(c.expiry); return Number.isNaN(t) ? null : t; }, render: (c) => (
+    <>
+      {c.expiry || <span className="cbx-hint">Not recorded</span>}
+      {c.expired && <small className="cbx-weak">Expired</small>}
+      {c.selfSigned && <small>Self-signed</small>}
+    </>
+  ) },
+  { key: 'hostList', label: 'Presented by', sortValue: (c) => c.hostList.length, searchValue: (c) => c.hostList, render: (c) => (
+    <>
+      {c.hostList.slice(0, 3).map((k) => <code key={k} className="ivx-host">{k}</code>)}
+      {c.hostList.length > 3 && <small>+{c.hostList.length - 3} more</small>}
+      {c.appList.length > 0 && <small>{c.appList.join(', ')}</small>}
+    </>
+  ) },
+  { key: 'issuer', label: 'Issuer', defaultHidden: true, render: (c) => c.issuer || '—' },
+  { key: 'serial', label: 'Serial', defaultHidden: true, render: (c) => (c.serial ? <code>{c.serial}</code> : '—') },
+  { key: 'sig', label: 'Signature', defaultHidden: true, render: (c) => c.sig || '—' },
+  { key: 'selfSigned', label: 'Self-signed', defaultHidden: true, sortValue: (c) => (c.selfSigned ? 1 : 0), render: (c) => (c.selfSigned ? 'Yes' : 'No') },
+  { key: 'appList', label: 'Applications', defaultHidden: true, sortValue: (c) => c.appList.join(', '), render: (c) => c.appList.join(', ') || '—' },
+];
+
 function DetailLink({ tab, keyName, navigate, children }) {
   return (
     <a className="arx-link ivx-detail-link" href={`#/${tab}`} onClick={(e) => { e.preventDefault(); navigate(tab, keyName); }}>{children}</a>
@@ -95,8 +169,7 @@ export default function CryptoInventoryPage({ assets, assetsLoad = 'ok', inspect
   const setPage = (k) => (p) => setUi((prev) => ({ ...prev, page: { ...prev.page, [k]: p } }));
   const setSize = (k) => (s) => setUi((prev) => ({ ...prev, size: { ...prev.size, [k]: s }, page: { ...prev.page, [k]: 1 } }));
 
-  const hostsPage = pageSlice(f.hosts, ui.page.hosts, ui.size.hosts);
-  const certsPage = pageSlice(f.certs, ui.page.certs, ui.size.certs);
+  const [cert, setCert] = useState(null);
 
   const loading = assetsLoad === 'loading' && inv.hosts.length === 0;
   const failed = assetsLoad === 'error' && inv.hosts.length === 0;
@@ -207,56 +280,26 @@ export default function CryptoInventoryPage({ assets, assetsLoad = 'ok', inspect
         {ui.view === 'hosts' && (
           <div role="tabpanel" id="ivx-panel-hosts" aria-labelledby="ivx-tab-hosts" tabIndex={0} className="ivx-panel">
             <p className="cbx-hint">{f.hosts.length} of {plural(inv.hosts.length, 'host')}</p>
-            <div className="arx-table cbx-scroll" tabIndex={0} role="region" aria-label="Hosts and endpoints">
-              <table className="cbx-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Host</th>
-                    <th scope="col">Application · hosting</th>
-                    <th scope="col">TLS</th>
-                    <th scope="col">Algorithms · certificate key</th>
-                    <th scope="col">PQC · risk</th>
-                    <th scope="col"><span className="arx-sr">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {stateText || hostsPage.items.length === 0 ? (
-                    <tr><td colSpan={6} className="arx-empty" role={failed ? 'alert' : undefined}>{stateText || noMatch('hosts')}</td></tr>
-                  ) : hostsPage.items.map((h) => (
-                    <tr key={h.key}>
-                      <td>
-                        <strong>{h.host}</strong>
-                        {h.name && <small>{h.name}</small>}
-                        <small>
-                          {h.category}
-                          {h.rangeId && <> · found in range <code>{h.rangeId}</code></>}
-                          {h.openPorts.length > 0 && ` · ports ${h.openPorts.slice(0, 4).join(', ')}${h.openPorts.length > 4 ? ` +${h.openPorts.length - 4}` : ''}`}
-                        </small>
-                      </td>
-                      <td>{h.application}<small>{h.hosting} · {h.environment}</small></td>
-                      <td><TlsCell state={h.tls} protocols={h.protocols} /></td>
-                      <td>
-                        {h.algos.length ? <code className="ivx-algos">{h.algos.join(', ')}</code> : <small className="cbx-hint">None recorded</small>}
-                        <small>{h.certKeyLength ? `Certificate key ${h.certKeyLength}` : 'No certificate'}</small>
-                      </td>
-                      <td>
-                        <span className={`cbom-assess-pill tone-${h.assessTone}`}>{h.assessment}</span>
-                        {h.hasWeak && <small className="cbx-weak" title={h.weakTokens.join(', ')}>{h.weakTokens.length ? h.weakTokens.slice(0, 3).join(', ') + (h.weakTokens.length > 3 ? ` +${h.weakTokens.length - 3}` : '') : 'Deprecated protocol'}</small>}
-                      </td>
-                      <td className="cbx-actions">
-                        {h.scanId ? (
-                          <button type="button" className="rsx-add" aria-haspopup="dialog" data-inspect={h.scanId} aria-label={`Inspect scan ${h.scanId} for ${h.host}`} onClick={() => inspectScan(h.scanId)}>Inspect</button>
-                        ) : <small className="cbx-hint">No scan result yet</small>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {f.hosts.length > 0 && !stateText && (
-              <TablePagination page={hostsPage.page} totalPages={hostsPage.totalPages} total={f.hosts.length} pageSize={ui.size.hosts}
-                onPageChange={setPage('hosts')} onPageSizeChange={setSize('hosts')} />
-            )}
+            <EnterpriseDataTable
+              tableId="inventory-hosts"
+              title="Hosts and endpoints"
+              rows={f.hosts}
+              columns={HOST_COLUMNS}
+              searchable={false}
+              loading={loading}
+              error={failed ? stateText : ''}
+              emptyTitle={inv.hosts.length ? 'No hosts match these filters' : 'No scanned hosts yet'}
+              emptyDescription={inv.hosts.length ? 'Change or clear the filters above.' : 'Start a scan from Run Scan; its results appear here when it finishes.'}
+              defaultPageSize={10}
+              page={ui.page.hosts}
+              onPageChange={setPage('hosts')}
+              pageSize={ui.size.hosts}
+              onPageSizeChange={setSize('hosts')}
+              onRowClick={inspectScan ? (h) => { if (h.scanId) inspectScan(h.scanId); } : null}
+              rowAction={(h) => (h.scanId ? (
+                <button type="button" className="rsx-add" aria-haspopup="dialog" data-inspect={h.scanId} aria-label={`Inspect scan ${h.scanId} for ${h.host}`} onClick={() => inspectScan(h.scanId)}>Inspect</button>
+              ) : <small className="cbx-hint">No scan result yet</small>)}
+            />
             <p className="ivx-more">
               Every cryptographic component on these hosts (cipher suites, key exchanges, signatures, with claim type and confidence):{' '}
               <DetailLink tab="crypto_register" keyName="ci-register" navigate={navigate}>Cryptographic Asset Register</DetailLink>
@@ -267,49 +310,25 @@ export default function CryptoInventoryPage({ assets, assetsLoad = 'ok', inspect
         {ui.view === 'certs' && (
           <div role="tabpanel" id="ivx-panel-certs" aria-labelledby="ivx-tab-certs" tabIndex={0} className="ivx-panel">
             <p className="cbx-hint">{f.certs.length} of {plural(inv.certs.length, 'certificate')}, each counted once{active.length ? ', presented by hosts in scope' : ''}.</p>
-            <div className="arx-table cbx-scroll" tabIndex={0} role="region" aria-label="Certificates">
-              <table className="cbx-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Subject · issuer</th>
-                    <th scope="col">Key · signature</th>
-                    <th scope="col">Expiry · trust</th>
-                    <th scope="col">Presented by</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {stateText || certsPage.items.length === 0 ? (
-                    <tr><td colSpan={4} className="arx-empty" role={failed ? 'alert' : undefined}>
-                      {stateText || (inv.certs.length ? noMatch('certificates') : 'No certificates recorded. TLS certificates appear here after a scan of HTTPS/TLS services.')}
-                    </td></tr>
-                  ) : certsPage.items.map((c) => (
-                    <tr key={c.key}>
-                      <td><strong className="ivx-wrap">{c.subject || 'Subject not recorded'}</strong><small className="ivx-wrap">Issuer: {c.issuer || 'not recorded'}</small>{c.serial && <small>Serial <code>{c.serial}</code></small>}</td>
-                      <td>
-                        <code>{c.pkAlg || 'Key type not recorded'}{c.bits ? `-${c.bits}` : ''}</code>
-                        <small>{c.sig || 'Signature not recorded'}</small>
-                        {c.weakKey && <small className="cbx-weak">Weak key (RSA under 2048 bits)</small>}
-                        {c.weakSig && <small className="cbx-weak">Weak signature</small>}
-                      </td>
-                      <td>
-                        {c.expiry || <span className="cbx-hint">Not recorded</span>}
-                        {c.expired && <small className="cbx-weak">Expired</small>}
-                        {c.selfSigned && <small>Self-signed</small>}
-                      </td>
-                      <td>
-                        {c.hostList.slice(0, 3).map((k) => <code key={k} className="ivx-host">{k}</code>)}
-                        {c.hostList.length > 3 && <small>+{c.hostList.length - 3} more</small>}
-                        {c.appList.length > 0 && <small>{c.appList.join(', ')}</small>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {f.certs.length > 0 && !stateText && (
-              <TablePagination page={certsPage.page} totalPages={certsPage.totalPages} total={f.certs.length} pageSize={ui.size.certs}
-                onPageChange={setPage('certs')} onPageSizeChange={setSize('certs')} />
-            )}
+            <EnterpriseDataTable
+              tableId="inventory-certificates"
+              title="Certificates"
+              rows={f.certs}
+              columns={CERT_COLUMNS}
+              searchable={false}
+              loading={loading}
+              error={failed ? stateText : ''}
+              emptyTitle={inv.certs.length ? 'No certificates match these filters' : 'No certificates recorded'}
+              emptyDescription={inv.certs.length ? 'Change or clear the filters above.' : 'TLS certificates appear here after a scan of HTTPS/TLS services.'}
+              defaultPageSize={10}
+              page={ui.page.certs}
+              onPageChange={setPage('certs')}
+              pageSize={ui.size.certs}
+              onPageSizeChange={setSize('certs')}
+              onRowClick={(c) => setCert(c)}
+              rowLabel={(c) => c.subject || 'certificate'}
+              rowClassName={(c) => (cert && cert.key === c.key ? 'is-open' : '')}
+            />
             <p className="ivx-more">
               Chains, DER fingerprints, key reuse and expiry by report date:{' '}
               <DetailLink tab="certificate_inventory" keyName="ci-certs" navigate={navigate}>Certificate Inventory</DetailLink>
@@ -360,6 +379,11 @@ export default function CryptoInventoryPage({ assets, assetsLoad = 'ok', inspect
           </div>
         )}
       </section>
+
+      {cert && (
+        <RecordDrawer row={certRecord(cert)} raw={null} fields={CERT_FIELDS} title={cert.subject || 'Subject not recorded'}
+          kicker={`Certificate · presented by ${plural(cert.hostList.length, 'host')}`} onClose={() => setCert(null)} />
+      )}
     </div>
   );
 }

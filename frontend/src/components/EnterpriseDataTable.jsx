@@ -107,6 +107,14 @@ export default function EnterpriseDataTable({
   rowLabel = null, // (row) => text naming the row, for the Details button's accessible name
   exportColumns = null, // defaults to every column, shown or hidden
   searchable = true, // false when the page filters the rows itself (its counts must match the table)
+  // Optional, all backward compatible:
+  page: pageProp, // controlled page, when the page keeps it (e.g. across a tab switch)
+  onPageChange = null,
+  pageSize: pageSizeProp,
+  onPageSizeChange = null,
+  rowAction = null, // (row) => node: replaces the Details button in the last column
+  rowClassName = null, // (row) => class for the row, e.g. the one whose drawer is open
+  actionsLabel = 'Actions',
 }) {
   const colButtonRef = useRef(null);
   const colPanelRef = useRef(null);
@@ -116,8 +124,11 @@ export default function EnterpriseDataTable({
   const [filterValues, setFilterValues] = useState({});
   const [sortKey, setSortKey] = useState('');
   const [sortDir, setSortDir] = useState('asc');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(defaultPageSize);
+  const [pageState, setPageState] = useState(1);
+  const [pageSizeState, setPageSizeState] = useState(defaultPageSize);
+  const pageSize = pageSizeProp ?? pageSizeState;
+  const setPage = (p) => { if (pageProp === undefined) setPageState(p); onPageChange?.(p); };
+  const setPageSize = (sz) => { if (pageSizeProp === undefined) setPageSizeState(sz); onPageSizeChange?.(sz); };
   const [colMenuOpen, setColMenuOpen] = useState(false);
 
   const [hiddenCols, setHiddenCols] = useState(() => {
@@ -203,6 +214,10 @@ export default function EnterpriseDataTable({
       return String(va).localeCompare(String(vb), undefined, { numeric: true, sensitivity: 'base' }) * dir;
     });
   }, [filteredRows, sortKey, sortDir, columns]);
+
+  // Never past the last page: rows can shrink when the page filters them, or the API returns fewer.
+  const totalPages = Math.max(1, Math.ceil(sortedRows.length / pageSize));
+  const page = Math.min(pageProp ?? pageState, totalPages);
 
   const pagedRows = useMemo(() => {
     const start = (page - 1) * pageSize;
@@ -395,7 +410,7 @@ export default function EnterpriseDataTable({
                       </th>
                     );
                   })}
-                  {onRowClick && <th scope="col" className="ent-sticky-end"><span className="arx-sr">Actions</span></th>}
+                  {(onRowClick || rowAction) && <th scope="col" className="ent-sticky-end"><span className="arx-sr">{actionsLabel}</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -403,15 +418,17 @@ export default function EnterpriseDataTable({
                   <tr
                     // Index added: the API can return the same record twice, and keys must be unique.
                     key={`${row.id || row.implementation_id || row.observation_id || row.component_id || ''}#${(page - 1) * pageSize + idx}`}
-                    className={onRowClick ? 'ent-row-clickable' : undefined}
-                    onClick={onRowClick ? (e) => { if (!e.target.closest('button, a, input, select')) onRowClick(row); } : undefined}
+                    className={[onRowClick ? 'ent-row-clickable' : '', rowClassName ? rowClassName(row) || '' : ''].filter(Boolean).join(' ') || undefined}
+                    onClick={onRowClick ? (e) => { if (!e.target.closest('button, a, input, select, [role=menu]')) onRowClick(row); } : undefined}
                   >
                     {visibleColumns.map((col) => (
                       <td key={col.key} className={col.sticky ? 'ent-sticky' : undefined}>
                         {col.render ? col.render(row) : (row[col.key] ?? '—')}
                       </td>
                     ))}
-                    {onRowClick && (
+                    {rowAction ? (
+                      <td className="ent-sticky-end ent-row-actions">{rowAction(row)}</td>
+                    ) : onRowClick && (
                       <td className="ent-sticky-end">
                         <button type="button" className="rsx-add" aria-haspopup="dialog"
                           aria-label={rowLabel ? `Details for ${rowLabel(row)}` : 'Details'}
@@ -428,6 +445,7 @@ export default function EnterpriseDataTable({
 
           <TablePagination
             total={sortedRows.length}
+            totalPages={totalPages}
             page={page}
             pageSize={pageSize}
             pageSizeOptions={[...new Set([defaultPageSize, 10, 25, 50, 100])].sort((x, y) => x - y)}

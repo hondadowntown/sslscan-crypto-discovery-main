@@ -222,3 +222,34 @@ export function buildHostsCsv(hosts) {
   ].join('\n');
 }
 
+
+// Certificate details for the drawer: every field the inventory keeps, as plain values (the sets of
+// hosts, applications and scans become full lists, so nothing is cut to the three shown in the table).
+export const CERT_FIELDS = [
+  { key: 'subject', label: 'Subject', group: 'Certificate' },
+  { key: 'issuer', label: 'Issuer', group: 'Certificate' },
+  { key: 'serial', label: 'Serial', group: 'Certificate' },
+  { key: 'expiry', label: 'Valid until', group: 'Certificate' },
+  { key: 'key', label: 'Key', group: 'Key and signature' },
+  { key: 'signature', label: 'Signature algorithm', group: 'Key and signature' },
+  { key: 'flags', label: 'Findings', group: 'Key and signature' },
+  { key: 'hosts', label: 'Presented by', group: 'Where it is used' },
+  { key: 'applications', label: 'Applications', group: 'Where it is used' },
+  { key: 'scans', label: 'Seen in scans', group: 'Where it is used' },
+];
+
+export function certRecord(c) {
+  const flags = [c.expired && 'Expired', c.weakKey && 'Weak key (RSA under 2048 bits)', c.weakSig && 'Weak signature', c.selfSigned && 'Self-signed'].filter(Boolean);
+  return {
+    subject: c.subject || '',
+    issuer: c.issuer || '',
+    serial: c.serial || '',
+    expiry: c.expiry || '',
+    key: c.pkAlg ? `${c.pkAlg}${c.bits ? `-${c.bits}` : ''}` : (c.bits ? `${c.bits} bits` : ''),
+    signature: c.sig || '',
+    flags: flags.length ? flags.join(' · ') : 'None found',
+    hosts: (c.hostList || []).join(', '),
+    applications: (c.appList || []).join(', '),
+    scans: (c.scanList || []).join(', '),
+  };
+}

@@ -341,3 +341,9 @@ main.ux-std .pg-btn:not(.active) { background: var(--ux-surface); border-color: 
 main.ux-std .prx-rules { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.5; color: var(--ux-muted); }
 main.ux-std .prx-rules li + li { margin-top: 4px; }
 main.ux-std .prx-rules strong { color: var(--ux-text); font-weight: 600; }
+
+/* Run Scan saved scopes: neutral tag and meta text reach 4.5:1 (were 4.18 and 4.45 in light). */
+main.ux-std .arx-tag:not([class*="arx-tag-"]),
+main.ux-std .arx-scope-meta { color: #475569; }
+[data-theme="dark"] main.ux-std .arx-scope-meta { color: var(--ux-muted); }
+[data-theme="dark"] main.ux-std .arx-tag:not([class*="arx-tag-"]) { color: var(--ux-text); }

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { apiDownload } from '../api.js';
-import TablePagination, { usePagination } from '../components/TablePagination.jsx';
+import EnterpriseDataTable from '../components/EnterpriseDataTable.jsx';
 import {
   ASSESSMENTS, CATEGORIES, CATEGORY_LABEL, TLS_STATE, buildAssetRow, buildCsv, discoveredHostRow,
   filterAssets, filterSummary, isDeprecatedProto, summarize,
@@ -30,6 +30,46 @@ function TlsCell({ state, protocols }) {
     </>
   );
 }
+
+const portList = (ports) => (ports || []).map((p) => (typeof p === 'object' && p ? p.port : p));
+const dash = (v) => (v && v !== '-' ? v : '—');
+
+// Asset register columns. The first five are shown by default; the others are under Columns.
+const REGISTER_COLUMNS = [
+  { key: 'name', label: 'Asset', sticky: true, searchValue: (r) => `${r.name} ${r.target}`, render: (r) => {
+    const ports = portList(r.openPorts);
+    return (
+      <>
+        <strong>{r.name}</strong>
+        <small><code>{r.target}</code></small>
+        <small>
+          <span className={`cbx-kind kind-${r.kind}`}>{r.kind === 'range' ? `Range · ${plural(r.liveHosts, 'host')}` : 'Host'}</span>
+          {r.kind === 'host' && ` ${r.category}`}
+          {ports.length > 0 && ` · ports ${ports.slice(0, 4).join(', ')}${ports.length > 4 ? ` +${ports.length - 4}` : ''}`}
+        </small>
+      </>
+    );
+  } },
+  { key: 'application', label: 'Application · hosting', render: (r) => <>{r.application}<small>{r.source} · {r.environment}</small></> },
+  { key: 'tls', label: 'TLS', sortValue: (r) => `${r.tls} ${r.protocols.join(' ')}`, exportValue: (r) => (r.protocols.length ? r.protocols.join('; ') : TLS_STATE[r.tls]?.label), render: (r) => <TlsCell state={r.tls} protocols={r.protocols} /> },
+  { key: 'assessment', label: 'PQC · risk', render: (r) => (
+    <>
+      <span className={`cbom-assess-pill tone-${r.assessTone}`}>{r.assessment}</span>
+      {r.hasWeak && <small className="cbx-weak" title={r.weakTokens.join(', ')}>{r.weakTokens.length ? plural(r.weakTokens.length, 'weak algorithm') : 'Deprecated protocol'}</small>}
+    </>
+  ) },
+  { key: 'lastObserved', label: 'Evidence', sortValue: (r) => r.lastObserved || null, render: (r) => (r.latestScanId
+    ? <><code>{r.latestScanId}</code><small>{fmtDay(r.lastObserved)}{r.certCount ? ` · ${plural(r.certCount, 'certificate')}` : ''}</small></>
+    : <small className="cbx-hint">No scan result yet</small>) },
+  { key: 'category', label: 'Category', defaultHidden: true },
+  { key: 'environment', label: 'Environment', defaultHidden: true },
+  { key: 'openPorts', label: 'Open ports', defaultHidden: true, sortValue: (r) => portList(r.openPorts).length, exportValue: (r) => portList(r.openPorts), render: (r) => dash(portList(r.openPorts).join(', ')) },
+  { key: 'keyExchange', label: 'Key exchange', defaultHidden: true, render: (r) => dash(r.keyExchange) },
+  { key: 'signatureAlgo', label: 'Signature', defaultHidden: true, render: (r) => dash(r.signatureAlgo) },
+  { key: 'certIssuer', label: 'Certificate issuer', defaultHidden: true, render: (r) => dash(r.certIssuer) },
+  { key: 'certExpiry', label: 'Certificate expiry', defaultHidden: true, render: (r) => dash(r.certExpiry) },
+  { key: 'latestScanId', label: 'Scan ID', defaultHidden: true, render: (r) => (r.latestScanId ? <code>{r.latestScanId}</code> : '—') },
+];
 
 // Row details: the asset's cryptographic primitives, certificate, weaknesses and scan evidence.
 function EvidenceDrawer({ row, rows, onClose, inspectScan, download }) {
@@ -172,14 +212,15 @@ export default function AssetsPage({ assets, assetsLoad = 'ok', setMessage, insp
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rows, categoryFilter, sourceFilter, assessFilter, riskFilter, search],
   );
-  const paged = usePagination(filtered, 10);
   const active = filterSummary(filters);
   const openRow = openId ? rows.find((r) => r.id === openId) : null;
 
-  const set = (fn) => (v) => { fn(v); paged.setPage(1); };
-  const reset = () => { setSearch(''); setCategoryFilter('ALL'); setSourceFilter('ALL'); setAssessFilter('ALL'); setRiskFilter('ALL'); paged.setPage(1); };
+  // A filter change starts the register again from its first page.
+  const [regPage, setRegPage] = useState(1);
+  const set = (fn) => (v) => { fn(v); setRegPage(1); };
+  const reset = () => { setRegPage(1); setSearch(''); setCategoryFilter('ALL'); setSourceFilter('ALL'); setAssessFilter('ALL'); setRiskFilter('ALL'); };
   const download = (path, name) => apiDownload(path, name).catch((err) => setMessage({ type: 'error', text: err.message }));
-  const openDetails = (r, e) => { opener.current = e?.currentTarget || null; setOpenId(r.id); };
+  const openDetails = (r, e) => { opener.current = e?.currentTarget || document.activeElement || null; setOpenId(r.id); };
   const closeDetails = () => { setOpenId(null); setTimeout(() => opener.current?.focus(), 0); };
 
   const exportCsv = () => {
@@ -295,59 +336,33 @@ export default function AssetsPage({ assets, assetsLoad = 'ok', setMessage, insp
           </span>
           {active.length > 0 && <button type="button" className="arx-link esx-head-action" onClick={reset}>Clear filters</button>}
         </div>
-        <div className="arx-table cbx-scroll" tabIndex={0} role="region" aria-labelledby="cbx-reg-title">
-          <table className="cbx-table">
-            <thead>
-              <tr>
-                <th scope="col">Asset</th>
-                <th scope="col">Application · hosting</th>
-                <th scope="col">TLS</th>
-                <th scope="col">PQC · risk</th>
-                <th scope="col">Evidence</th>
-                <th scope="col"><span className="arx-sr">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {paged.pageItems.length === 0 || loading || failed ? (
-                <tr><td colSpan={6} className="arx-empty" role={failed ? 'alert' : undefined}>
-                  {emptyText}
-                  {active.length > 0 && rows.length > 0 && <> <button type="button" className="arx-link" onClick={reset}>Clear filters</button></>}
-                </td></tr>
-              ) : paged.pageItems.map((r) => (
-                <tr key={r.id} className={openId === r.id ? 'is-open' : undefined}>
-                  <td>
-                    <strong>{r.name}</strong>
-                    <small><code>{r.target}</code></small>
-                    <small>
-                      <span className={`cbx-kind kind-${r.kind}`}>{r.kind === 'range' ? `Range · ${plural(r.liveHosts, 'host')}` : 'Host'}</span>
-                      {r.kind === 'host' && ` ${r.category}`}
-                      {r.openPorts.length > 0 && ` · ports ${r.openPorts.slice(0, 4).join(', ')}${r.openPorts.length > 4 ? ` +${r.openPorts.length - 4}` : ''}`}
-                    </small>
-                  </td>
-                  <td>{r.application}<small>{r.source} · {r.environment}</small></td>
-                  <td><TlsCell state={r.tls} protocols={r.protocols} /></td>
-                  <td>
-                    <span className={`cbom-assess-pill tone-${r.assessTone}`}>{r.assessment}</span>
-                    {r.hasWeak && <small className="cbx-weak" title={r.weakTokens.join(', ')}>{r.weakTokens.length ? plural(r.weakTokens.length, 'weak algorithm') : 'Deprecated protocol'}</small>}
-                  </td>
-                  <td>
-                    {r.latestScanId ? <><code>{r.latestScanId}</code><small>{fmtDay(r.lastObserved)}{r.certCount ? ` · ${plural(r.certCount, 'certificate')}` : ''}</small></> : <small className="cbx-hint">No scan result yet</small>}
-                  </td>
-                  <td className="cbx-actions">
-                    <button type="button" className="rsx-add" aria-haspopup="dialog" aria-label={`Details for ${r.name} (${r.target})`} onClick={(e) => openDetails(r, e)}>Details</button>
-                    {r.latestScanId && (
-                      <button type="button" className="arx-link" aria-label={`Open scan ${r.latestScanId} for ${r.target}`} onClick={() => inspectScan(r.latestScanId)}>Evidence</button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {filtered.length > 0 && (
-          <TablePagination page={paged.page} totalPages={paged.totalPages} total={paged.total} pageSize={paged.pageSize}
-            onPageChange={paged.setPage} onPageSizeChange={paged.setPageSize} />
-        )}
+        <EnterpriseDataTable
+          tableId="cbom-asset-register"
+          title="Asset register"
+          rows={filtered}
+          columns={REGISTER_COLUMNS}
+          searchable={false}
+          loading={loading}
+          error={failed ? 'Assets could not be loaded. Reload the page to try again.' : ''}
+          emptyTitle={rows.length === 0 ? 'No scanned assets yet' : 'No assets match these filters'}
+          emptyDescription={rows.length === 0 ? 'Start a scan from Run Scan; its results appear here when it finishes.' : 'Change or clear the filters above.'}
+          defaultPageSize={10}
+          page={regPage}
+          onPageChange={setRegPage}
+          onRowClick={(r) => openDetails(r)}
+          rowClassName={(r) => (openId === r.id ? 'is-open' : '')}
+          rowAction={(r) => (
+            <span className="cbx-actions">
+              <button type="button" className="rsx-add" aria-haspopup="dialog" aria-label={`Details for ${r.name} (${r.target})`} onClick={(e) => openDetails(r, e)}>Details</button>
+              {r.latestScanId && (
+                <ActionMenu label="More" ariaLabel={`More actions for ${r.name} (${r.target})`} items={[
+                  { id: 'evidence', label: 'Open scan evidence', onSelect: () => inspectScan(r.latestScanId) },
+                  ...(r.inCbom ? [{ id: 'cbom', label: 'Download scan CBOM 1.7', onSelect: () => download(`/api/scans/${encodeURIComponent(r.latestScanId)}/cbom?version=1.7&download=1`, `cbom-${r.latestScanId}-1.7.json`) }] : []),
+                ]} />
+              )}
+            </span>
+          )}
+        />
       </section>
 
       {openRow && <EvidenceDrawer row={openRow} rows={rows} onClose={closeDetails} inspectScan={inspectScan} download={download} />}

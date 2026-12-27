@@ -3,7 +3,6 @@
 // the same port definition as the Executive and Assessment Coverage dashboards.
 import React, { useMemo, useRef, useState } from 'react';
 import { formatEvidenceUtc, sevBadge } from '../utils/uiHelpers.js';
-import TablePagination, { usePagination } from '../components/TablePagination.jsx';
 import EnterpriseDataTable from '../components/EnterpriseDataTable.jsx';
 import RecordDrawer from '../components/RecordDrawer.jsx';
 import { checkSsh, checkTls, isSsh, isTls } from './dashboardShared.jsx';
@@ -108,6 +107,18 @@ function PortEvidence({ host, inspectScan, onInspect }) {
   );
 }
 
+// Scanner runs behind the coverage: the evidence columns shown, timing under Columns.
+const runTarget = (s) => (s.port > 0 ? `${s.host}:${s.port}` : s.host);
+const RUN_COLUMNS = [
+  { key: 'id', label: 'Scan ID', sticky: true, render: (s) => <code className="hist-id-chip">{s.id}</code> },
+  { key: 'host', label: 'Target', sortValue: runTarget, searchValue: runTarget, exportValue: runTarget, render: (s) => <strong className="ov-cell-strong">{runTarget(s)}</strong> },
+  { key: 'status', label: 'Status', render: (s) => <span className={sevBadge(s.status)}>{s.status}</span> },
+  { key: 'worker_id', label: 'Worker', render: (s) => (s.worker_id ? <span className="hist-worker-chip">{s.worker_id}</span> : <span className="muted">—</span>) },
+  { key: 'duration_seconds', label: 'Duration', render: (s) => (s.duration_seconds != null ? <span className="hist-dur-chip">{s.duration_seconds}s</span> : <span className="muted">—</span>) },
+  { key: 'created_at', label: 'Created', defaultHidden: true, render: (s) => (s.created_at ? formatEvidenceUtc(s.created_at) : '—') },
+  { key: 'completed_at', label: 'Finished', defaultHidden: true, render: (s) => (s.completed_at ? formatEvidenceUtc(s.completed_at) : '—') },
+];
+
 export default function AnalyticsPage({ enterpriseData, scans = [], inspectScan, loading = false, loadError = false, via = '' }) {
   const [state, setState] = useState('ALL');
   const [q, setQ] = useState('');
@@ -123,7 +134,6 @@ export default function AnalyticsPage({ enterpriseData, scans = [], inspectScan,
   const adoption = useMemo(() => protocolAdoption(hosts), [hosts]);
   const ready = !loading && !loadError;
   const errorText = loadError ? 'Coverage data could not be loaded. Reload the page to try again.' : '';
-  const scansPaged = usePagination(scans, 10);
   const plainOnChecked = hosts.filter((h) => h.state === 'assessed' && h.plaintext_ports.length).length;
   const observations = (enterpriseData?.crypto_register?.endpoint_observations || []).length;
 
@@ -285,24 +295,17 @@ export default function AnalyticsPage({ enterpriseData, scans = [], inspectScan,
       {scans.length > 0 && (
         <section className="esx-card cbx-card" aria-labelledby="cvx-runs-title">
           <div className="esx-head"><h2 id="cvx-runs-title">Scan evidence runs</h2><span className="cbx-hint">{scans.length} scanner runs behind the coverage above</span></div>
-          <div className="table cbom-table-wrap">
-            <table>
-              <thead><tr><th scope="col">Scan ID</th><th scope="col">Target</th><th scope="col">Status</th><th scope="col">Worker</th><th scope="col">Duration</th><th scope="col">Evidence</th></tr></thead>
-              <tbody>
-                {scansPaged.pageItems.map((s) => (
-                  <tr key={s.id}>
-                    <td><code className="hist-id-chip">{s.id}</code></td>
-                    <td><strong className="ov-cell-strong">{s.port > 0 ? `${s.host}:${s.port}` : s.host}</strong></td>
-                    <td><span className={sevBadge(s.status)}>{s.status}</span></td>
-                    <td>{s.worker_id ? <span className="hist-worker-chip">{s.worker_id}</span> : <span className="muted">—</span>}</td>
-                    <td>{s.duration_seconds != null ? <span className="hist-dur-chip">{s.duration_seconds}s</span> : <span className="muted">—</span>}</td>
-                    <td>{inspectScan ? <button type="button" className="esx-btn-ghost" onClick={() => inspectScan(s.id)}>View evidence<span className="arx-sr"> for scan {s.id}</span></button> : <span className="muted">—</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <TablePagination page={scansPaged.page} totalPages={scansPaged.totalPages} total={scansPaged.total} pageSize={scansPaged.pageSize} onPageChange={scansPaged.setPage} onPageSizeChange={scansPaged.setPageSize} />
+          <EnterpriseDataTable
+            tableId="coverage-scan-runs"
+            title="Scan evidence runs"
+            rows={scans}
+            columns={RUN_COLUMNS}
+            filters={[{ key: 'status', label: 'Status' }, { key: 'worker_id', label: 'Worker' }]}
+            defaultPageSize={10}
+            exportFilename="zeno-scan-evidence-runs.csv"
+            onRowClick={inspectScan ? (s) => inspectScan(s.id) : null}
+            rowAction={inspectScan ? (s) => <button type="button" className="esx-btn-ghost" onClick={() => inspectScan(s.id)}>View evidence<span className="arx-sr"> for scan {s.id}</span></button> : null}
+          />
         </section>
       )}
 
