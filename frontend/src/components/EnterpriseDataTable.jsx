@@ -26,7 +26,8 @@ export function SemanticBadge({ status, children, title }) {
     raw.includes('p1 immediate') ||
     raw === 'high' ||
     raw.includes('high (shor') ||
-    raw.includes('quantum vulnerable')
+    raw.includes('quantum vulnerable') ||
+    raw === 'error'
   ) {
     cls = 'sem-red';
   } else if (
@@ -56,7 +57,8 @@ export function SemanticBadge({ status, children, title }) {
     raw === 'valid' ||
     raw === 'schema_valid' ||
     raw === 'confirmed_tls' ||
-    raw === 'confirmed_ssh'
+    raw === 'confirmed_ssh' ||
+    raw === 'success'
   ) {
     cls = 'sem-green';
   } else if (

@@ -23,7 +23,39 @@ export const TRUST_STATES = {
   self_signed: { label: 'Self-signed', tone: 'warning', note: 'Issued by itself; no certificate authority vouches for it.' },
   ca_issued_observed: { label: 'CA-issued (chain not validated)', tone: 'info', note: 'Issued by another certificate; the chain was not checked against a trust store.' },
   unverified_chain: { label: 'Unknown', tone: 'unknown', note: 'The issuer could not be confirmed from the captured data.' },
+  trusted_chain: { label: 'Trusted chain', tone: 'success', note: 'The chain the server sent was checked against the scanner\'s trust store and is trusted.' },
+  untrusted_chain: { label: 'Not trusted', tone: 'error', note: 'The chain the server sent was checked against the scanner\'s trust store and is not trusted.' },
 };
+
+// Revocation status from the scanner's OCSP / CRL check of the server certificate.
+export const REVOCATION_STATES = {
+  good: { label: 'Not revoked', tone: 'success', note: 'A signed OCSP answer or CRL says the certificate is not revoked.' },
+  revoked: { label: 'Revoked', tone: 'error', note: 'The OCSP responder or the CRL lists this certificate as revoked.' },
+  unknown: { label: 'Unknown', tone: 'unknown', note: 'The OCSP / CRL check gave no signed answer.' },
+  not_listed: { label: 'No OCSP / CRL', tone: 'unknown', note: 'The certificate names no OCSP responder or CRL, so revocation cannot be checked.' },
+};
+
+const SOURCE_TEXT = {
+  good: 'not revoked', revoked: 'revoked', unknown: 'unknown', not_listed: 'not listed in the certificate',
+  not_checked: 'not checked', error: 'no answer',
+};
+
+export function revocationOf(c) {
+  if (!c?.revocation_status) return { label: 'Not checked', tone: 'unknown', note: 'No chain / revocation check for this certificate (intermediate, or scanned before this check existed).' };
+  return REVOCATION_STATES[c.revocation_status] || { label: String(c.revocation_status), tone: 'unknown', note: '' };
+}
+
+// "OCSP: not revoked (signed answer) · CRL: no answer (timed out)"
+export function revocationDetail(c) {
+  const k = c?.chain_check;
+  if (!k) return '';
+  const part = (name, x, signedKey) => {
+    if (!x?.status) return '';
+    const signed = x.status === 'good' || x.status === 'revoked' ? (x[signedKey] ? ' (signed answer)' : ' (signature not verified)') : '';
+    return `${name}: ${SOURCE_TEXT[x.status] || x.status}${signed}${x.error ? ` (${x.error})` : ''}${x.revoked_at ? ` on ${x.revoked_at}` : ''}`;
+  };
+  return [part('OCSP', k.ocsp, 'response_verified'), part('CRL', k.crl, 'signature_verified')].filter(Boolean).join(' · ');
+}
 
 export const BASIS = {
   report: {
@@ -83,6 +115,7 @@ export function certRows(items) {
     ...c,
     date_state: DATE_STATES[dateState(c)].label,
     trust_label: trustOf(c).label,
+    revocation_label: revocationOf(c).label,
     key_label: keyLabel(c),
     identity_label: c.fingerprint_verified ? 'DER verified' : 'Provisional ID',
   }));
@@ -126,6 +159,13 @@ export const CERT_FIELDS = [
   { key: 'trust_label', label: 'Trust', group: 'Trust and chain' },
   { key: 'trust_status', label: 'Trust (API value)', group: 'Trust and chain' },
   { key: 'self_signed', label: 'Self-signed', group: 'Trust and chain', format: (v) => (v ? 'Yes' : 'No') },
+  { key: 'chain_verify_error', label: 'Why not trusted', group: 'Trust and chain' },
+  { key: 'revocation_label', label: 'Revocation', group: 'Trust and chain' },
+  { key: 'chain_check', label: 'OCSP / CRL', group: 'Trust and chain', format: (v, r) => revocationDetail(r) },
+  { key: 'chain_checked_at', label: 'Chain checked at', group: 'Trust and chain', format: dt },
+  { key: 'revocation_status', label: 'Revocation (API value)', group: 'Trust and chain' },
+  { key: 'ocsp_status', label: 'OCSP (API value)', group: 'Trust and chain' },
+  { key: 'crl_status', label: 'CRL (API value)', group: 'Trust and chain' },
   { key: 'chain_role', label: 'Chain role', group: 'Trust and chain' },
   { key: 'chain_peers', label: 'Captured chain', group: 'Trust and chain', format: (v) => (Array.isArray(v) && v.length ? `${v.length} ${v.length === 1 ? 'certificate' : 'certificates'} (shown below)` : '') },
   { key: 'date_state', label: 'Date status', group: 'Validity' },
@@ -157,4 +197,4 @@ export const CERT_FIELDS = [
   { key: 'associated_applications', label: 'Applications', group: 'Where it is used' },
   { key: 'associated_applications_count', label: 'Application count', group: 'Where it is used' },
 ];
-export const CERT_DEFAULT_COLUMNS = ['subject', 'date_state', 'not_valid_after_iso', 'trust_label', 'key_label', 'quantum_status', 'associated_endpoints_count'];
+export const CERT_DEFAULT_COLUMNS = ['subject', 'date_state', 'not_valid_after_iso', 'trust_label', 'revocation_label', 'key_label', 'quantum_status', 'associated_endpoints_count'];

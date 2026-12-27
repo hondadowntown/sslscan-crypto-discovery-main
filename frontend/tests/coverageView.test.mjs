@@ -85,3 +85,19 @@ test('Coverage page: one heading, two graphics, confirmation before a scan', () 
   assert.match(cov, /Queue scan<\/button>/);
   assert.doesNotMatch(cov, /application: s\.application_name/);
 });
+
+test('RDP without TLS shows the scanner reason, not a generic handshake failure', async () => {
+  const { buildSync } = await import('esbuild');
+  const out = buildSync({
+    entryPoints: [new URL('../src/pages/dashboardShared.jsx', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')],
+    bundle: true, write: false, format: 'esm', platform: 'node', jsx: 'automatic', logLevel: 'silent',
+  });
+  const mod = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);
+  const svc = (limitations) => ({ crypto_status: 'failed_handshake', limitations });
+  assert.equal(
+    mod.uncheckedReason(svc('RDP: the server does not allow TLS: only Standard RDP Security (RC4-based legacy encryption)')),
+    'RDP: The server does not allow TLS: only Standard RDP Security (RC4-based legacy encryption)',
+  );
+  assert.equal(mod.uncheckedReason(svc('Could not open a connection to host')), 'Connection failed during the scan, scan again');
+  assert.equal(mod.uncheckedReason(svc('handshake failure')), 'TLS handshake failed');
+});

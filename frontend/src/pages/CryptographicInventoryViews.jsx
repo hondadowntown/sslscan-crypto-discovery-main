@@ -10,7 +10,7 @@ import {
   ALGORITHM_DEFAULT_COLUMNS, ALGORITHM_FIELDS, EVIDENCE_TYPE_LABELS, algorithmStats, countByGroup, evidenceFor, filterAlgorithms, groupsOf, rowsInGroup, valueOptions, zeroGroupNote,
 } from '../utils/algorithmView.js';
 import {
-  BASIS, CERT_DEFAULT_COLUMNS, CERT_FIELDS, DATE_STATES, basisChanges, certRows, certSummary, chainOf, dateState, daysText, invalidDateReason, trustOf, utcDate,
+  BASIS, CERT_DEFAULT_COLUMNS, CERT_FIELDS, DATE_STATES, basisChanges, certRows, certSummary, chainOf, dateState, daysText, invalidDateReason, revocationDetail, revocationOf, trustOf, utcDate,
 } from '../utils/certificateView.js';
 import {
   KEY_MATERIAL_DEFAULT_COLUMNS, KEY_MATERIAL_FIELDS, PUBLIC_KEY_DEFAULT_COLUMNS, PUBLIC_KEY_FIELDS, ROLE_NOTES, keyMaterialRows, keySummary, publicKeyRows, shortFp,
@@ -483,7 +483,14 @@ function certColumns() {
     not_valid_after_iso: { render: (r) => utcDate(r.not_valid_after_iso) || r.raw_not_valid_after || '—', exportValue: (r) => r.not_valid_after_iso || '' },
     not_valid_before_iso: { render: (r) => utcDate(r.not_valid_before_iso) || r.raw_not_valid_before || '—', exportValue: (r) => r.not_valid_before_iso || '' },
     date_basis_iso: { render: (r) => utcDate(r.date_basis_iso) },
-    trust_label: { label: 'Trust', render: (r) => <SemanticBadge status={trustOf(r).tone} title={trustOf(r).note}>{r.trust_label}</SemanticBadge> },
+    trust_label: {
+      label: 'Trust',
+      render: (r) => (<><SemanticBadge status={trustOf(r).tone} title={trustOf(r).note}>{r.trust_label}</SemanticBadge>{r.chain_verify_error && <small className="rgx-sub">{r.chain_verify_error}</small>}</>),
+    },
+    revocation_label: {
+      label: 'Revocation',
+      render: (r) => <SemanticBadge status={revocationOf(r).tone} title={revocationDetail(r) || revocationOf(r).note}>{r.revocation_label}</SemanticBadge>,
+    },
     quantum_status: { render: (r) => <SemanticBadge status={r.quantum_status}>{r.quantum_status}</SemanticBadge> },
     classical_status: { render: (r) => <SemanticBadge status={r.classical_status}>{r.classical_status}</SemanticBadge> },
     der_sha256: { render: (r) => (r.der_sha256 ? <code title={r.der_sha256}>{r.der_sha256.slice(0, 16)}…</code> : '—') },
@@ -576,7 +583,13 @@ export function CertificateInventoryView({ enterpriseData, loading, loadError = 
             <div><dt>Certificates</dt><dd>{stats.total}</dd><small>{stats.verified} with a verified DER fingerprint</small></div>
             <div><dt>Expired or invalid dates</dt><dd>{(d.expired || 0) + (d.invalid_dates || 0)}</dd><small>{d.expired || 0} expired · {d.invalid_dates || 0} invalid dates{d.not_yet_valid ? ` · ${d.not_yet_valid} not yet valid` : ''}</small></div>
             <div><dt>Expiring soon</dt><dd>{d.expiring || 0}</dd><small>{d.in_validity || 0} within validity · {d.dates_unknown || 0} dates unknown</small></div>
-            <div><dt>Self-signed</dt><dd>{stats.trust.self_signed || 0}</dd><small>{stats.trust.ca_issued_observed || 0} CA-issued (chain not validated) · {stats.trust.unverified_chain || 0} unknown{reusedKeys ? ` · ${reusedKeys} public key reused` : ''}</small></div>
+            <div><dt>Self-signed</dt><dd>{stats.trust.self_signed || 0}</dd><small>{[
+              stats.trust.trusted_chain ? `${stats.trust.trusted_chain} trusted chain` : '',
+              stats.trust.untrusted_chain ? `${stats.trust.untrusted_chain} not trusted` : '',
+              `${stats.trust.ca_issued_observed || 0} CA-issued (chain not validated)`,
+              `${stats.trust.unverified_chain || 0} unknown`,
+              reusedKeys ? `${reusedKeys} public key reused` : '',
+            ].filter(Boolean).join(' · ')}</small></div>
           </dl>
         )}
       </section>
@@ -621,6 +634,7 @@ export function CertificateInventoryView({ enterpriseData, loading, loadError = 
             filters={[
               { key: 'date_state', label: 'Date status' },
               { key: 'trust_label', label: 'Trust' },
+              { key: 'revocation_label', label: 'Revocation' },
               { key: 'key_label', label: 'Public key' },
             ]}
             onRowClick={(r) => setSelectedId(r.id)}
@@ -636,7 +650,8 @@ export function CertificateInventoryView({ enterpriseData, loading, loadError = 
             <h3 id="cex-why-title">How the date status was set</h3>
             <p className="cbx-hint">
               {dateState(selected) === 'invalid_dates' ? invalidDateReason(selected) : dateState(selected) === 'dates_unknown' ? 'No usable end date was captured, so validity cannot be judged.' : `${daysText(selected)} (${utcDate(selected.date_basis_iso)}).`}
-              {' '}Trust: {trustOf(selected).note}
+              {' '}Trust: {trustOf(selected).note}{selected.chain_verify_error ? ` (${selected.chain_verify_error})` : ''}
+              {' '}Revocation: {revocationOf(selected).note}{revocationDetail(selected) ? ` ${revocationDetail(selected)}.` : ''}
             </p>
           </section>
           <CertificateChain cert={selected} />

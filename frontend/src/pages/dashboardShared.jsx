@@ -100,6 +100,8 @@ export function uncheckedReason(svc) {
     case 'unsupported_protocol':
       return `${String(svc.detected_protocol || 'This service').toUpperCase()} does not use direct TLS`;
     case 'failed_handshake':
+      // The scanner's own reason when the RDP server refuses TLS (legacy RDP security only).
+      if (/^RDP: /.test(svc.limitations || '')) return String(svc.limitations).replace(/^RDP: t/, 'RDP: T');
       return /could not open a connection|timed out/i.test(svc.limitations || '')
         ? 'Connection failed during the scan, scan again'
         : 'TLS handshake failed';

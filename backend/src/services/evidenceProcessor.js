@@ -37,6 +37,29 @@ function safeJson(val, fallback = null) {
   }
 }
 
+// Chain / revocation result from the scanner's leaf check, flattened for the certificate inventory.
+// Values are only what the scanner reported; a missing check leaves every field null.
+export function chainCheckFields(check) {
+  if (!check) {
+    return { revocation_status: null, chain_verify_error: null, ocsp_status: null, crl_status: null, chain_checked_at: null, chain_check: null };
+  }
+  const ocsp = check.ocsp || {};
+  const crl = check.crl || {};
+  return {
+    revocation_status: check.revocation || null,
+    chain_verify_error: check.trusted === false ? (check.verify_error || 'not trusted') : null,
+    ocsp_status: ocsp.status || null,
+    crl_status: crl.status || null,
+    chain_checked_at: check.checked_at || null,
+    chain_check: {
+      trusted: typeof check.trusted === 'boolean' ? check.trusted : null,
+      chain_length: Number.isFinite(check.chain_length) ? check.chain_length : null,
+      ocsp: { status: ocsp.status || null, url: ocsp.url || null, response_verified: ocsp.response_verified ?? null, revoked_at: ocsp.revoked_at || null, error: ocsp.error || null },
+      crl: { status: crl.status || null, url: crl.url || null, signature_verified: crl.signature_verified ?? null, stale: crl.stale ?? null, error: crl.error || null },
+    },
+  };
+}
+
 const PORT_PROTOCOL_HEURISTICS = {
   21: { proto: 'ftp', plaintext: true, label: 'FTP' },
   22: { proto: 'ssh', ssh: true, label: 'SSH' },
@@ -1241,11 +1264,19 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
           });
         }
 
-        const trustStatus = cid.selfSigned
-          ? 'self_signed'
-          : cid.fingerprintVerified
-            ? 'ca_issued_observed'
-            : 'unverified_chain';
+        // The scanner reports chain position (0 = the server's own certificate) and, for the leaf,
+        // the result of the chain / OCSP / CRL check. Older results have neither: fall back to list order.
+        const chainRole = Number.isInteger(rawCert.chain_position)
+          ? (rawCert.chain_position === 0 ? 'leaf' : cid.selfSigned ? 'root' : 'intermediate')
+          : (idx === 0 ? 'leaf' : cid.selfSigned ? 'root' : 'intermediate');
+        const chainCheck = rawCert.chain_check && typeof rawCert.chain_check === 'object' ? rawCert.chain_check : null;
+        const trustStatus = chainCheck && typeof chainCheck.trusted === 'boolean'
+          ? (chainCheck.trusted ? 'trusted_chain' : cid.selfSigned ? 'self_signed' : 'untrusted_chain')
+          : cid.selfSigned
+            ? 'self_signed'
+            : cid.fingerprintVerified
+              ? 'ca_issued_observed'
+              : 'unverified_chain';
 
         if (!certificatesMap.has(cid.canonicalId)) {
           certificatesMap.set(cid.canonicalId, {
@@ -1279,12 +1310,17 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
             associated_services: new Set(),
             associated_endpoints: new Set(),
             associated_applications: new Set(),
-            chain_role: idx === 0 ? 'leaf' : cid.selfSigned ? 'root' : 'intermediate',
+            chain_role: chainRole,
             chain_peers: [],
+            ...chainCheckFields(chainCheck),
           });
         }
 
         const certEntry = certificatesMap.get(cid.canonicalId);
+        // The same certificate seen first in an older result: take the chain check from this one.
+        if (chainCheck && !certEntry.chain_checked_at) {
+          Object.assign(certEntry, chainCheckFields(chainCheck), { trust_status: trustStatus });
+        }
         certEntry.associated_assets.add(assetRow.id);
         certEntry.associated_services.add(primaryTlsSvc.id);
         certEntry.associated_endpoints.add(primaryTlsSvc.endpoint);
@@ -1340,7 +1376,7 @@ export function computeAnalyticsFromDataset(dataset = {}, options = {}) {
           id: cid.canonicalId,
           subject: cid.subject,
           issuer: cid.issuer,
-          role: idx === 0 ? 'leaf' : cid.selfSigned ? 'root' : 'intermediate',
+          role: chainRole,
           pk: `${cid.pkAlg || '?'}${cid.pkBits ? `-${cid.pkBits}` : ''}`,
           sig: cid.sigAlg || '?',
           validity_status: valEval.validity_status,

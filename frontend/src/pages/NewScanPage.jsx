@@ -86,6 +86,8 @@ const LOGIN_TYPE_HINT = {
 const NETWORK_CHECKS = [
   { name: 'TLS / SSL / SSH', desc: 'Protocol versions, every cipher suite per version, key-exchange groups, SSH algorithms' },
   { name: 'Certificates', desc: 'Server certificate: key type and size, signature, expiry, self-signed' },
+  { name: 'Certificate chain and revocation', desc: 'Whether the chain the server sends is trusted, and the OCSP / CRL status of its certificate' },
+  { name: 'RDP (port 3389)', desc: 'Security layer the server picks (TLS, NLA or legacy RDP security), then TLS versions, ciphers and certificate' },
   { name: 'Post-quantum', desc: 'ML-KEM hybrid or pure key exchange (TLS, SSH), ML-DSA certificates' },
   { name: 'Known TLS weaknesses', desc: 'Heartbleed, insecure renegotiation, TLS compression' },
   { name: 'STARTTLS', desc: 'Mail, LDAP, FTP, XMPP, MySQL, PostgreSQL: whether TLS is offered and what it uses' },
@@ -127,8 +129,6 @@ const ACCESS_CHECKS = [
   { name: 'Cloud services', how: 'The scanner calls the provider\'s read-only API (AWS, Azure, Google Cloud) and lists load balancer TLS policies, certificates and key settings.', needs: 'Cloud account ID, region and a read-only API key' },
   { name: 'Software & libraries', how: 'The scanner opens the code, build or container image and lists crypto libraries, their versions and certificates inside.', needs: 'Path to source code, build or container image' },
   { name: 'PKI / KMS / HSM', how: 'The scanner reads the CA or key vault: key types and sizes, signing algorithms and expiry dates.', needs: 'CA or key-vault endpoint and read-only access' },
-  { name: 'Certificate chain and revocation', how: 'The scanner builds the full chain from what the server sends and checks it against OCSP and the CRL.', needs: 'Nothing extra: network only' },
-  { name: 'RDP TLS (port 3389)', how: 'The scanner runs a TLS handshake on port 3389, the same way it reads HTTPS today.', needs: 'Nothing extra: network only' },
 ];
 
 function countCidrs(raw) {
