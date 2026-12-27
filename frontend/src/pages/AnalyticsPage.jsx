@@ -10,6 +10,7 @@ import { checkSsh, checkTls, isSsh, isTls } from './dashboardShared.jsx';
 import {
   HOST_STATES, STATE_ORDER, HOST_FIELDS, buildHosts, drawerRecord, filterHosts, protocolAdoption, shorten, stateCounts,
 } from '../utils/hostCoverageView.js';
+import MoreInfo from '../components/MoreInfo.jsx';
 
 const STATE_TONE = { assessed: 'checked', plaintext: 'plain', unknown: 'unknown', no_ports: 'none' };
 const BUCKET_LABEL = { checked: 'TLS/SSH read', plain: 'plaintext', unchecked: 'not checked' };
@@ -185,9 +186,6 @@ export default function AnalyticsPage({ enterpriseData, scans = [], inspectScan,
       )}
       <section className="esx-card cbx-intro" aria-labelledby="cvx-sum-title">
         <div className="esx-head"><h2 id="cvx-sum-title">Coverage summary</h2><span className="cbx-hint">One row per host, from the latest analysed scan results</span></div>
-        <p className="cbx-lead">
-          Each host has one state. <strong>Encryption checked</strong>: TLS or SSH was read. <strong>Plaintext only</strong>: every open port answered without encryption, so it is known to be unencrypted. <strong>Not assessed (unknown)</strong>: nothing could be checked, so the state is unknown, not plaintext. <strong>No open ports found</strong>: scanned, nothing answered.
-        </p>
         {!ready ? <p className="cbx-hint" role={loadError ? 'alert' : 'status'}>{loadError ? errorText : 'Loading coverage…'}</p> : (
           <>
             <dl className="cbx-stats cvx-stats">
@@ -202,6 +200,11 @@ export default function AnalyticsPage({ enterpriseData, scans = [], inspectScan,
             {STATE_ORDER.reduce((n, s) => n + counts[s], 0) !== hosts.length && <p className="cbx-hint rgx-note" role="note">The states do not add up to the host total; the data has a host with an unknown state.</p>}
           </>
         )}
+        <MoreInfo id="coverage-summary">
+          <p className="cbx-lead">
+            Each host has one state. <strong>Encryption checked</strong>: TLS or SSH was read. <strong>Plaintext only</strong>: every open port answered without encryption, so it is known to be unencrypted. <strong>Not assessed (unknown)</strong>: nothing could be checked, so the state is unknown, not plaintext. <strong>No open ports found</strong>: scanned, nothing answered.
+          </p>
+        </MoreInfo>
       </section>
 
       <section className="esx-card cbx-card ivx-card" aria-label="Per-host coverage">
@@ -232,7 +235,7 @@ export default function AnalyticsPage({ enterpriseData, scans = [], inspectScan,
           <EnterpriseDataTable
             tableId="coverage-hosts-v2"
             title={tabLabel(state)}
-            subtitle="Ports: ✓ TLS/SSH read, ! plaintext, ? not checked. Select a row for every port's raw evidence."
+            subtitle="Ports: ✓ TLS/SSH read, ! plaintext, ? not checked."
             rows={rows}
             columns={cols}
             searchable={false}
@@ -293,7 +296,7 @@ export default function AnalyticsPage({ enterpriseData, scans = [], inspectScan,
                     <td><span className={sevBadge(s.status)}>{s.status}</span></td>
                     <td>{s.worker_id ? <span className="hist-worker-chip">{s.worker_id}</span> : <span className="muted">—</span>}</td>
                     <td>{s.duration_seconds != null ? <span className="hist-dur-chip">{s.duration_seconds}s</span> : <span className="muted">—</span>}</td>
-                    <td>{inspectScan ? <button type="button" className="cbom-act-btn primary" onClick={() => inspectScan(s.id)}>View evidence<span className="arx-sr"> for scan {s.id}</span></button> : <span className="muted">—</span>}</td>
+                    <td>{inspectScan ? <button type="button" className="esx-btn-ghost" onClick={() => inspectScan(s.id)}>View evidence<span className="arx-sr"> for scan {s.id}</span></button> : <span className="muted">—</span>}</td>
                   </tr>
                 ))}
               </tbody>

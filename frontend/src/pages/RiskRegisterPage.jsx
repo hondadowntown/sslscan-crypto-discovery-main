@@ -7,6 +7,8 @@ import {
   ACTIONS, FILTER_DEFAULTS, RISK_FIELDS, SEVERITY_ORDER, STATES,
   actionsFor, drawerRecord, facetCounts, filterRisks, riskRows, sortRisks, summary,
 } from '../utils/riskRegisterView.js';
+import MoreInfo from '../components/MoreInfo.jsx';
+import ActionMenu from '../components/ActionMenu.jsx';
 
 // PAGE-019 Quantum Risk Register. Rows come from GET /api/risk/register. A state change goes
 // through the existing treatment workflow (App.updateTreatment -> POST /api/risk/treatment), which
@@ -67,13 +69,15 @@ export default function RiskRegisterPage({ risks = [], loading = false, loadErro
       if (!acts.length) return <span className="cbx-hint">Not changed here (state “{r.state}”)</span>;
       return (
         <span className="rrx-actions" data-risk-actions={r.id}>
-          {acts.map((a) => (
-            <button key={a} type="button" className={a === 'resolve' ? 'esx-btn-primary rrx-act' : 'esx-btn-ghost rrx-act'} aria-haspopup="dialog"
-              aria-label={`${ACTIONS[a].verb}: ${r.title} on ${r.asset_id}`}
-              onClick={(e) => flow.open(r, a, e.currentTarget)}>
-              {ACTIONS[a].label}
+          {acts.length === 1 ? (
+            <button type="button" className="esx-btn-ghost rrx-act" aria-haspopup="dialog" aria-label={`${ACTIONS[acts[0]].verb}: ${r.title} on ${r.asset_id}`}
+              onClick={(e) => flow.open(r, acts[0], e.currentTarget)}>
+              {ACTIONS[acts[0]].label}
             </button>
-          ))}
+          ) : (
+            <ActionMenu label="Change state" ariaLabel={`Change state: ${r.title} on ${r.asset_id}`}
+              items={acts.map((a) => ({ id: a, label: ACTIONS[a].label, dialog: true, onSelect: (trigger) => flow.open(r, a, trigger) }))} />
+          )}
         </span>
       );
     } },
@@ -95,9 +99,6 @@ export default function RiskRegisterPage({ risks = [], loading = false, loadErro
     <div className="esx esx-define arx-page cbx-page ivx-page rgx-page rrx-page">
       <section className="esx-card cbx-intro" aria-labelledby="rrx-sum-title">
         <div className="esx-head"><h2 id="rrx-sum-title">Register summary</h2><span className="cbx-hint">One row per finding the rules raised on an asset</span></div>
-        <p className="cbx-lead">
-          A risk is <strong>open</strong> until treatment starts. <strong>Seen in latest scan</strong> means the most recent scan of the asset still found it; <strong>not seen</strong> means that scan did not find it again, so it is not counted as an open, current risk. A state change asks for confirmation, is checked by the server against your role and is written to the audit log.
-        </p>
         {!ready ? <p className="cbx-hint" role={loadError ? 'alert' : 'status'}>{loadError ? errorText : 'Loading the risk register…'}</p> : (
           <dl className="cbx-stats rrx-stats">
             <div><dt>Risks</dt><dd>{sum.total}</dd><small>{sum.critical} critical · {sum.high} high</small></div>
@@ -108,7 +109,12 @@ export default function RiskRegisterPage({ risks = [], loading = false, loadErro
             <div><dt>Quantum channel</dt><dd>{sum.quantum}</dd><small>{sum.quantumDerived ? `${sum.quantumDerived} from the rule ID family` : 'All recorded by the rule'}</small></div>
           </dl>
         )}
-        {ready && onNavigate && <p className="cbx-hint rrx-audit">Every state change is listed in <button type="button" className="rrx-link" onClick={() => onNavigate('audit_logs')}>Audit Logs</button>, with the user and time.</p>}
+        <MoreInfo id="risk-summary">
+          <p className="cbx-lead">
+            A risk is <strong>open</strong> until treatment starts. <strong>Seen in latest scan</strong> means the most recent scan of the asset still found it; <strong>not seen</strong> means that scan did not find it again, so it is not counted as an open, current risk. A state change asks for confirmation, is checked by the server against your role and is written to the audit log.
+          </p>
+          {ready && onNavigate && <p className="cbx-hint rrx-audit">Every state change is listed in <button type="button" className="rrx-link" onClick={() => onNavigate('audit_logs')}>Audit Logs</button>, with the user and time.</p>}
+        </MoreInfo>
       </section>
 
       <section className="esx-card cbx-card ivx-card" aria-label="Risks">
@@ -161,7 +167,7 @@ export default function RiskRegisterPage({ risks = [], loading = false, loadErro
           <EnterpriseDataTable
             tableId="risk-register-v2"
             title={f.severity === 'ALL' ? 'All risks' : `${f.severity} risks`}
-            subtitle="Most severe first. Select a row for the evidence, the standards cited and the treatment record."
+            subtitle="Most severe first."
             rows={rows}
             columns={columns}
             exportColumns={exportColumns}

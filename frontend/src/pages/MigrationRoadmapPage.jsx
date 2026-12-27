@@ -10,6 +10,8 @@ import {
 import {
   BACKLOG_FILTERS, WAVE_EXPORT_COLUMNS, WAVE_IDS, backlogFacets, backlogRows, filterBacklog, progressOf, verificationOf as verification, waveById, waveCounts, waveSummaries,
 } from '../utils/roadmapView.js';
+import MoreInfo from '../components/MoreInfo.jsx';
+import ActionMenu from '../components/ActionMenu.jsx';
 
 // PAGE-021 Migration Roadmap. Overview: one card per wave, counted from the backlog below, so a
 // wave's total is the number of its backlog rows. Backlog: the risk register (GET /api/risk/register),
@@ -95,13 +97,15 @@ export default function MigrationRoadmapPage({ risks = [], loading = false, load
       if (!acts.length) return <span className="cbx-hint">Not changed here (state “{r.state}”)</span>;
       return (
         <span className="rrx-actions" data-risk-actions={r.id}>
-          {acts.map((a) => (
-            <button key={a} type="button" className={a === 'resolve' ? 'esx-btn-primary rrx-act' : 'esx-btn-ghost rrx-act'} aria-haspopup="dialog"
-              aria-label={`${ACTIONS[a].verb}: ${r.title} on ${r.asset_id}`}
-              onClick={(e) => flow.open(r, a, e.currentTarget)}>
-              {ACTIONS[a].label}
+          {acts.length === 1 ? (
+            <button type="button" className="esx-btn-ghost rrx-act" aria-haspopup="dialog" aria-label={`${ACTIONS[acts[0]].verb}: ${r.title} on ${r.asset_id}`}
+              onClick={(e) => flow.open(r, acts[0], e.currentTarget)}>
+              {ACTIONS[acts[0]].label}
             </button>
-          ))}
+          ) : (
+            <ActionMenu label="Change treatment" ariaLabel={`Change treatment: ${r.title} on ${r.asset_id}`}
+              items={acts.map((a) => ({ id: a, label: ACTIONS[a].label, dialog: true, onSelect: (trigger) => flow.open(r, a, trigger) }))} />
+          )}
         </span>
       );
     } },
@@ -119,9 +123,6 @@ export default function MigrationRoadmapPage({ risks = [], loading = false, load
     <div className="esx esx-define arx-page cbx-page ivx-page rgx-page rrx-page mrx-page">
       <section className="esx-card cbx-intro" aria-labelledby="mrx-sum-title">
         <div className="esx-head"><h2 id="mrx-sum-title">Roadmap overview</h2><span className="cbx-hint">Built from the risk register: one backlog item per risk</span></div>
-        <p className="cbx-lead">
-          Each risk is placed in one of the three migration waves the task builder uses, by its channel and rule ID (the rule is on each wave and each row). A wave's total is the number of its backlog items below. Progress has two bases: <strong>treated</strong> is the state people set in the register; <strong>verified</strong> counts only resolved risks that the latest scan of the host no longer finds. Looking at this page or filtering it changes nothing and starts no scan.
-        </p>
         {!ready ? <p className="cbx-hint" role={loadError ? 'alert' : 'status'}>{loadError ? errorText : 'Loading the risk register…'}</p> : (
           <dl className="cbx-stats">
             <div><dt>Backlog items</dt><dd>{overall.total}</dd><small>{overall.assets} hosts · {overall.critical} critical</small></div>
@@ -132,12 +133,17 @@ export default function MigrationRoadmapPage({ risks = [], loading = false, load
         )}
         {ready && (
           <div className="mrx-overview-foot">
-            <p className="cbx-hint">The server also keeps migration tasks (owner, dependencies, validation tests), but no API sends them to this page yet, so the waves here are worked out from the register with the same rule.</p>
             <button type="button" className="ent-btn-secondary" disabled={!all.length} onClick={() => exportRowsCsv('zeno-pqc-migration-roadmap.csv', WAVE_EXPORT_COLUMNS, waves)}>
               Export wave summary CSV ({waves.length} waves)
             </button>
           </div>
         )}
+        <MoreInfo id="roadmap-summary">
+          <p className="cbx-lead">
+            Each risk is placed in one of the three migration waves the task builder uses, by its channel and rule ID (the rule is on each wave and each row). A wave's total is the number of its backlog items below. Progress has two bases: <strong>treated</strong> is the state people set in the register; <strong>verified</strong> counts only resolved risks that the latest scan of the host no longer finds. Looking at this page or filtering it changes nothing and starts no scan.
+          </p>
+          <p className="cbx-hint">The server also keeps migration tasks (owner, dependencies, validation tests), but no API sends them to this page yet, so the waves here are worked out from the register with the same rule.</p>
+        </MoreInfo>
       </section>
 
       {ready && (
@@ -150,10 +156,12 @@ export default function MigrationRoadmapPage({ risks = [], loading = false, load
                   <h3 id={`mrx-w-${w.id}`}>{w.name}</h3>
                 </div>
                 <p className="mrx-wave-count"><strong>{w.total}</strong> backlog items · {w.assets} hosts{w.critical ? ` · ${w.critical} critical` : ''}</p>
-                <dl className="mrx-wave-dl">
-                  <div><dt>Criteria</dt><dd>{w.criteria}</dd></div>
-                  <div><dt>Dependencies</dt><dd>{w.dependencies}</dd></div>
-                </dl>
+                <MoreInfo id={`roadmap-wave-${w.id}`} summary="Criteria and dependencies" className="mrx-wave-more">
+                  <dl className="mrx-wave-dl">
+                    <div><dt>Criteria</dt><dd>{w.criteria}</dd></div>
+                    <div><dt>Dependencies</dt><dd>{w.dependencies}</dd></div>
+                  </dl>
+                </MoreInfo>
                 <Bar value={w.resolved} total={w.total} label="Treated" tone="treated" />
                 <Bar value={w.verified} total={w.total} label="Verified by latest scan" tone="verified" />
                 {w.stillSeen > 0 && <p className="rrx-flag mrx-still">{w.stillSeen} resolved but still seen in latest scan</p>}
@@ -220,7 +228,7 @@ export default function MigrationRoadmapPage({ risks = [], loading = false, load
           <EnterpriseDataTable
             tableId="migration-backlog-v2"
             title={f.wave === 'ALL' ? 'All backlog items' : waveById(f.wave).name}
-            subtitle="By wave, then most severe first. Select a row for the evidence and the treatment record."
+            subtitle="By wave, then most severe first."
             rows={rows}
             columns={columns}
             exportColumns={exportColumns}

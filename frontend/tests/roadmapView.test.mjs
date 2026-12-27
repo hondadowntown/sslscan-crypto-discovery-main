@@ -104,7 +104,9 @@ test('page wiring: no hardcoded horizons or vendors, confirmed transitions, tabs
   for (const bad of ['Netgear', '0–30d', '9–18m', 'assignRiskWave', 'extractFlatHosts', 'eng-hero']) assert.ok(!src.includes(bad), bad);
   assert.match(src, /<TreatmentDialog [^>]*note=\{START_NOTE\}/);
   assert.match(src, /does not deploy a fix/);
-  assert.match(src, /flow\.open\(r, a, e\.currentTarget\)/);
+  // Every state change opens the confirmation dialog: a single action from its button, several from the row's menu.
+  assert.match(src, /onClick=\{\(e\) => flow\.open\(r, acts\[0\], e\.currentTarget\)\}/);
+  assert.match(src, /onSelect: \(trigger\) => flow\.open\(r, a, trigger\)/);
   assert.ok(!/updateTreatment\(/.test(src), 'the page never calls updateTreatment itself; only the confirmed dialog does');
   assert.ok(!/useEffect/.test(src), 'nothing runs on load or on filter change');
   assert.match(src, /role="tablist"/);

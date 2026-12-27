@@ -7,6 +7,7 @@ import RecordDrawer from '../components/RecordDrawer.jsx';
 import {
   TABS, applicationRows, areaRows, eligibility, exposureDistribution, lifetimePrerequisite, loadTab, priorityDistribution, saveTab, sourceLine,
 } from '../utils/pqcReadinessView.js';
+import MoreInfo from '../components/MoreInfo.jsx';
 
 const ss = typeof sessionStorage === 'undefined' ? null : sessionStorage;
 const GATE_MARK = { true: ['✓', 'met'], false: ['✗', 'not met'], null: ['?', 'cannot be checked'] };
@@ -171,13 +172,15 @@ export default function QuantumReadinessPage({ enterpriseData, loading = false, 
                 ) : <p className="cbx-hint">No PQC check data in the results.</p>}
               </div>
             </div>
-            <dl className="pqx-source" aria-label="Data sources and score version">
-              <div><dt>Methodology</dt><dd>{src.version || 'Not recorded'}</dd></div>
-              <div><dt>Rules version</dt><dd>{src.ruleset || 'Not recorded'}</dd></div>
-              <div><dt>Latest evidence</dt><dd>{src.evidenceAt || 'None yet'}</dd></div>
-              <div><dt>Date basis</dt><dd>{src.basis === 'observation' ? 'Observation date' : src.basis === 'report' ? `Report date (${src.reportAt || '—'})` : 'Not recorded'}</dd></div>
-              <div><dt>Sources</dt><dd>TLS/SSH scans, certificates, PQC checks, application settings, risk register</dd></div>
-            </dl>
+            <MoreInfo id="readiness-sources" summary="Methodology and data sources" className="pqx-source-more">
+              <dl className="pqx-source" aria-label="Data sources and score version">
+                <div><dt>Methodology</dt><dd>{src.version || 'Not recorded'}</dd></div>
+                <div><dt>Rules version</dt><dd>{src.ruleset || 'Not recorded'}</dd></div>
+                <div><dt>Latest evidence</dt><dd>{src.evidenceAt || 'None yet'}</dd></div>
+                <div><dt>Date basis</dt><dd>{src.basis === 'observation' ? 'Observation date' : src.basis === 'report' ? `Report date (${src.reportAt || '—'})` : 'Not recorded'}</dd></div>
+                <div><dt>Sources</dt><dd>TLS/SSH scans, certificates, PQC checks, application settings, risk register</dd></div>
+              </dl>
+            </MoreInfo>
           </>
         )}
       </section>
@@ -196,7 +199,7 @@ export default function QuantumReadinessPage({ enterpriseData, loading = false, 
         </div>
 
         <div role="tabpanel" id="pqx-panel-overview" aria-labelledby="pqx-tab-overview" className="ivx-panel" hidden={tab !== 'overview'}>
-          <p className="cbx-hint pqx-purpose">Each area is scored from 0 to 100 only when there is enough evidence. Worst first; areas that are not scored come last with the reason.</p>
+          <p className="cbx-hint pqx-purpose">Each area is scored 0–100 only with enough evidence. Worst first; unscored areas come last, with the reason.</p>
           {!ready ? <p className="cbx-hint">{loadError ? errorText : 'Loading…'}</p> : areas.length === 0 ? <p className="arx-empty" role="status">No readiness areas in the results yet. They appear after a scan finishes and its evidence is processed.</p> : (
             <ul className="pqx-areas">
               {areas.map((a) => (

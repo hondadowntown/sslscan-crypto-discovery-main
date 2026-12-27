@@ -1,0 +1,343 @@
+/* ==========================================================================
+   ZENO UI STANDARD: DISCOVER / DIAGNOSE / DESIGN / DRIVE
+   One set of rules for typography, spacing, cards, card headers, tables, buttons,
+   status indicators and colour on the pages of these four modules. App.jsx adds
+   `ux-std` to <main> only on those pages, so DEFINE, the Overview dashboards,
+   Administration and Help keep their own look. Everything here uses the
+   existing ZENO colours; no data, markup or behaviour changes.
+   ========================================================================== */
+
+main.ux-std {
+  /* Colour */
+  --ux-surface: #ffffff;
+  --ux-subtle: #f8fafc;
+  --ux-line: #e2e8f0;
+  --ux-line-strong: #cbd5e1;
+  --ux-ink: #0f172a;      /* headings, values */
+  --ux-text: #334155;     /* body text */
+  --ux-muted: #64748b;    /* hints, labels */
+  --ux-accent: #1e40af;   /* links, selected state */
+  --ux-ok: #047857;
+  --ux-warn: #b45309;
+  --ux-bad: #b91c1c;
+  --ux-info: #1d4ed8;
+  --ux-neutral: #475569;
+  /* Shape and rhythm */
+  --ux-radius: 12px;
+  --ux-radius-sm: 8px;
+  --ux-pad: 16px;
+  --ux-gap: 16px;
+}
+[data-theme="dark"] main.ux-std {
+  --ux-surface: #111827;
+  --ux-subtle: #0f172a;
+  --ux-line: #273449;
+  --ux-line-strong: #334155;
+  --ux-ink: #f1f5f9;
+  --ux-text: #cbd5e1;
+  --ux-muted: #94a3b8;
+  --ux-accent: #93c5fd;
+  --ux-ok: #6ee7b7;
+  --ux-warn: #fcd34d;
+  --ux-bad: #fca5a5;
+  --ux-info: #93c5fd;
+  --ux-neutral: #cbd5e1;
+}
+
+/* ---- Page rhythm: one gap between the blocks of a page ---- */
+main.ux-std > .esx,
+main.ux-std > div > .esx { gap: var(--ux-gap); }
+
+/* ---- Cards: one border, one radius, no shadow ---- */
+main.ux-std :is(.esx-card, .esx-bar) {
+  background: var(--ux-surface);
+  border: 1px solid var(--ux-line);
+  border-radius: var(--ux-radius);
+  box-shadow: none;
+}
+/* A table card on its own looks like any other card. */
+main.ux-std .ent-table-card {
+  background: var(--ux-surface);
+  border: 1px solid var(--ux-line);
+  border-radius: var(--ux-radius);
+  box-shadow: none;
+  padding: var(--ux-pad);
+  margin-bottom: 0;
+}
+/* A table inside a card does not draw a second card around it. */
+main.ux-std :is(.esx-card, .rgx-panel, .ivx-panel) .ent-table-card {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+}
+/* Placed straight in a card (no padded panel around it), the table keeps the card's side padding. */
+main.ux-std .esx-card > .ent-table-card { padding: 12px var(--ux-pad) var(--ux-pad); }
+
+/* Tiles inside a card (lifecycle stages, report exports, sign-off steps) are grouped
+   by spacing and a soft background instead of a second border. */
+main.ux-std :is(.prx-stages, .prx-exports) { padding: 12px var(--ux-pad) var(--ux-pad); gap: 12px; }
+main.ux-std :is(.prx-stage, .prx-export, .vpx-step) {
+  border: 0;
+  border-radius: var(--ux-radius-sm);
+  background: var(--ux-subtle);
+  padding: 14px;
+}
+/* A tile heading takes only its own height (it used to stretch and push the details down). */
+main.ux-std .prx-export h3 { flex: none; }
+
+/* ---- Card header ---- */
+main.ux-std .esx-head {
+  padding: 14px var(--ux-pad);
+  border-bottom: 1px solid var(--ux-line);
+  column-gap: 10px;
+}
+main.ux-std :is(.esx-head h2, .esx-head h3, .ent-table-title, h2.dgx-h) {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: 0;
+  color: var(--ux-ink);
+}
+/* Headings inside a card body (one level below the card header). */
+main.ux-std .esx-card :is(h3, h4):not(.esx-head h3) {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0;
+  color: var(--ux-ink);
+}
+
+/* ---- Text ---- */
+main.ux-std .cbx-hint,
+main.ux-std .ent-table-subtitle { font-size: 12px; color: var(--ux-muted); }
+main.ux-std .cbx-lead {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ux-text);
+  max-width: 80ch;
+}
+
+/* ---- Redundant headings ----
+   A table title that repeats the card header above it, or the selected tab, is
+   kept for screen readers only. Its subtitle stays visible. */
+main.ux-std .esx-card:has(> .esx-head) .ent-table-title,
+main.ux-std .esx-card:has(.ivx-tabbar) .ent-table-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- Summary figures: no box around each figure ---- */
+main.ux-std .cbx-stats { gap: 12px; }
+main.ux-std .cbx-stats > div {
+  border: 0;
+  border-radius: var(--ux-radius-sm);
+  background: var(--ux-subtle);
+  padding: 12px 14px;
+}
+main.ux-std .cbx-stats dt {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--ux-muted);
+}
+main.ux-std .cbx-stats dd {
+  margin: 4px 0 2px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ux-ink);
+}
+main.ux-std .cbx-stats small { font-size: 12px; color: var(--ux-muted); }
+/* Status of a figure: a thin left bar in the status colour. */
+main.ux-std .cbx-stats > :is(.trx-stat-good, .vpx-stat-pass) { box-shadow: inset 3px 0 0 var(--ux-ok); border-left: 0; }
+main.ux-std .cbx-stats > :is(.trx-stat-low, .vpx-stat-fail, .rrx-stat-open) { box-shadow: inset 3px 0 0 var(--ux-bad); border-left: 0; }
+main.ux-std .cbx-stats .is-warn dd { color: var(--ux-bad); }
+
+/* ---- Tables: one header style, one cell rhythm ---- */
+main.ux-std :is(.ent-table, .arx-table table, .pqx-table) { font-size: 13px; }
+main.ux-std :is(.ent-table th, .arx-table th, .pqx-table th) {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--ux-muted);
+  background: var(--ux-subtle);
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--ux-line);
+}
+main.ux-std :is(.ent-table td, .arx-table td, .pqx-table td) {
+  font-size: 13px;
+  padding: 9px 12px;
+  border-bottom-color: var(--ux-line);
+}
+main.ux-std .ent-table-scroll { border-color: var(--ux-line); border-radius: var(--ux-radius-sm); }
+main.ux-std .ent-state-box { border-color: var(--ux-line-strong); border-radius: var(--ux-radius-sm); }
+
+/* ---- Buttons: one height, radius and weight ---- */
+main.ux-std :is(.esx-btn-primary, .esx-btn-ghost, .ent-btn-primary, .ent-btn-secondary) {
+  border-radius: var(--ux-radius-sm);
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+main.ux-std .esx-btn-primary { border: 1px solid transparent; }
+main.ux-std :is(.esx-btn-ghost, .ent-btn-secondary) {
+  border: 1px solid var(--ux-line-strong);
+  background: var(--ux-surface);
+  color: var(--ux-ink);
+}
+main.ux-std :is(.esx-btn-ghost, .ent-btn-secondary):hover:not(:disabled) { border-color: var(--ux-accent); color: var(--ux-accent); }
+/* Row actions inside a table are a step smaller. */
+main.ux-std td :is(.esx-btn-primary, .esx-btn-ghost, .ent-btn-primary, .ent-btn-secondary) { padding: 4px 10px; font-size: 12.5px; }
+
+/* ---- Status indicators ---- */
+main.ux-std .sem-badge { border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+main.ux-std .esx-pill { border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+
+/* ---- Migration waves (Migration Roadmap, Actions & Milestones) ----
+   The wave colour moves from a thick top border to the wave number. */
+main.ux-std .mrx-page .mrx-wave { border-top: 1px solid var(--ux-line); padding: var(--ux-pad); }
+main.ux-std .mrx-page .mrx-wave .mrx-wave-head h3 { font-size: 15px; }
+main.ux-std .mrx-page .mrx-wave-no { width: 26px; height: 26px; font-size: 13px; font-weight: 700; }
+main.ux-std .mrx-page .mrx-wave-wave1 .mrx-wave-no { background: var(--sem-red-bg, #fef2f2); color: var(--sem-red-fg, #b91c1c); }
+main.ux-std .mrx-page .mrx-wave-wave2 .mrx-wave-no { background: var(--sem-amber-bg, #fffbeb); color: var(--sem-amber-fg, #b45309); }
+main.ux-std .mrx-page .mrx-wave-wave3 .mrx-wave-no { background: var(--sem-blue-bg, #eff6ff); color: var(--sem-blue-fg, #1d4ed8); }
+main.ux-std .mrx-page .mrx-wave-unassigned { border-style: dashed; }
+
+/* ---- Small text that fell below the 4.5:1 contrast minimum ---- */
+main.ux-std :is(.pg-info, .pg-size-wrap > span) { color: var(--ux-muted); }
+main.ux-std .csx-live:not(.is-on) { color: var(--ux-neutral); }
+main.ux-std .csx-download span { color: var(--ux-neutral); }
+
+/* ---- Progressive disclosure (components/MoreInfo.jsx) ----
+   Secondary explanations and technical attributes sit in a closed section under the
+   figures they explain. One look everywhere: a small accent label with a chevron. */
+main.ux-std .ux-more { margin: 0; min-width: 0; }
+main.ux-std .esx-card > .ux-more { padding: 0 var(--ux-pad) 14px; }
+/* A wave card already has its own padding. */
+main.ux-std .esx-card.mrx-wave > .ux-more { padding: 0; }
+/* With the explanation moved below, the figures keep their distance from the card header. */
+main.ux-std .esx-head + .cbx-stats { padding-top: 14px; }
+main.ux-std .ux-more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ux-accent);
+  padding: 4px 0;
+  border-radius: 4px;
+}
+main.ux-std .ux-more > summary::-webkit-details-marker { display: none; }
+main.ux-std .ux-more > summary::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform .15s ease;
+}
+main.ux-std .ux-more[open] > summary::before { transform: rotate(45deg); }
+main.ux-std .ux-more > summary:hover { text-decoration: underline; }
+main.ux-std .ux-more > summary:focus-visible { outline: 2px solid var(--ux-accent); outline-offset: 2px; }
+main.ux-std .ux-more-body { display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
+main.ux-std .ux-more-body :is(.cbx-lead, .cbx-hint, p) { margin: 0; padding: 0; }
+main.ux-std .ux-more-body .cbx-lead { max-width: 90ch; }
+/* Inside a tile (migration wave, report export) it takes the tile's own spacing. */
+main.ux-std :is(.mrx-wave, .prx-export) .ux-more-body .mrx-wave-dl { margin: 0; }
+@media (prefers-reduced-motion: reduce) { main.ux-std .ux-more > summary::before { transition: none; } }
+
+/* ---- One primary action per screen: contextual menu for secondary actions (components/ActionMenu.jsx) ---- */
+main.ux-std .ux-menu { position: relative; display: inline-flex; }
+main.ux-std .ux-menu-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+main.ux-std .ux-menu-caret {
+  width: 6px; height: 6px; margin-top: -3px;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+main.ux-std .ux-menu-btn[aria-expanded="true"] .ux-menu-caret { transform: rotate(-135deg); margin-top: 3px; }
+main.ux-std .ux-menu-list {
+  position: fixed;
+  z-index: 60;
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--ux-surface);
+  border: 1px solid var(--ux-line-strong);
+  border-radius: var(--ux-radius-sm);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, .14);
+}
+main.ux-std .ux-menu-list [role="menuitem"] {
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ux-ink);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 8px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+main.ux-std .ux-menu-list [role="menuitem"]:is(:hover, :focus-visible):not([aria-disabled="true"]) { background: var(--ux-subtle); color: var(--ux-accent); outline: none; }
+main.ux-std .ux-menu-list [role="menuitem"]:focus-visible { box-shadow: inset 0 0 0 2px var(--ux-accent); }
+main.ux-std .ux-menu-list [role="menuitem"][aria-disabled="true"] { color: var(--ux-muted); cursor: not-allowed; }
+main.ux-std .cbx-format-more small { display: block; }
+
+/* ---- Next step in the 5D methodology (components/NextStep.jsx) ----
+   An accent outline, so it guides without competing with the screen's primary action. */
+main.ux-std .ux-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+  flex-wrap: wrap;
+  margin-top: var(--ux-gap);
+  padding: 16px var(--ux-pad);
+  background: var(--ux-surface);
+  border: 1px solid var(--ux-line);
+  border-radius: var(--ux-radius);
+}
+main.ux-std .ux-next-text { min-width: 0; flex: 1 1 320px; }
+main.ux-std .ux-next-kicker { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ux-muted); }
+main.ux-std .ux-next h2 { margin: 2px 0 2px; font-size: 15px; font-weight: 650; letter-spacing: 0; color: var(--ux-ink); }
+main.ux-std .ux-next p { margin: 0; font-size: 13px; color: var(--ux-text); max-width: 80ch; }
+main.ux-std .ux-next-btn {
+  flex: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  padding: 7px 14px;
+  border-radius: var(--ux-radius-sm);
+  border: 1px solid var(--ux-accent);
+  background: var(--ux-surface);
+  color: var(--ux-accent);
+  cursor: pointer;
+  white-space: nowrap;
+}
+main.ux-std .ux-next-btn:hover { background: var(--ux-subtle); }
+main.ux-std :is(.ux-next-btn, .ux-menu-btn):focus-visible { outline: 2px solid var(--ux-accent); outline-offset: 2px; }
+@media (max-width: 480px) { main.ux-std .ux-next-btn { width: 100%; white-space: normal; } }
+/* Page buttons of a table follow the theme (they stayed white in dark mode and read as a primary action). */
+main.ux-std .pg-btn:not(.active) { background: var(--ux-surface); border-color: var(--ux-line-strong); color: var(--ux-ink); }
+
+/* Prompt 04: stage counting rules moved into one expandable list. */
+main.ux-std .prx-rules { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.5; color: var(--ux-muted); }
+main.ux-std .prx-rules li + li { margin-top: 4px; }
+main.ux-std .prx-rules strong { color: var(--ux-text); font-weight: 600; }

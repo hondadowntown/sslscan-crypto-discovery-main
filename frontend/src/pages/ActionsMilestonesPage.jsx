@@ -6,6 +6,8 @@ import { formatEvidenceUtc, sevBadge } from '../utils/uiHelpers.js';
 import { ACTIONS, RISK_FIELDS, SEVERITY_ORDER, STATES, actionsFor, drawerRecord, riskRows, sortRisks } from '../utils/riskRegisterView.js';
 import { WAVE_IDS, backlogFacets, backlogRows, filterBacklog, progressOf, verificationOf, waveById } from '../utils/roadmapView.js';
 import { ACTIONS_UI_DEFAULT, ACTION_EXPORT_COLUMNS, MILESTONE_STATES, PRIORITY_BASIS, milestones } from '../utils/actionsView.js';
+import MoreInfo from '../components/MoreInfo.jsx';
+import ActionMenu from '../components/ActionMenu.jsx';
 
 // PAGE-023 Actions & Milestones. Actions are the risk register's rows (GET /api/risk/register): one
 // lifecycle, the treatment state. A milestone is a migration wave; its counts are its actions. A state
@@ -96,12 +98,15 @@ export default function ActionsMilestonesPage({ risks = [], loading = false, loa
       if (!acts.length) return <span className="cbx-hint">Not changed here (state “{r.state}”)</span>;
       return (
         <span className="rrx-actions" data-risk-actions={r.id}>
-          {acts.map((a) => (
-            <button key={a} type="button" className={a === 'resolve' ? 'esx-btn-primary rrx-act' : 'esx-btn-ghost rrx-act'} aria-haspopup="dialog"
-              aria-label={`${ACTIONS[a].verb}: ${r.title} on ${r.asset_id}`} onClick={(e) => flow.open(r, a, e.currentTarget)}>
-              {ACTIONS[a].label}
+          {acts.length === 1 ? (
+            <button type="button" className="esx-btn-ghost rrx-act" aria-haspopup="dialog" aria-label={`${ACTIONS[acts[0]].verb}: ${r.title} on ${r.asset_id}`}
+              onClick={(e) => flow.open(r, acts[0], e.currentTarget)}>
+              {ACTIONS[acts[0]].label}
             </button>
-          ))}
+          ) : (
+            <ActionMenu label="Change treatment" ariaLabel={`Change treatment: ${r.title} on ${r.asset_id}`}
+              items={acts.map((a) => ({ id: a, label: ACTIONS[a].label, dialog: true, onSelect: (trigger) => flow.open(r, a, trigger) }))} />
+          )}
         </span>
       );
     } },
@@ -112,9 +117,6 @@ export default function ActionsMilestonesPage({ risks = [], loading = false, loa
     <div className="esx esx-define arx-page cbx-page ivx-page rgx-page rrx-page mrx-page amx-page">
       <section className="esx-card cbx-intro" aria-labelledby="amx-sum-title">
         <div className="esx-head"><h2 id="amx-sum-title">Milestone completion</h2><span className="cbx-hint">One action per risk in the register; one milestone per migration wave</span></div>
-        <p className="cbx-lead">
-          An action is <strong>completed</strong> when its treatment state is Resolved, a person's record. It is <strong>verified</strong> only when the latest scan of the host no longer finds it. A milestone is complete only when every action in its wave is verified. Its totals are exactly the actions listed below for that wave.
-        </p>
         {!ready ? <p className="cbx-hint" role={loadError ? 'alert' : 'status'}>{loadError ? errorText : 'Loading the risk register…'}</p> : (
           <dl className="cbx-stats">
             <div><dt>Actions</dt><dd>{overall.total}</dd><small>{overall.open} open · {overall.progress} in progress{overall.other ? ` · ${overall.other} other state` : ''}</small></div>
@@ -125,10 +127,15 @@ export default function ActionsMilestonesPage({ risks = [], loading = false, loa
         )}
         {navigate && (
           <div className="vpx-cta amx-cta">
-            <button type="button" className="ent-btn-secondary" onClick={() => navigate('start')}>Open Run Scan to verify fixes</button>
-            <p className="cbx-hint">Nothing is queued from this page. Scans start on Run Scan, for a saved scope, and the server checks your role. Verification updates after that scan finishes.</p>
+            <button type="button" className="esx-btn-primary" onClick={() => navigate('start')}>Open Run Scan to verify fixes</button>
+            <p className="cbx-hint">Nothing is queued from this page. Run Scan starts a saved scope if your role allows it; verification updates when that scan finishes.</p>
           </div>
         )}
+        <MoreInfo id="actions-summary">
+          <p className="cbx-lead">
+            An action is <strong>completed</strong> when its treatment state is Resolved, a person's record. It is <strong>verified</strong> only when the latest scan of the host no longer finds it. A milestone is complete only when every action in its wave is verified. Its totals are exactly the actions listed below for that wave.
+          </p>
+        </MoreInfo>
       </section>
 
       {ready && (
@@ -215,7 +222,7 @@ export default function ActionsMilestonesPage({ risks = [], loading = false, loa
           <EnterpriseDataTable
             tableId="actions-queue-v2"
             title={f.state === 'ALL' ? 'All actions' : `${STATES[f.state].label} actions`}
-            subtitle={`${PRIORITY_BASIS} Details opens the action; Change treatment asks before it saves.`}
+            subtitle={`${PRIORITY_BASIS} Change treatment asks before it saves.`}
             rows={rows}
             columns={columns}
             exportColumns={ACTION_EXPORT_COLUMNS}

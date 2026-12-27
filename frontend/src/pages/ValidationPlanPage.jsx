@@ -7,6 +7,7 @@ import {
   CATEGORIES, FILTER_DEFAULTS, GATE_EXPORT_COLUMNS, RESCAN_ROLES, STATUS, STATUS_ORDER,
   evaluateGates, filterGates, gateFacets, gateSummary, signOffSteps,
 } from '../utils/validationView.js';
+import MoreInfo from '../components/MoreInfo.jsx';
 
 // PAGE-022 Validation Plan. Gate results come from the latest scan of each host (GET /api/assets),
 // the stored CBOM validations (GET /api/cbom/snapshots) and collector heartbeats (GET /api/workers).
@@ -104,9 +105,6 @@ export default function ValidationPlanPage({ assets = [], assetsLoad = 'ok', sca
     <div className="esx esx-define arx-page cbx-page ivx-page rgx-page vpx-page">
       <section className="esx-card cbx-intro" aria-labelledby="vpx-sum-title">
         <div className="esx-head"><h2 id="vpx-sum-title">Verification summary</h2><span className="cbx-hint">From the latest scan of each host, stored CBOM validations and collector heartbeats</span></div>
-        <p className="cbx-lead">
-          A gate is <strong>Passed</strong> only when every host in its scope was tested and none failed. A host whose latest scan lacks the evidence a gate needs is counted as <strong>not tested</strong>, never as passing. Results change only when a new scan finishes.
-        </p>
         {loading ? <p className="cbx-hint" role="status">Loading scan results, CBOM validations and collector heartbeats…</p> : (
           <dl className="cbx-stats vpx-stats">
             <div className="vpx-stat-pass"><dt>Passed</dt><dd>{sum.passed} of {sum.total}</dd><small>gates with full evidence and no failure</small></div>
@@ -126,13 +124,18 @@ export default function ValidationPlanPage({ assets = [], assetsLoad = 'ok', sca
         {navigate && (
           <div className="vpx-cta">
             <button type="button" className="esx-btn-primary" onClick={() => navigate('start')}>Open Run Scan to re-verify</button>
-            <p className="cbx-hint">Nothing is queued from this page. On Run Scan you choose a saved scope; the server lets only {RESCAN_ROLES} queue it. Gates update after that scan finishes.</p>
+            <p className="cbx-hint">Nothing is queued from this page. Run Scan starts a saved scope; only {RESCAN_ROLES} can queue it. Gates update when that scan finishes.</p>
           </div>
         )}
+        <MoreInfo id="validation-summary">
+          <p className="cbx-lead">
+            A gate is <strong>Passed</strong> only when every host in its scope was tested and none failed. A host whose latest scan lacks the evidence a gate needs is counted as <strong>not tested</strong>, never as passing. Results change only when a new scan finishes.
+          </p>
+        </MoreInfo>
       </section>
 
       <section className="esx-card cbx-card ivx-card" aria-labelledby="vpx-gates-title">
-        <div className="esx-head"><h2 id="vpx-gates-title">Verification gates</h2><span className="cbx-hint">Select a gate for each host's result and its scan</span></div>
+        <div className="esx-head"><h2 id="vpx-gates-title">Verification gates</h2></div>
         <div className="alx-toolbar" role="search" aria-label="Filter gates">
           <label className="ent-field ent-field-search">
             <span>Search gates</span>
@@ -183,7 +186,7 @@ export default function ValidationPlanPage({ assets = [], assetsLoad = 'ok', sca
       </section>
 
       <section className="esx-card cbx-card" aria-labelledby="vpx-sign-title">
-        <div className="esx-head"><h2 id="vpx-sign-title">Migration sign-off</h2><span className="cbx-hint">Steps before closing a migration wave, with the evidence Zeno holds for each</span></div>
+        <div className="esx-head"><h2 id="vpx-sign-title">Migration sign-off</h2><span className="cbx-hint">Steps before closing a wave</span></div>
         <ol className="vpx-steps">
           {steps.map((s) => (
             <li key={s.id} className={`vpx-step vpx-step-${s.id}`}>

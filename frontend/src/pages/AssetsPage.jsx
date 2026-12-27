@@ -5,6 +5,8 @@ import {
   ASSESSMENTS, CATEGORIES, CATEGORY_LABEL, TLS_STATE, buildAssetRow, buildCsv, discoveredHostRow,
   filterAssets, filterSummary, isDeprecatedProto, summarize,
 } from '../utils/cbomLibraryView.js';
+import MoreInfo from '../components/MoreInfo.jsx';
+import ActionMenu from '../components/ActionMenu.jsx';
 
 const plural = (n, w, many = `${w}s`) => `${n} ${n === 1 ? w : many}`;
 const fmtDay = (v) => {
@@ -207,10 +209,6 @@ export default function AssetsPage({ assets, assetsLoad = 'ok', setMessage, insp
           <h2 id="cbx-sum-title">Library summary</h2>
           <span className="cbx-hint">All assets, before filters</span>
         </div>
-        <p className="cbx-lead">
-          Each register row is a scanned <strong>asset</strong>: a host, or a range scanned as one target.
-          The CBOM file lists the cryptographic <strong>components</strong> found on those assets: algorithms, protocols, certificates and keys.
-        </p>
         {loading || failed ? <p className="cbx-hint" role={failed ? 'alert' : 'status'}>{emptyText}</p> : (
           <dl className="cbx-stats">
             <div><dt>Hosts</dt><dd>{sum.hosts}</dd><small>Counted once, also those found inside {plural(sum.ranges, 'scanned range')}</small></div>
@@ -222,6 +220,12 @@ export default function AssetsPage({ assets, assetsLoad = 'ok', setMessage, insp
             <div><dt>Certificates</dt><dd>{sum.certificates}</dd><small>Distinct certificates seen</small></div>
           </dl>
         )}
+        <MoreInfo id="cbom-summary">
+          <p className="cbx-lead">
+            Each register row is a scanned <strong>asset</strong>: a host, or a range scanned as one target.
+            The CBOM file lists the cryptographic <strong>components</strong> found on those assets: algorithms, protocols, certificates and keys.
+          </p>
+        </MoreInfo>
       </section>
 
       <section className="esx-card cbx-export" aria-labelledby="cbx-export-title">
@@ -234,19 +238,16 @@ export default function AssetsPage({ assets, assetsLoad = 'ok', setMessage, insp
             </div>
             <button type="button" className="esx-btn-primary" disabled={!sum.inCbom} onClick={() => download('/api/cbom?version=1.7&download=1', 'zeno-cbom-1.7.json')}>Download CBOM 1.7</button>
           </li>
-          <li>
+          <li className="cbx-format-more">
             <div>
-              <strong>CycloneDX CBOM 1.6</strong> <span className="cbx-fmt">JSON</span>
-              <small>Same assets in the 1.6 schema, for tools that do not read 1.7 yet. Filters are not applied.</small>
+              <strong>Other formats</strong>
+              <small><b>CycloneDX CBOM 1.6</b> (JSON): same assets in the 1.6 schema, for tools that do not read 1.7 yet. Filters are not applied.</small>
+              <small><b>Asset register</b> (CSV): the {plural(filtered.length, 'row')} shown below{active.length ? `, filtered by ${active.join(', ')}` : ', no filters'}. One line per asset, not per component.</small>
             </div>
-            <button type="button" className="esx-btn-ghost" disabled={!sum.inCbom} onClick={() => download('/api/cbom?version=1.6&download=1', 'zeno-cbom-1.6.json')}>Download CBOM 1.6</button>
-          </li>
-          <li>
-            <div>
-              <strong>Asset register</strong> <span className="cbx-fmt">CSV</span>
-              <small>The {plural(filtered.length, 'row')} shown below{active.length ? `, filtered by ${active.join(', ')}` : ', no filters'}. One line per asset, not per component.</small>
-            </div>
-            <button type="button" className="esx-btn-ghost" disabled={!filtered.length} onClick={exportCsv}>Download CSV ({filtered.length})</button>
+            <ActionMenu label="More exports" items={[
+              { id: 'cbom16', label: 'Download CBOM 1.6 (JSON)', disabled: !sum.inCbom, onSelect: () => download('/api/cbom?version=1.6&download=1', 'zeno-cbom-1.6.json') },
+              { id: 'csv', label: `Download CSV (${filtered.length})`, disabled: !filtered.length, onSelect: () => exportCsv() },
+            ]} />
           </li>
         </ul>
       </section>

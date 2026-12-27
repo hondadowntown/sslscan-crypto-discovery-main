@@ -5,6 +5,7 @@ import {
   HEALTH, HOST_CATEGORIES, VIEWS, buildHostsCsv, buildInventory, filterInventory, pageSlice, scopeSummary,
   summarizeInventory,
 } from '../utils/inventoryView.js';
+import MoreInfo from '../components/MoreInfo.jsx';
 
 const plural = (n, w, many = `${w}s`) => `${n} ${n === 1 ? w : many}`;
 
@@ -42,7 +43,7 @@ export function InventorySubnav({ current, navigate }) {
       </ul>
       {current !== 'inventory' && (
         <p className="ivx-subnav-note">
-          Detailed inventory, built from the evidence register of all scans. The Overview counts hosts from the latest result of each asset.
+          Built from the evidence of all scans; the Overview counts only each asset's latest result.
         </p>
       )}
     </nav>
@@ -126,11 +127,6 @@ export default function CryptoInventoryPage({ assets, assetsLoad = 'ok', inspect
           <h2 id="ivx-sum-title">Inventory overview</h2>
           <span className="cbx-hint">All hosts, before filters</span>
         </div>
-        <p className="cbx-lead">
-          One line per <strong>host</strong>, from the latest scan result of each asset; hosts found inside a scanned range are counted once.
-          The same counts appear in the CBOM Library. The detailed inventories (Asset Register, Algorithms, Certificates, Keys, Dependencies)
-          list every cryptographic <strong>component</strong> from the evidence register.
-        </p>
         {stateText && (loading || failed) ? <p className="cbx-hint" role={failed ? 'alert' : 'status'}>{stateText}</p> : (
           <dl className="cbx-stats">
             <div><dt>Hosts</dt><dd>{sum.hosts}</dd><small>Counted once, also those found inside {plural(sum.ranges, 'scanned range')}</small></div>
@@ -142,6 +138,13 @@ export default function CryptoInventoryPage({ assets, assetsLoad = 'ok', inspect
             <div><dt>Algorithms</dt><dd>{sum.algorithms}</dd><small>Distinct ciphers, key exchanges and hashes, plus {plural(sum.protocols, 'protocol')}</small></div>
           </dl>
         )}
+        <MoreInfo id="inventory-summary">
+          <p className="cbx-lead">
+            One line per <strong>host</strong>, from the latest scan result of each asset; hosts found inside a scanned range are counted once.
+            The same counts appear in the CBOM Library. The detailed inventories (Asset Register, Algorithms, Certificates, Keys, Dependencies)
+            list every cryptographic <strong>component</strong> from the evidence register.
+          </p>
+        </MoreInfo>
       </section>
 
       <div className="esx-bar cbx-filterbar ivx-filterbar">
@@ -203,7 +206,7 @@ export default function CryptoInventoryPage({ assets, assetsLoad = 'ok', inspect
 
         {ui.view === 'hosts' && (
           <div role="tabpanel" id="ivx-panel-hosts" aria-labelledby="ivx-tab-hosts" tabIndex={0} className="ivx-panel">
-            <p className="cbx-hint">{f.hosts.length} of {plural(inv.hosts.length, 'host')}. Inspect opens the scan that produced the host&apos;s result; closing it returns here.</p>
+            <p className="cbx-hint">{f.hosts.length} of {plural(inv.hosts.length, 'host')}</p>
             <div className="arx-table cbx-scroll" tabIndex={0} role="region" aria-label="Hosts and endpoints">
               <table className="cbx-table">
                 <thead>

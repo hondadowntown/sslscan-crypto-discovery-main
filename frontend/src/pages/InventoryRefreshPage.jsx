@@ -6,6 +6,7 @@ import {
   ASSET_EXPORT_COLUMNS, FILTER_DEFAULTS, FRESHNESS, FRESHNESS_ORDER, SCOPE_STATES, THRESHOLD_DAYS,
   assetRows, filterAssets, freshnessCounts, refreshSummary, scopeRows, sortAssets,
 } from '../utils/refreshView.js';
+import MoreInfo from '../components/MoreInfo.jsx';
 
 // PAGE-024 Inventory Refresh. Two different things, kept apart:
 //  - "Reload data" re-reads assets, scans and scopes from the server (GET only). It starts no scan.
@@ -74,7 +75,7 @@ export default function InventoryRefreshPage({
       ? <span className="vpx-cell"><span>{s.last_scan_status}</span><small className="cbx-hint">{s.last_scan_done ? `Finished ${fmt(s.last_scan_done)}` : s.active ? `${s.active} scan${s.active === 1 ? '' : 's'} in progress` : 'Not finished'}{s.failed ? ` · ${s.failed} failed` : ''}</small></span>
       : <span className="cbx-hint">{s.last_started_at ? `Started ${fmt(s.last_started_at)}; its scans are not in the loaded list` : 'Never started'}</span>) },
     { key: 'action', label: 'Scan', sortable: false, exportValue: (s) => (s.state === 'ready' ? 'Can be started' : SCOPE_STATES[s.state].note), render: (s) => (s.state === 'ready'
-      ? <button type="button" className="esx-btn-primary rrx-act" aria-haspopup="dialog" disabled={startingScopes || !handleStartSavedScopes} onClick={(e) => setConfirmScope({ row: s, opener: e.currentTarget })} aria-label={`Start scan of ${s.name}`}>{startingScopes ? 'Queuing…' : 'Start scan…'}</button>
+      ? <button type="button" className="esx-btn-ghost rrx-act" aria-haspopup="dialog" disabled={startingScopes || !handleStartSavedScopes} onClick={(e) => setConfirmScope({ row: s, opener: e.currentTarget })} aria-label={`Start scan of ${s.name}`}>{startingScopes ? 'Queuing…' : 'Start scan…'}</button>
       : <span className="cbx-hint irx-why">{SCOPE_STATES[s.state].note}</span>) },
   ];
   const assetColumns = [
@@ -98,9 +99,6 @@ export default function InventoryRefreshPage({
     <div className="esx esx-define arx-page cbx-page ivx-page rgx-page rrx-page vpx-page irx-page">
       <section className="esx-card cbx-intro" aria-labelledby="irx-sum-title">
         <div className="esx-head"><h2 id="irx-sum-title">Inventory freshness</h2><span className="cbx-hint">Age of each asset's last successful scan, measured now in UTC</span></div>
-        <p className="cbx-lead">
-          <strong>Fresh</strong>: {THRESHOLD_DAYS.fresh} days or less. <strong>Aging</strong>: more than {THRESHOLD_DAYS.fresh} and up to {THRESHOLD_DAYS.aging} days. <strong>Stale</strong>: more than {THRESHOLD_DAYS.aging} days. <strong>Never scanned</strong>: no result stored yet, counted apart from stale. These limits are fixed in Zeno; they are not a setting.
-        </p>
         {assetsLoading ? <p className="cbx-hint" role="status">Loading assets…</p> : assetsError ? <p className="rrx-error vpx-pad" role="alert">{assetsError}</p> : (
           <dl className="cbx-stats">
             <div><dt>Assets</dt><dd>{sum.total}</dd><small>{sum.pending ? `${sum.pending} with a scan in progress` : 'No scan in progress'}</small></div>
@@ -117,13 +115,20 @@ export default function InventoryRefreshPage({
             Reload data only reads from the server; it starts no scan. {online} collector{online === 1 ? '' : 's'} online.
           </p>
         </div>
+        <MoreInfo id="refresh-summary">
+          <p className="cbx-lead">
+            <strong>Fresh</strong>: {THRESHOLD_DAYS.fresh} days or less. <strong>Aging</strong>: more than {THRESHOLD_DAYS.fresh} and up to {THRESHOLD_DAYS.aging} days. <strong>Stale</strong>: more than {THRESHOLD_DAYS.aging} days. <strong>Never scanned</strong>: no result stored yet, counted apart from stale. These limits are fixed in Zeno; they are not a setting.
+          </p>
+        </MoreInfo>
       </section>
 
       <section className="esx-card cbx-card ivx-card" aria-labelledby="irx-sc-title">
         <div className="esx-head"><h2 id="irx-sc-title">Saved scopes</h2>
           {navigate && <span className="cbx-hint">Scopes are created and authorized on <button type="button" className="rrx-link" onClick={() => navigate('start')}>Run Scan</button> and <button type="button" className="rrx-link" onClick={() => navigate('priorities')}>Business Priorities</button></span>}
         </div>
-        <p className="cbx-hint vpx-pad">Start scan queues real scans on a collector and asks before it does. The server checks your role (write:scans) and starts a scope only once: a scope that was already scanned cannot be started again here, and Zeno has no other re-scan control for it on this page.</p>
+        <MoreInfo id="refresh-scopes" summary="How starting a scope works">
+          <p className="cbx-hint">Start scan queues real scans on a collector and asks before it does. The server checks your role (write:scans) and starts a scope only once: a scope that was already scanned cannot be started again here, and Zeno has no other re-scan control for it on this page.</p>
+        </MoreInfo>
         <EnterpriseDataTable
           tableId="refresh-scopes-v2"
           title="Scopes"
@@ -167,7 +172,7 @@ export default function InventoryRefreshPage({
           <EnterpriseDataTable
             tableId="refresh-assets-v2"
             title={f.freshness === 'ALL' ? 'All assets' : `${FRESHNESS[f.freshness].label} assets`}
-            subtitle="Opening a scan only shows its results; it starts nothing."
+            subtitle="Opening a scan starts nothing."
             rows={shown}
             columns={assetColumns}
             exportColumns={ASSET_EXPORT_COLUMNS}

@@ -51,6 +51,9 @@ import Sidebar from './components/Sidebar.jsx';
 import { encryptForScanner } from './utils/scannerCrypto.js';
 import ScanInspectDrawer from './components/ScanInspectDrawer.jsx';
 import { DocumentationView, MethodologyView, SupportView } from './pages/HelpPages.jsx';
+import { usesUxStandard } from './utils/uxStandard.js';
+import { nextStepFor } from './utils/nextStep.js';
+import NextStep from './components/NextStep.jsx';
 
 const NAV_DEFINE = [
   { id: 'new', label: 'Engagement & Scope' },
@@ -1346,7 +1349,7 @@ export default function App() {
         <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} aria-hidden="true" />
       )}
 
-      <main>
+      <main className={usesUxStandard(currentTab) ? 'ux-std' : undefined}>
         <div className="app-topbar">
           <button
             type="button"
@@ -1708,6 +1711,13 @@ export default function App() {
         {tab === 'dependencies' && (
           <DependencyGraphView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard && dashboardLoad === 'loading'} loadError={!enterpriseDashboard && dashboardLoad === 'error'} />
         )}
+
+        {/* The next activity in the 5D methodology (not on the page of one scan). */}
+        {usesUxStandard(currentTab) && !(tab === 'history' && inspectId) && (() => {
+          const step = nextStepFor(tab);
+          const target = step && ALL_TABS.find((t) => t.id === step.to);
+          return <NextStep step={step} targetLabel={target?.label} onNavigate={navigate} />;
+        })()}
       </main>
 
       {selectedScan && (
