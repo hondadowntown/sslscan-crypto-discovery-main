@@ -6344,6 +6344,8 @@ body {
 .esx-covers.is-off li { background: #f8fafc; border-style: dashed; }
 .esx-covers.is-off strong { color: #64748b; }
 .esx-covers.is-off .esx-covers-tick { background: #e2e8f0; color: #94a3b8; }
+.esx-covers.is-off small b { color: #334155; font-weight: 700; }
+[data-theme="dark"] .esx-covers.is-off small b { color: #e2e8f0; }
 
 /* Host row: per-type ports + optional input */
 .esx-host { display: flex; flex-direction: column; gap: 4px; padding-bottom: 8px; border-bottom: 1px dashed #e5e9f2; }

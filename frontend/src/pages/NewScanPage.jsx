@@ -120,15 +120,15 @@ const SSH_CHECKS = [
   { name: 'VPN, firewall & router config', desc: 'IKE / IPsec algorithms, IKE version, ML-KEM, SNMP, firmware' },
 ];
 
-// Need access the scanner cannot use yet. Each depends on something other than the network scan.
+// Not built into the scanner yet. Each says how it can be added and what it would need.
 const ACCESS_CHECKS = [
-  { name: 'Data at rest (TDE, Always Encrypted)', needs: 'A read-only database user' },
-  { name: 'Windows over WinRM', needs: 'Windows hosts without OpenSSH Server' },
-  { name: 'Cloud services', needs: 'Cloud account ID, region and a read-only API key' },
-  { name: 'Software & libraries', needs: 'Path to source code, build or container image' },
-  { name: 'PKI / KMS / HSM', needs: 'CA or key-vault endpoint and read-only access' },
-  { name: 'Certificate chain and revocation', desc: 'Only the server certificate is read; chain, OCSP and CRL are not checked yet' },
-  { name: 'RDP TLS (port 3389)', desc: 'Found as an open port; its TLS is not read yet (an SSH login to Windows reads the RDP setting)' },
+  { name: 'Data at rest (TDE, Always Encrypted)', how: 'The scanner signs in to the database and reads which databases and columns are encrypted, and with which key.', needs: 'A read-only database user' },
+  { name: 'Windows over WinRM', how: 'The same Windows checks as the OpenSSH login (SChannel, certificate store, .NET, RDP), read over WinRM on port 5985 / 5986.', needs: 'A read-only Windows login and WinRM turned on' },
+  { name: 'Cloud services', how: 'The scanner calls the provider\'s read-only API (AWS, Azure, Google Cloud) and lists load balancer TLS policies, certificates and key settings.', needs: 'Cloud account ID, region and a read-only API key' },
+  { name: 'Software & libraries', how: 'The scanner opens the code, build or container image and lists crypto libraries, their versions and certificates inside.', needs: 'Path to source code, build or container image' },
+  { name: 'PKI / KMS / HSM', how: 'The scanner reads the CA or key vault: key types and sizes, signing algorithms and expiry dates.', needs: 'CA or key-vault endpoint and read-only access' },
+  { name: 'Certificate chain and revocation', how: 'The scanner builds the full chain from what the server sends and checks it against OCSP and the CRL.', needs: 'Nothing extra: network only' },
+  { name: 'RDP TLS (port 3389)', how: 'The scanner runs a TLS handshake on port 3389, the same way it reads HTTPS today.', needs: 'Nothing extra: network only' },
 ];
 
 function countCidrs(raw) {
@@ -714,12 +714,12 @@ export default function NewScanPage({
                 Without a login these stay unknown: the scan only sees what the host shows on the network.
               </p>
 
-              <span className="esx-sub-label">Not available yet</span>
+              <span className="esx-sub-label">Not available yet: how each can be added</span>
               <ul className="esx-covers is-off">
                 {ACCESS_CHECKS.map((c) => (
                   <li key={c.name}>
                     <span className="esx-covers-tick" aria-hidden="true">–</span>
-                    <div><strong>{c.name}</strong><small>{c.needs ? `Needs: ${c.needs}` : c.desc}</small></div>
+                    <div><strong>{c.name}</strong><small><b>How:</b> {c.how}</small><small><b>Needs:</b> {c.needs}</small></div>
                   </li>
                 ))}
               </ul>
