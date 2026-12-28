@@ -360,6 +360,30 @@ export async function ensureSchema() {
       is_default BOOLEAN NOT NULL DEFAULT FALSE,
       created_at DATETIME(3) NOT NULL
     ) ENGINE=InnoDB`,
+    // Risk scenarios (prompt 11): written and rated by a person, separate from the rule findings in
+    // `risks`. A scenario links one or more findings; the findings keep their own ids and treatment.
+    `CREATE TABLE IF NOT EXISTS risk_scenarios (
+      id VARCHAR(64) PRIMARY KEY,
+      title VARCHAR(255) NOT NULL,
+      description TEXT NOT NULL,
+      rating VARCHAR(32) NOT NULL,
+      likelihood TINYINT NULL,
+      impact TINYINT NULL,
+      state VARCHAR(32) NOT NULL DEFAULT 'Draft',
+      owner VARCHAR(128) NULL,
+      created_by VARCHAR(128) NOT NULL,
+      created_at DATETIME(3) NOT NULL,
+      updated_by VARCHAR(128) NULL,
+      updated_at DATETIME(3) NOT NULL
+    ) ENGINE=InnoDB`,
+    `CREATE TABLE IF NOT EXISTS risk_scenario_findings (
+      scenario_id VARCHAR(64) NOT NULL,
+      risk_id VARCHAR(128) NOT NULL,
+      linked_by VARCHAR(128) NOT NULL,
+      linked_at DATETIME(3) NOT NULL,
+      PRIMARY KEY (scenario_id, risk_id),
+      INDEX idx_rsf_risk (risk_id)
+    ) ENGINE=InnoDB`,
     `CREATE TABLE IF NOT EXISTS hndl_context_profiles (
       id VARCHAR(160) PRIMARY KEY,
       target_type VARCHAR(32) NOT NULL DEFAULT 'application',

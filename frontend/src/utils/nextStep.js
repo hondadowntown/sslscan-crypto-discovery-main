@@ -20,7 +20,8 @@ export const NEXT_STEPS = {
   dependencies: INVENTORY_NEXT,
   analytics: { to: 'readiness', stage: '03 Diagnose', title: 'Diagnose PQC readiness', why: 'Discovery is in place: see how ready the estate is for post-quantum cryptography and why.' },
   // 03 Diagnose
-  readiness: { to: 'register', stage: '03 Diagnose', title: 'Review the quantum risks', why: 'Each finding the rules raised, by severity, with its evidence and treatment record.' },
+  readiness: { to: 'compatibility', stage: '03 Diagnose', title: 'Assess compatibility', why: 'Check the evidence against the versioned classical and PQC criteria, host by host.' },
+  compatibility: { to: 'register', stage: '03 Diagnose', title: 'Review the quantum risks', why: 'Failed criteria are candidates for risk scenarios; every finding is in the register with its evidence and treatment.' },
   register: { to: 'requirements', stage: '04 Design', title: 'Set the target requirements', why: 'Compare the risks with the policy baselines the migration has to meet.' },
   // 04 Design
   requirements: { to: 'roadmap', stage: '04 Design', title: 'Plan the migration roadmap', why: 'Group the work into migration waves, most urgent first.' },

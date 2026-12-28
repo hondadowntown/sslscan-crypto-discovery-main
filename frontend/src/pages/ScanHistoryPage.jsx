@@ -1,7 +1,11 @@
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { fmtDuration, sevBadge } from '../utils/uiHelpers.js';
 import { isStopping, scanStatusGroup as statusGroup, scanStatusLabel } from '../utils/scanStatus.js';
-import { FILTER_ORDER, RESULT, buildRuns, filterRuns, fmtRange, fmtWhen, hasWarnings, paginate, runKind, warningCount } from '../utils/historyView.js';
+import { apiFetch } from '../api.js';
+import {
+  FILTER_ORDER, RESULT, buildRuns, changeChips, changeLabel, filterRuns, fmtRange, fmtWhen, hasWarnings, paginate, runKind,
+  sortByScope, warningCount, withScopeHeads,
+} from '../utils/historyView.js';
 
 // Small 3D cube that turns while a scan is working.
 function ScanCube() {
@@ -29,6 +33,35 @@ const STEP_TEXT = {
 function elapsedSince(s, now) {
   const from = Date.parse(s.started_at || s.created_at || '');
   return Number.isNaN(from) ? null : Math.max(0, (now - from) / 1000);
+}
+
+// Changes since the previous completed scan of the same target and scope (read from the server).
+function ChangesPanel({ entry, scanId }) {
+  if (!entry || entry.state === 'loading') return <p className="hsx-chg-note" role="status">Comparing with the previous scan…</p>;
+  if (entry.state === 'error') return <p className="hsx-chg-note hsx-warn" role="alert">The changes could not be loaded: {entry.error}</p>;
+  const c = entry.data;
+  if (c.state !== 'compared') return <p className="hsx-chg-note" role="status">{c.note}</p>;
+  const shown = c.items.slice(0, 20);
+  return (
+    <div className="hsx-chg" role="region" aria-label={`Changes in ${scanId} since the previous scan`}>
+      <p className="hsx-chg-note">
+        Compared with <code>{c.previous.id}</code> of {fmtWhen(c.previous.created_at)}: {c.total} host{c.total === 1 ? '' : 's'} in either scan.
+        {c.compatibility?.status && c.compatibility.status !== 'compatible' && <> The scans differ in settings, so some results are not comparable.</>}
+      </p>
+      <ul className="hsx-chg-chips">
+        {changeChips(c.counts).map((x) => <li key={x.state} className={x.cls}><strong>{x.count}</strong> {x.label}</li>)}
+      </ul>
+      {shown.length > 0 && (
+        <ul className="hsx-chg-list">
+          {shown.map((i) => <li key={`${i.host}-${i.state}`}><code>{i.host}</code> <span className="hsx-chg-state">{changeLabel(i.state)}</span> <small>{i.detail}</small></li>)}
+          {c.items.length > shown.length && <li><small>+{c.items.length - shown.length} more{c.items_truncated ? ' (list capped by the server)' : ''}</small></li>}
+        </ul>
+      )}
+      {(c.counts.not_rediscovered || 0) > 0 && (
+        <p className="hsx-chg-note"><strong>Not observed this time</strong> means the host did not answer in this scan. It does not show that the host was removed or the issue fixed.</p>
+      )}
+    </div>
+  );
 }
 
 const FREQ_TEXT = { daily: 'daily', weekly: 'weekly', monthly: 'monthly' };
@@ -63,6 +96,21 @@ export default function ScanHistoryPage({
   const setUi = setHistoryUi || setLocalUi;
   const appFilter = ui.app;
   const open = useMemo(() => new Set(ui.open), [ui.open]);
+  const byScope = Boolean(ui.byScope);
+  const [changes, setChanges] = useState({}); // scan id -> { state, data, error }
+  const [chgOpen, setChgOpen] = useState([]);
+  const toggleChanges = (id) => {
+    const opening = !chgOpen.includes(id);
+    setChgOpen((o) => (opening ? [...o, id] : o.filter((x) => x !== id)));
+    if (!opening || (changes[id] && changes[id].state !== 'error')) return;
+    setChanges((m) => ({ ...m, [id]: { state: 'loading' } }));
+    apiFetch(`/api/scans/${encodeURIComponent(id)}/changes`)
+      .then((data) => setChanges((m) => ({ ...m, [id]: { state: 'ok', data } })))
+      .catch((err) => setChanges((m) => ({ ...m, [id]: { state: 'error', error: err.message || 'request failed' } })));
+  };
+  const changesRow = (s) => (chgOpen.includes(s.id) ? (
+    <tr key={`chg-${s.id}`} className="hsx-chg-row"><td colSpan={6}><ChangesPanel entry={changes[s.id]} scanId={s.id} /></td></tr>
+  ) : null);
 
   const scheduleByRun = useMemo(() => {
     const m = new Map();
@@ -84,7 +132,9 @@ export default function ScanHistoryPage({
     () => filterRuns(runs, { status, app: appFilter, search: historySearch }),
     [runs, status, appFilter, historySearch],
   );
-  const pg = paginate(rows, historyPage, historyPageSize);
+  const ordered = useMemo(() => (byScope ? sortByScope(rows) : rows), [rows, byScope]);
+  const pg = paginate(ordered, historyPage, historyPageSize);
+  const pageItems = byScope ? withScopeHeads(pg.items, ordered) : pg.items;
   useEffect(() => { if (pg.page !== historyPage) setHistoryPage(pg.page); }, [pg.page, historyPage, setHistoryPage]);
 
   // Back from Inspect: restore the scroll position and focus the Inspect button that was used.
@@ -130,8 +180,8 @@ export default function ScanHistoryPage({
         </span>
       ) : (
         <>
-          {fmtDuration(s.duration_seconds)}
-          <small>{fmtRange(s.started_at || s.created_at, s.completed_at)}</small>
+          <strong>{fmtRange(s.started_at || s.created_at, s.completed_at)}</strong>
+          <small>{fmtDuration(s.duration_seconds)}</small>
         </>
       ),
       result: String(s.message || '—').replace(/\(s\)/g, 's').replace(/^Scan completed \((.*)\)\.?$/i, '$1'),
@@ -140,6 +190,10 @@ export default function ScanHistoryPage({
           <button type="button" className="rsx-add" data-inspect={s.id} aria-disabled={active}
             aria-label={active ? `Inspect ${s.id} (available when the scan finishes)` : `Inspect ${s.id}`}
             onClick={() => { if (!active) inspect(s.id); }}>Inspect</button>
+          {statusGroup(s) === 'COMPLETED' && (
+            <button type="button" className="arx-link hsx-chg-btn" aria-expanded={chgOpen.includes(s.id)}
+              aria-label={`Changes in ${s.id} since the previous scan`} onClick={() => toggleChanges(s.id)}>Changes</button>
+          )}
           {active && handleStopScans && (
             <button type="button" className="arx-link hsx-stop" disabled={isStopping(s) || stoppingKey === s.id}
               onClick={() => handleStopScans(s.id, [s.id], s.id)}
@@ -181,7 +235,7 @@ export default function ScanHistoryPage({
   };
 
   const runTimes = (r) => (
-    <small>{fmtRange(r.startMs || r.created_at, r.endMs)}</small>
+    <strong>{fmtRange(r.startMs || r.created_at, r.endMs)}</strong>
   );
 
   const emptyText = scansLoad === 'loading' && scans.length === 0 ? 'Loading scans…'
@@ -209,6 +263,8 @@ export default function ScanHistoryPage({
           ))}
         </div>
         <div className="esx-bar-right hsx-bar-right">
+          <button type="button" aria-pressed={byScope} className={`hsx-filter hsx-group-btn ${byScope ? 'is-on' : ''}`}
+            onClick={() => { setUi((u) => ({ ...u, byScope: !u.byScope })); setHistoryPage(1); }}>Group by scope</button>
           <label className="hsx-field">
             <span>Application</span>
             <select value={appFilter} onChange={(e) => setApp(e.target.value)}>
@@ -238,11 +294,11 @@ export default function ScanHistoryPage({
           <table className="hsx-table">
             <thead>
               <tr>
-                <th scope="col">Run</th>
-                <th scope="col">Application · targets</th>
+                <th scope="col">Date</th>
+                <th scope="col">Scope · targets</th>
                 <th scope="col">Result</th>
-                <th scope="col">Time</th>
                 <th scope="col">Findings</th>
+                <th scope="col">Run</th>
                 <th scope="col"><span className="arx-sr">Actions</span></th>
               </tr>
             </thead>
@@ -254,27 +310,37 @@ export default function ScanHistoryPage({
                     {filtered && runs.length > 0 && <> <button type="button" className="arx-link" onClick={clearFilters}>Clear filters</button></>}
                   </td>
                 </tr>
-              ) : pg.items.map((r) => {
+              ) : pageItems.map((r) => {
+                if (r.head) {
+                  return (
+                    <tr key={`head-${r.app}`} className="hsx-group-row">
+                      <th scope="colgroup" colSpan={6}>{r.app} <span>{plural(r.runs, 'run')}</span></th>
+                    </tr>
+                  );
+                }
                 if (r.scans.length === 1) {
                   const s = r.scans[0];
                   const m = s.asset_metadata || {};
                   const target = s.port > 0 ? `${s.host}:${s.port}` : s.host;
                   const cells = scanCells(s);
                   return (
-                    <tr key={r.key} className={`hsx-row${cells.active ? ' is-active' : ''}`} onClick={() => { if (!cells.active) inspect(s.id); }}>
-                      <td>
-                        <code className="hsx-id">{s.id}</code>
-                        {runMeta(r)}
-                      </td>
-                      <td>
-                        <strong>{r.app}</strong>
-                        <small><code>{target}</code>{m.asset_name && !String(m.asset_name).includes(s.host) ? ` · ${m.asset_name}` : ''}{m.asset_type ? ` · ${m.asset_type}` : ''}</small>
-                      </td>
-                      <td>{cells.status}</td>
-                      <td className="hsx-time">{cells.duration}</td>
-                      <td className="hsx-msg">{cells.result}</td>
-                      <td className="hsx-actions" onClick={(e) => e.stopPropagation()}>{cells.actions}{scheduleAction(r)}</td>
-                    </tr>
+                    <React.Fragment key={r.key}>
+                      <tr className={`hsx-row${cells.active ? ' is-active' : ''}`} onClick={() => { if (!cells.active) inspect(s.id); }}>
+                        <td className="hsx-time">{cells.duration}</td>
+                        <td>
+                          <strong>{r.app}</strong>
+                          <small><code>{target}</code>{m.asset_name && !String(m.asset_name).includes(s.host) ? ` · ${m.asset_name}` : ''}{m.asset_type ? ` · ${m.asset_type}` : ''}</small>
+                        </td>
+                        <td>{cells.status}</td>
+                        <td className="hsx-msg">{cells.result}</td>
+                        <td>
+                          <code className="hsx-id">{s.id}</code>
+                          {runMeta(r)}
+                        </td>
+                        <td className="hsx-actions" onClick={(e) => e.stopPropagation()}>{cells.actions}{scheduleAction(r)}</td>
+                      </tr>
+                      {changesRow(s)}
+                    </React.Fragment>
                   );
                 }
                 const isOpen = open.has(r.key);
@@ -283,9 +349,13 @@ export default function ScanHistoryPage({
                 return (
                   <React.Fragment key={r.key}>
                     <tr className={`hsx-row hsx-run-row${active ? ' is-active' : ''}${isOpen ? ' is-open' : ''}`} onClick={() => toggle(r.key)}>
-                      <td>
-                        <strong className="hsx-run"><span className="hsx-caret" aria-hidden="true">{isOpen ? '▾' : '▸'}</span>Run of {r.scans.length} scans</strong>
-                        {runMeta(r)}
+                      <td className="hsx-time">
+                        {active ? (
+                          <span className="hsx-elapsed" title="Time since the run started">
+                            {fmtDuration(r.startMs ? (now - r.startMs) / 1000 : null)}
+                            <span className="hsx-bar" aria-hidden="true"><i /></span>
+                          </span>
+                        ) : <>{runTimes(r)}<small>{fmtDuration(r.duration)}</small></>}
                       </td>
                       <td>
                         <strong>{r.app}</strong>
@@ -304,18 +374,14 @@ export default function ScanHistoryPage({
                           </>
                         )}
                       </td>
-                      <td className="hsx-time">
-                        {active ? (
-                          <span className="hsx-elapsed" title="Time since the run started">
-                            {fmtDuration(r.startMs ? (now - r.startMs) / 1000 : null)}
-                            <span className="hsx-bar" aria-hidden="true"><i /></span>
-                          </span>
-                        ) : <>{fmtDuration(r.duration)}{runTimes(r)}</>}
-                      </td>
                       <td className="hsx-msg">
                         {r.risks != null ? `${r.risks} risk findings, ${r.observations} observations` : '—'}
                         {r.failed > 0 && <small className="hsx-warn">{r.failed} target{r.failed === 1 ? '' : 's'} could not be scanned</small>}
                         {r.stopped > 0 && <small className="hsx-warn">{r.stopped} target{r.stopped === 1 ? '' : 's'} stopped</small>}
+                      </td>
+                      <td>
+                        <strong className="hsx-run"><span className="hsx-caret" aria-hidden="true">{isOpen ? '▾' : '▸'}</span>Run of {r.scans.length} scans</strong>
+                        {runMeta(r)}
                       </td>
                       <td className="hsx-actions" onClick={(e) => e.stopPropagation()}>
                         <button type="button" className="rsx-add" aria-expanded={isOpen} aria-controls={childId}
@@ -337,20 +403,23 @@ export default function ScanHistoryPage({
                       const target = s.port > 0 ? `${s.host}:${s.port}` : s.host;
                       const cells = scanCells(s);
                       return (
-                        <tr key={s.id} id={i === 0 ? childId : undefined} className={`hsx-row hsx-child${cells.active ? ' is-active' : ''}`} onClick={() => { if (!cells.active) inspect(s.id); }}>
-                          <td>
-                            <code className="hsx-id">{s.id}</code>
-                            <small>{fmtWhen(s.created_at)}{s.worker_id ? ` · ${s.worker_id}` : ''}</small>
-                          </td>
-                          <td>
-                            <strong>{m.asset_name && m.asset_name !== s.host ? m.asset_name : target}</strong>
-                            <small><code>{target}</code>{m.asset_type ? ` · ${m.asset_type}` : ''}</small>
-                          </td>
-                          <td>{cells.status}</td>
-                          <td className="hsx-time">{cells.duration}</td>
-                          <td className="hsx-msg">{cells.result}</td>
-                          <td className="hsx-actions" onClick={(e) => e.stopPropagation()}>{cells.actions}</td>
-                        </tr>
+                        <React.Fragment key={s.id}>
+                          <tr id={i === 0 ? childId : undefined} className={`hsx-row hsx-child${cells.active ? ' is-active' : ''}`} onClick={() => { if (!cells.active) inspect(s.id); }}>
+                            <td className="hsx-time">{cells.duration}</td>
+                            <td>
+                              <strong>{m.asset_name && m.asset_name !== s.host ? m.asset_name : target}</strong>
+                              <small><code>{target}</code>{m.asset_type ? ` · ${m.asset_type}` : ''}</small>
+                            </td>
+                            <td>{cells.status}</td>
+                            <td className="hsx-msg">{cells.result}</td>
+                            <td>
+                              <code className="hsx-id">{s.id}</code>
+                              <small>{s.worker_id || ''}</small>
+                            </td>
+                            <td className="hsx-actions" onClick={(e) => e.stopPropagation()}>{cells.actions}</td>
+                          </tr>
+                          {changesRow(s)}
+                        </React.Fragment>
                       );
                     })}
                   </React.Fragment>

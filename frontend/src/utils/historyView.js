@@ -140,3 +140,40 @@ export function fmtRange(start, end) {
   const sameDay = a.toDateString() === b.toDateString();
   return `${fmtWhen(start)} → ${sameDay ? b.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : fmtWhen(end)}`;
 }
+
+// Prompt 09. Grouped by scope: runs of one scope together (scopes A–Z), newest run first in each.
+export function sortByScope(rows) {
+  return [...rows].sort((a, b) => a.app.localeCompare(b.app) || String(b.created_at).localeCompare(String(a.created_at)));
+}
+
+// A scope heading before the first run of each scope on the page, with the scope's run count in
+// the whole (filtered) list, not just on this page.
+export function withScopeHeads(items, allRows) {
+  const total = new Map();
+  for (const r of allRows) total.set(r.app, (total.get(r.app) || 0) + 1);
+  const out = [];
+  let last = null;
+  for (const r of items) {
+    if (r.app !== last) { out.push({ head: true, app: r.app, runs: total.get(r.app) || 0 }); last = r.app; }
+    out.push(r);
+  }
+  return out;
+}
+
+// Changes since the previous scan (GET /api/scans/:id/changes), in the words the page uses.
+// "Not observed this time" is not removal: the host did not answer in this scan.
+export const CHANGE_STATES = [
+  { state: 'new', label: 'Newly discovered', cls: 'is-new' },
+  { state: 'changed', label: 'Modified', cls: 'is-changed' },
+  { state: 'unchanged', label: 'Unchanged', cls: 'is-same' },
+  { state: 'not_rediscovered', label: 'Not observed this time', cls: 'is-missing' },
+  { state: 'confirmed_removed', label: 'Confirmed removed', cls: 'is-removed' },
+  { state: 'not_comparable', label: 'Not comparable', cls: 'is-na' },
+];
+export const changeLabel = (state) => CHANGE_STATES.find((s) => s.state === state)?.label || state;
+
+// Counts to show: the four main states always, the others only when present.
+export function changeChips(counts = {}) {
+  return CHANGE_STATES.filter((s) => ['new', 'changed', 'unchanged', 'not_rediscovered'].includes(s.state) || (counts[s.state] || 0) > 0)
+    .map((s) => ({ ...s, count: counts[s.state] || 0 }));
+}

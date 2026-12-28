@@ -125,7 +125,7 @@ test('wiring: page, App and shared drawer', () => {
   assert.match(page, /searchable=\{false\}/, 'page filters; counts must match the table and the export');
   assert.match(page, /exportFilename="zeno-quantum-risk-register\.csv"/, 'same export file name');
   assert.match(page, /\{ key: 'id', label: 'ID' \}, \{ key: 'asset_id', label: 'Asset' \}, \{ key: 'rule_id', label: 'Rule' \}/, 'old CSV columns first');
-  assert.match(app, /<RiskRegisterPage risks=\{risks\} loading=\{risksLoad === 'loading'\} loadError=\{risksLoad === 'error'\} updateTreatment=\{updateTreatment\} onNavigate=\{navigate\} \/>/);
+  assert.match(app, /<RiskRegisterPage risks=\{risks\} assets=\{assets\} loading=\{risksLoad === 'loading'\} loadError=\{risksLoad === 'error'\} updateTreatment=\{updateTreatment\} onNavigate=\{navigate\} \/>/);
   assert.match(app, /body: JSON\.stringify\(treatmentBody\(riskId, state, prev, changes\)\)/, 'every caller keeps the stored treatment fields');
   assert.match(app, /if \(failed\.includes\('risk register'\)\) setRisksLoad/);
   assert.match(drawer, /JSON\.stringify\(raw === undefined \? row : raw, null, 2\)/, 'raw defaults to row for the other pages');

@@ -8,6 +8,8 @@ import { loadEnterpriseAnalytics } from '../services/evidenceProcessor.js';
 import { buildEnterpriseReport } from '../services/reportingEngine.js';
 import enterpriseRouter from './enterprise.js';
 import { bundleStatus } from '../services/workerBundle.js';
+import { pickBaseline, scanChanges } from '../services/scanChanges.js';
+import { linkDiff, shapeScenarios, unknownIds, validateScenario } from '../services/riskScenarios.js';
 import {
   buildRescanPayload,
   cleanExclusions,
@@ -228,6 +230,25 @@ router.get('/scans/:id', requireAdminAuth, async (req, res) => {
       request: typeof scan.request_json === 'string' ? JSON.parse(scan.request_json) : scan.request_json,
       result: parsedRes,
     });
+  } catch (err) {
+    sendServerError(res, err);
+  }
+});
+
+// Changes since the previous completed scan of the same target in the same scope (Scan History).
+// Read-only. A host that did not answer is reported as not observed, never as removed.
+router.get('/scans/:id/changes', requireAdminAuth, async (req, res) => {
+  try {
+    const [rows] = await pool.execute('SELECT id, host, port, status, exit_code, request_json, result_json, created_at FROM scans WHERE id = ?', [req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: 'Scan not found.' });
+    const scan = rows[0];
+    const [earlier] = await pool.execute(
+      `SELECT id, host, port, status, exit_code, request_json, result_json, created_at FROM scans
+       WHERE host = ? AND port = ? AND id <> ? AND created_at < ? AND status LIKE 'Completed%'
+       ORDER BY created_at DESC LIMIT 20`,
+      [scan.host, scan.port, scan.id, scan.created_at]
+    );
+    res.json(scanChanges(scan, pickBaseline(scan, earlier)));
   } catch (err) {
     sendServerError(res, err);
   }
@@ -994,6 +1015,98 @@ router.post('/risk/treatment', requireAdminAuth, requirePermission('write:assess
     res.json({ ok: true });
   } catch (err) {
     sendServerError(res, err);
+  }
+});
+
+// Risk scenarios (prompt 11): separate from the rule findings above, which keep their ids and
+// treatment. Reading needs a login; creating or editing needs write:assessments and is audited.
+router.get('/risk/scenarios', requireAdminAuth, async (_req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT id, title, description, rating, likelihood, impact, state, owner, created_by, created_at, updated_by, updated_at
+       FROM risk_scenarios ORDER BY updated_at DESC`
+    );
+    const [links] = await pool.query('SELECT scenario_id, risk_id FROM risk_scenario_findings');
+    res.json(shapeScenarios(rows, links));
+  } catch (err) {
+    sendServerError(res, err);
+  }
+});
+
+async function findingsMissing(conn, ids) {
+  const [found] = await conn.query(`SELECT id FROM risks WHERE id IN (${ids.map(() => '?').join(',')})`, ids);
+  return unknownIds(ids, found.map((r) => r.id));
+}
+
+router.post('/risk/scenarios', requireAdminAuth, requirePermission('write:assessments'), async (req, res) => {
+  const v = validateScenario(req.body);
+  if (v.error) return res.status(400).json({ error: v.error });
+  const s = v.value;
+  const conn = await pool.getConnection();
+  try {
+    const missing = await findingsMissing(conn, s.finding_ids);
+    if (missing.length) return res.status(400).json({ error: `Not in the findings register: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? '…' : ''}` });
+    const id = `RS-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const now = toMysqlDate();
+    const actor = req.actor || 'admin';
+    await conn.beginTransaction();
+    await conn.execute(
+      `INSERT INTO risk_scenarios (id, title, description, rating, likelihood, impact, state, owner, created_by, created_at, updated_by, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, s.title, s.description, s.rating, s.likelihood, s.impact, s.state, s.owner || null, actor, now, actor, now]
+    );
+    for (const rid of s.finding_ids) {
+      await conn.execute('INSERT INTO risk_scenario_findings (scenario_id, risk_id, linked_by, linked_at) VALUES (?, ?, ?, ?)', [id, rid, actor, now]);
+    }
+    await recordAudit(actor, 'risk_scenario_created', id, { title: s.title, rating: s.rating, findings: s.finding_ids }, conn);
+    await conn.commit();
+    res.status(201).json({ ok: true, id });
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    sendServerError(res, err);
+  } finally {
+    conn.release();
+  }
+});
+
+router.patch('/risk/scenarios/:id', requireAdminAuth, requirePermission('write:assessments'), async (req, res) => {
+  const v = validateScenario(req.body, { partial: true });
+  if (v.error) return res.status(400).json({ error: v.error });
+  const s = v.value;
+  const conn = await pool.getConnection();
+  try {
+    const [[cur]] = await conn.query('SELECT id FROM risk_scenarios WHERE id = ?', [req.params.id]);
+    if (!cur) return res.status(404).json({ error: 'Risk scenario not found.' });
+    if (s.finding_ids) {
+      // A finding already linked stays allowed even if the register no longer lists it.
+      const [linked] = await conn.query('SELECT risk_id FROM risk_scenario_findings WHERE scenario_id = ?', [req.params.id]);
+      const kept = new Set(linked.map((r) => r.risk_id));
+      const missing = (await findingsMissing(conn, s.finding_ids)).filter((id) => !kept.has(id));
+      if (missing.length) return res.status(400).json({ error: `Not in the findings register: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? '…' : ''}` });
+    }
+    const now = toMysqlDate();
+    const actor = req.actor || 'admin';
+    const fields = ['title', 'description', 'rating', 'likelihood', 'impact', 'state', 'owner'].filter((k) => k in s);
+    await conn.beginTransaction();
+    await conn.execute(
+      `UPDATE risk_scenarios SET ${fields.map((k) => `${k} = ?, `).join('')}updated_by = ?, updated_at = ? WHERE id = ?`,
+      [...fields.map((k) => (k === 'owner' ? s.owner || null : s[k])), actor, now, req.params.id]
+    );
+    let diff = null;
+    if (s.finding_ids) {
+      const [before] = await conn.query('SELECT risk_id FROM risk_scenario_findings WHERE scenario_id = ?', [req.params.id]);
+      diff = linkDiff(before.map((r) => r.risk_id), s.finding_ids);
+      for (const rid of diff.removed) await conn.execute('DELETE FROM risk_scenario_findings WHERE scenario_id = ? AND risk_id = ?', [req.params.id, rid]);
+      for (const rid of diff.added) await conn.execute('INSERT INTO risk_scenario_findings (scenario_id, risk_id, linked_by, linked_at) VALUES (?, ?, ?, ?)', [req.params.id, rid, actor, now]);
+    }
+    await recordAudit(actor, 'risk_scenario_updated', req.params.id, { fields, ...(diff ? { findings_added: diff.added, findings_removed: diff.removed } : {}) }, conn);
+    await conn.commit();
+    res.json({ ok: true, id: req.params.id });
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    sendServerError(res, err);
+  } finally {
+    conn.release();
   }
 });
 

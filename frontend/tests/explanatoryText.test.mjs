@@ -44,7 +44,7 @@ test('long instructions sit behind a toggle', () => {
 test('warnings and evidence qualifications stay visible', () => {
   const keep = {
     AssetsPage: ['All assets, before filters'],
-    CryptoInventoryPage: ['All hosts, before filters', 'the Overview counts only each asset'],
+    CryptoInventoryPage: ['All hosts, before filters', 'the Hosts view counts only each asset'],
     CryptographicInventoryViews: ['Public key information only', 'reuse cannot be judged here', 'apply to this catalog only'],
     QuantumReadinessPage: ['only with enough evidence'],
     TargetRequirementsPage: ['not an approved record', 'The approved policy is the active baselines above'],

@@ -28,9 +28,9 @@ test('instructions match the current UI and server', () => {
   assert.match(read('../src/pages/NewScanPage.jsx'), /<span className="esx-covers-tick" aria-hidden="true">✓<\/span>/);
   const history = read('../src/pages/ScanHistoryPage.jsx');
   const buttons = [...new Set([...history.matchAll(/>([A-Z][A-Za-z ]{2,30})<\/button>/g)].map((m) => m[1]))].sort();
-  assert.deepEqual(buttons, ['Clear filters', 'Inspect', 'Stop schedule']);
+  assert.deepEqual(buttons, ['Changes', 'Clear filters', 'Group by scope', 'Inspect', 'Stop schedule']);
   const hist = MENU.flatMap((g) => g.items).find(([, , , k]) => k === 'disc-history');
-  assert.equal(hist[1], 'Every scan with its status. Inspect a finished scan or stop a schedule.');
+  assert.equal(hist[1], 'Every scan with its status, by date or grouped by scope. Inspect a finished scan, see what changed since the previous scan, or stop a schedule.');
   const poll = FAQ.find(([q]) => /queued/.test(q))[1];
   assert.match(read('../../backend/src/routes/api.js'), /\nPOLL_INTERVAL=60\n/);
   assert.match(read('../../worker/worker.py'), /os\.environ\.get\("POLL_INTERVAL", "120"\)/);

@@ -133,3 +133,41 @@ export function runCommand(os, scriptFile) {
     ? { key: 'run', label: 'Run the setup file', cmd: `sudo bash ./${scriptFile}`, note: 'In the folder where you saved it.' }
     : { key: 'run', label: 'Run the setup file', cmd: `.\\${scriptFile}`, note: 'In that folder, or double-click it. Start Docker Desktop first.' };
 }
+
+// The four setup steps and where each one stands, from what this page actually knows:
+// the server checks (setup-info), the download in this session, and the scanner's heartbeat record.
+// The scanner machine itself cannot be inspected from here, so step 1 is only "met" once that
+// scanner has signed in (it could not have, without Docker and network access).
+export const SETUP_STEPS = [
+  { n: 1, id: 'prereq', title: 'Check prerequisites' },
+  { n: 2, id: 'configure', title: 'Configure scanner' },
+  { n: 3, id: 'install', title: 'Install scanner' },
+  { n: 4, id: 'verify', title: 'Verify connectivity' },
+];
+
+export function setupProgress({ blockers = [], infoLoad = 'ok', downloaded = '', status = { state: 'checking' } } = {}) {
+  const signedIn = status.state === 'connected' || status.state === 'offline';
+  const configure = blockers.length
+    ? { state: 'blocked', label: 'Needs attention' }
+    : infoLoad === 'loading' ? { state: 'todo', label: 'Checking the server…' }
+      : infoLoad === 'error' ? { state: 'todo', label: 'Server not checked' }
+        : { state: 'done', label: 'Ready to download' };
+  const steps = {
+    prereq: signedIn ? { state: 'done', label: 'Met' } : { state: 'todo', label: 'Check on the scanner machine' },
+    configure,
+    install: signedIn ? { state: 'done', label: 'Installed' }
+      : configure.state === 'blocked' ? { state: 'todo', label: 'After step 2' }
+        : downloaded ? { state: 'todo', label: 'Downloaded; run it' } : { state: 'todo', label: 'To do' },
+    verify: {
+      connected: { state: 'done', label: 'Connected' },
+      offline: { state: 'blocked', label: 'Offline' },
+      waiting: { state: 'todo', label: 'Waiting for a heartbeat' },
+      checking: { state: 'todo', label: 'Checking…' },
+      unknown: { state: 'blocked', label: 'Status unavailable' },
+    }[status.state] || { state: 'todo', label: 'Checking…' },
+  };
+  const list = SETUP_STEPS.map((s) => ({ ...s, ...steps[s.id] }));
+  // The next step to work on: the first one not done (none when all four are done).
+  const next = list.find((s) => s.state !== 'done');
+  return list.map((s) => ({ ...s, current: Boolean(next && next.id === s.id) }));
+}

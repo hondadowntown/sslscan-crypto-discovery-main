@@ -15,15 +15,15 @@ export const INVENTORY_DEFAULT_UI = {
   page: { hosts: 1, certs: 1 }, size: { hosts: 10, certs: 10 },
 };
 
-// The overview and the detailed inventories, as one set of links: shown on the overview and on each
-// detailed page, so it is clear which page is open and how to get to the others.
+// The one way to move between the six inventory views: shown at the top of each of them. The sidebar
+// has a single Cryptographic Inventory item, current on all six.
 export const INVENTORY_PAGES = [
-  { tab: 'inventory', key: 'disc-inv', label: 'Overview' },
-  { tab: 'crypto_register', key: 'ci-register', label: 'Asset Register' },
-  { tab: 'algorithm_inventory', key: 'ci-algorithms', label: 'Algorithms' },
-  { tab: 'certificate_inventory', key: 'ci-certs', label: 'Certificates' },
-  { tab: 'cryptographic_keys', key: 'ci-keys', label: 'Keys' },
-  { tab: 'dependencies', key: 'ci-deps', label: 'Dependencies' },
+  { tab: 'inventory', key: 'disc-inv', label: 'Hosts' },
+  { tab: 'crypto_register', key: 'disc-inv', label: 'Cryptographic Assets' },
+  { tab: 'algorithm_inventory', key: 'disc-inv', label: 'Algorithms' },
+  { tab: 'certificate_inventory', key: 'disc-inv', label: 'Certificates' },
+  { tab: 'cryptographic_keys', key: 'disc-inv', label: 'Keys' },
+  { tab: 'dependencies', key: 'disc-inv', label: 'Dependencies' },
 ];
 
 export function InventorySubnav({ current, navigate }) {
@@ -44,7 +44,7 @@ export function InventorySubnav({ current, navigate }) {
       </ul>
       {current !== 'inventory' && (
         <p className="ivx-subnav-note">
-          Built from the evidence of all scans; the Overview counts only each asset's latest result.
+          Built from the evidence of all scans; the Hosts view counts only each asset's latest result.
         </p>
       )}
     </nav>
@@ -214,7 +214,7 @@ export default function CryptoInventoryPage({ assets, assetsLoad = 'ok', inspect
         <MoreInfo id="inventory-summary">
           <p className="cbx-lead">
             One line per <strong>host</strong>, from the latest scan result of each asset; hosts found inside a scanned range are counted once.
-            The same counts appear in the CBOM Library. The detailed inventories (Asset Register, Algorithms, Certificates, Keys, Dependencies)
+            The same counts appear in the CBOM Library. The other inventory views (Cryptographic Assets, Algorithms, Certificates, Keys, Dependencies)
             list every cryptographic <strong>component</strong> from the evidence register.
           </p>
         </MoreInfo>
@@ -302,7 +302,7 @@ export default function CryptoInventoryPage({ assets, assetsLoad = 'ok', inspect
             />
             <p className="ivx-more">
               Every cryptographic component on these hosts (cipher suites, key exchanges, signatures, with claim type and confidence):{' '}
-              <DetailLink tab="crypto_register" keyName="ci-register" navigate={navigate}>Cryptographic Asset Register</DetailLink>
+              <DetailLink tab="crypto_register" keyName="disc-inv" navigate={navigate}>Cryptographic Assets</DetailLink>
             </p>
           </div>
         )}
@@ -331,7 +331,7 @@ export default function CryptoInventoryPage({ assets, assetsLoad = 'ok', inspect
             />
             <p className="ivx-more">
               Chains, DER fingerprints, key reuse and expiry by report date:{' '}
-              <DetailLink tab="certificate_inventory" keyName="ci-certs" navigate={navigate}>Certificate Inventory</DetailLink>
+              <DetailLink tab="certificate_inventory" keyName="disc-inv" navigate={navigate}>Certificates</DetailLink>
             </p>
           </div>
         )}
@@ -374,7 +374,7 @@ export default function CryptoInventoryPage({ assets, assetsLoad = 'ok', inspect
             )}
             <p className="ivx-more">
               Algorithm families, parameter sets, quantum status and migration direction:{' '}
-              <DetailLink tab="algorithm_inventory" keyName="ci-algorithms" navigate={navigate}>Algorithm Inventory</DetailLink>
+              <DetailLink tab="algorithm_inventory" keyName="disc-inv" navigate={navigate}>Algorithms</DetailLink>
             </p>
           </div>
         )}

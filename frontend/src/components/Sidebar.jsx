@@ -96,19 +96,9 @@ const SIDEBAR_GROUPS = [
       { key: 'disc-run', tab: 'start', label: 'Run Scan / Import', icon: 'upload' },
       { key: 'disc-history', tab: 'history', label: 'Scan History', icon: 'clock' },
       { key: 'disc-cbom', tab: 'assets', label: 'CBOM Library', icon: 'layers' },
-      {
-        key: 'disc-inv',
-        tab: 'inventory',
-        label: 'Cryptographic Inventory',
-        icon: 'key',
-        children: [
-          { key: 'ci-register', tab: 'crypto_register', label: 'Cryptographic Asset Register', icon: 'key' },
-          { key: 'ci-algorithms', tab: 'algorithm_inventory', label: 'Algorithm Inventory', icon: 'flask' },
-          { key: 'ci-certs', tab: 'certificate_inventory', label: 'Certificate Inventory', icon: 'shield-check' },
-          { key: 'ci-keys', tab: 'cryptographic_keys', label: 'Cryptographic Keys', icon: 'key' },
-          { key: 'ci-deps', tab: 'dependencies', label: 'Dependencies', icon: 'network' },
-        ],
-      },
+      // One menu item for the whole inventory; its six views are switched by the links at the top of
+      // each inventory page (InventorySubnav), so there is one way to move between them.
+      { key: 'disc-inv', tab: 'inventory', label: 'Cryptographic Inventory', icon: 'key', tabs: ['inventory', 'crypto_register', 'algorithm_inventory', 'certificate_inventory', 'cryptographic_keys', 'dependencies'] },
       { key: 'disc-cov', tab: 'analytics', label: 'Coverage & Evidence', icon: 'shield-check' },
     ],
   },
@@ -118,6 +108,7 @@ const SIDEBAR_GROUPS = [
     icon: 'pulse',
     items: [
       { key: 'diag-pqc', tab: 'readiness', label: 'PQC Readiness', icon: 'shield-check' },
+      { key: 'diag-compat', tab: 'compatibility', label: 'Compatibility Assessment', icon: 'bars' },
       { key: 'diag-risk', tab: 'register', label: 'Quantum Risk Register', icon: 'file' },
       { key: 'diag-gaps', tab: 'analytics', label: 'Coverage Gaps', icon: 'alert' },
     ],
@@ -176,7 +167,7 @@ const SIDEBAR_GROUPS = [
 ];
 
 function itemMatches(item, tab, activeKey) {
-  const selfMatch = activeKey ? item.key === activeKey : item.tab === tab;
+  const selfMatch = activeKey ? item.key === activeKey : (item.tab === tab || Boolean(item.tabs?.includes(tab)));
   if (selfMatch) return true;
   if (Array.isArray(item.children)) {
     return item.children.some((c) => (activeKey ? c.key === activeKey : c.tab === tab));
@@ -194,7 +185,7 @@ export function resolveActiveKey(tab, activeKey) {
   const items = allItems();
   const clicked = activeKey && items.find((it) => it.key === activeKey);
   if (clicked && clicked.tab === tab) return activeKey;
-  return items.find((it) => it.tab === tab && !it.children)?.key || '';
+  return items.find((it) => it.tab === tab && !it.children)?.key || items.find((it) => it.tabs?.includes(tab))?.key || '';
 }
 
 export default function Sidebar({ tab, activeKey: clickedKey, onSelect }) {
@@ -206,7 +197,7 @@ export default function Sidebar({ tab, activeKey: clickedKey, onSelect }) {
     });
     return init;
   });
-  const [openSubMenus, setOpenSubMenus] = useState({ 'disc-inv': false });
+  const [openSubMenus, setOpenSubMenus] = useState({});
 
   // Automatically open the group (and nested submenu) containing the currently active tab
   useEffect(() => {

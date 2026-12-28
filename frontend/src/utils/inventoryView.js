@@ -7,8 +7,9 @@ import {
 
 export const VIEWS = [
   { id: 'hosts', label: 'Hosts & endpoints' },
-  { id: 'certs', label: 'Certificates' },
-  { id: 'algos', label: 'Algorithms & protocols' },
+  // Host-scoped lenses (they follow the host filters); the full lists are the Certificates and Algorithms views.
+  { id: 'certs', label: 'Certificates in use' },
+  { id: 'algos', label: 'Algorithms in use' },
 ];
 
 export const HOST_CATEGORIES = ['ALL', 'Server', 'Database', 'Network', 'Endpoint'];

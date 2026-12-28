@@ -29,6 +29,7 @@ import CryptoInventoryPage, { INVENTORY_DEFAULT_UI, InventorySubnav } from './pa
 import AnalyticsPage from './pages/AnalyticsPage.jsx';
 import ScannerSetupPage from './pages/ScannerSetupPage.jsx';
 import RiskRegisterPage from './pages/RiskRegisterPage.jsx';
+import CompatibilityPage from './pages/CompatibilityPage.jsx';
 import QuantumReadinessPage from './pages/QuantumReadinessPage.jsx';
 import TargetRequirementsPage from './pages/TargetRequirementsPage.jsx';
 import MigrationRoadmapPage from './pages/MigrationRoadmapPage.jsx';
@@ -72,6 +73,7 @@ const NAV_DISCOVER = [
 
 const NAV_DIAGNOSE = [
   { id: 'readiness', label: 'PQC Readiness' },
+  { id: 'compatibility', label: 'Compatibility Assessment' },
   { id: 'register', label: 'Quantum Risk Register' },
 ];
 
@@ -260,15 +262,16 @@ export default function App() {
       readiness_assessment: ['readiness', 'diag-pqc'],
       compliance: ['requirements', 'des-req'],
       risk_register: ['register', 'diag-risk'],
+      compatibility_assessment: ['compatibility', 'diag-compat'],
       migration_roadmap: ['roadmap', 'des-road'],
       remediation: ['treatment', 'drv-act'],
       reports_exports: ['reporting', 'drv-prog'],
       roles_permissions: ['roles', 'admin-roles'],
-      crypto_register: ['crypto_register', 'ci-register'],
-      algorithm_inventory: ['algorithm_inventory', 'ci-algorithms'],
-      certificate_inventory: ['certificate_inventory', 'ci-certs'],
-      cryptographic_keys: ['cryptographic_keys', 'ci-keys'],
-      dependencies: ['dependencies', 'ci-deps'],
+      crypto_register: ['crypto_register', 'disc-inv'],
+      algorithm_inventory: ['algorithm_inventory', 'disc-inv'],
+      certificate_inventory: ['certificate_inventory', 'disc-inv'],
+      cryptographic_keys: ['cryptographic_keys', 'disc-inv'],
+      dependencies: ['dependencies', 'disc-inv'],
       applications: ['new', 'define-scope'],
       environments: ['architecture', 'define-arch'],
       cloud_resources: ['architecture', 'define-arch'],
@@ -1588,8 +1591,17 @@ export default function App() {
           />
         )}
 
+        {tab === 'compatibility' && (
+          <CompatibilityPage
+            enterpriseData={enterpriseDashboard}
+            risks={risks}
+            loading={(!enterpriseDashboard && dashboardLoad === 'loading') || risksLoad === 'loading'}
+            loadError={(!enterpriseDashboard && dashboardLoad === 'error') || risksLoad === 'error'}
+            onNavigate={navigate}
+          />
+        )}
         {tab === 'register' && (
-          <RiskRegisterPage risks={risks} loading={risksLoad === 'loading'} loadError={risksLoad === 'error'} updateTreatment={updateTreatment} onNavigate={navigate} />
+          <RiskRegisterPage risks={risks} assets={assets} loading={risksLoad === 'loading'} loadError={risksLoad === 'error'} updateTreatment={updateTreatment} onNavigate={navigate} />
         )}
 
         {tab === 'treatment' && (

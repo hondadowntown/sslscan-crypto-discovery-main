@@ -229,3 +229,219 @@ export function drawerRecord(row) {
   for (const f of RISK_FIELDS) out[f.key] = row[f.key];
   return out;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Prompt 11: technical findings vs risk scenarios.
+// Every row above is a technical finding: raised automatically when a rule matched scan evidence.
+// It is not by itself a business risk. A risk scenario (GET /api/risk/scenarios) is written and
+// rated by a person and links one or more findings; the findings keep their ids and treatment.
+
+/** Rule violation, or an informational observation the rules recorded. */
+export function findingKind(row) {
+  return row.severity === 'Info' ? 'Observation' : 'Rule violation';
+}
+
+export const SCENARIO_RATINGS = ['Critical', 'High', 'Medium', 'Low'];
+export const SCENARIO_STATES = {
+  Draft: 'Written, not yet assessed.',
+  Assessed: 'Likelihood, impact and rating agreed.',
+  Accepted: 'The risk is accepted as it is.',
+  Treated: 'Treatment is in place.',
+  Closed: 'No longer relevant.',
+};
+
+/** risk id -> scenarios that link it. */
+export function scenarioIndex(scenarios) {
+  const m = new Map();
+  for (const s of Array.isArray(scenarios) ? scenarios : []) {
+    for (const id of s.finding_ids || []) {
+      if (!m.has(id)) m.set(id, []);
+      m.get(id).push({ id: s.id, title: s.title });
+    }
+  }
+  return m;
+}
+
+/** Findings rows with the scenarios that link them. */
+export function withScenarios(rows, scenarios) {
+  const idx = scenarioIndex(scenarios);
+  return rows.map((r) => {
+    const sc = idx.get(r.id) || [];
+    return { ...r, kind: findingKind(r), scenario_ids: sc.map((s) => s.id).join(', '), scenario_count: sc.length };
+  });
+}
+
+/** Scenario rows: the linked findings (current register rows), and any link to a finding no longer listed. */
+export function scenarioRows(scenarios, findingRows) {
+  const byId = new Map((findingRows || []).map((r) => [r.id, r]));
+  return (Array.isArray(scenarios) ? scenarios : []).map((s) => {
+    const ids = s.finding_ids || [];
+    const findings = ids.map((id) => byId.get(id)).filter(Boolean);
+    const entities = [...new Set(findings.map((f) => f.asset_id).filter(Boolean))].sort();
+    const worst = findings.reduce((w, f) => (w === null || f.severity_rank < w ? f.severity_rank : w), null);
+    return {
+      id: s.id,
+      title: s.title || '',
+      description: s.description || '',
+      rating: SCENARIO_RATINGS.includes(s.rating) ? s.rating : 'Unknown',
+      rating_rank: SCENARIO_RATINGS.includes(s.rating) ? SCENARIO_RATINGS.indexOf(s.rating) : SCENARIO_RATINGS.length,
+      likelihood: s.likelihood ?? '',
+      impact: s.impact ?? '',
+      state: s.state || 'Draft',
+      owner: s.owner || '',
+      created_by: s.created_by || '',
+      created_at: s.created_at || '',
+      updated_by: s.updated_by || '',
+      updated_at: s.updated_at || '',
+      finding_ids: ids,
+      findings,
+      missing_ids: ids.filter((id) => !byId.has(id)),
+      finding_count: ids.length,
+      entities,
+      entity_count: entities.length,
+      worst_finding: worst === null ? '' : SEVERITY_ORDER[worst],
+      open_findings: findings.filter((f) => f.state_key === 'open' || f.state_key === 'progress').length,
+    };
+  }).sort((a, b) => a.rating_rank - b.rating_rank || String(b.updated_at).localeCompare(String(a.updated_at)));
+}
+
+export function scenarioSummary(rows, findingRows) {
+  const linked = new Set(rows.flatMap((s) => s.finding_ids));
+  const n = (k) => rows.filter((s) => s.rating === k).length;
+  return {
+    total: rows.length,
+    critical: n('Critical'), high: n('High'),
+    draft: rows.filter((s) => s.state === 'Draft').length,
+    findings: findingRows.length,
+    linked: findingRows.filter((f) => linked.has(f.id)).length,
+    unlinked: findingRows.filter((f) => !linked.has(f.id)).length,
+  };
+}
+
+/** Body for POST /api/risk/scenarios (new) or PATCH /api/risk/scenarios/:id (edit). */
+export function scenarioBody(form) {
+  const num = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
+  return {
+    title: String(form.title || '').trim(),
+    description: String(form.description || '').trim(),
+    rating: form.rating,
+    state: form.state || 'Draft',
+    likelihood: num(form.likelihood),
+    impact: num(form.impact),
+    owner: String(form.owner || '').trim(),
+    finding_ids: [...new Set(form.finding_ids || [])],
+  };
+}
+
+/** What stops the form from being sent, in the order the fields appear; '' when it can be sent. */
+export function scenarioFormError(form) {
+  if (!String(form.title || '').trim()) return 'Give the scenario a title.';
+  if (!SCENARIO_RATINGS.includes(form.rating)) return 'Choose a rating.';
+  if (!(form.finding_ids || []).length) return 'Link at least one finding.';
+  return '';
+}
+
+export const SCENARIO_FIELDS = [
+  { key: 'title', label: 'Scenario', group: 'Scenario' },
+  { key: 'description', label: 'Description', group: 'Scenario' },
+  { key: 'rating', label: 'Rating (assessed)', group: 'Assessment' },
+  { key: 'likelihood', label: 'Likelihood (1–5)', group: 'Assessment' },
+  { key: 'impact', label: 'Impact (1–5)', group: 'Assessment' },
+  { key: 'state', label: 'State', group: 'Assessment' },
+  { key: 'owner', label: 'Owner', group: 'Assessment' },
+  { key: 'finding_count', label: 'Linked findings', group: 'Findings' },
+  { key: 'worst_finding', label: 'Highest finding severity', group: 'Findings' },
+  { key: 'entity_count', label: 'Affected entities', group: 'Findings' },
+  { key: 'created_by', label: 'Created by', group: 'Record' },
+  { key: 'created_at', label: 'Created', group: 'Record', format: fmtDate },
+  { key: 'updated_by', label: 'Last changed by', group: 'Record' },
+  { key: 'updated_at', label: 'Last changed', group: 'Record', format: fmtDate },
+  { key: 'id', label: 'Scenario ID', group: 'Record' },
+];
+export function scenarioDrawerRecord(row) {
+  const out = {};
+  for (const f of SCENARIO_FIELDS) out[f.key] = row[f.key];
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Prompt 12: recurring findings grouped by rule, affected application, asset type and the
+// compatibility criterion the rule checks. Grouping is a view only: every finding stays a row of
+// its own, with its id, evidence, state and treatment, and is listed inside its group.
+
+// The criterion each rule checks, from its rule ID (the catalogue names one criterion per rule).
+const CRITERIA = [
+  [/DNSSEC/i, 'DNSSEC signing'],
+  [/KEX|CHANNEL/i, 'Key exchange'],
+  [/PROTO|PROTOCOL|TLS-1\.3/i, 'Protocol version'],
+  [/CIPHER|SWEET32|GROVER-SYM/i, 'Cipher suite'],
+  [/(^|-)SIG(-|$)|SIGNATURE|HASH/i, 'Signature algorithm'], // not SIGNED (self-signed is about trust)
+  [/RSA-KEY|PK-WEAK|SHORT-RSA/i, 'Key size'],
+  [/^CERT-/i, 'Certificate validity and trust'],
+];
+export function criterionOf(ruleId) {
+  const hit = CRITERIA.find(([re]) => re.test(String(ruleId || '')));
+  return hit ? hit[1] : 'Other';
+}
+
+// Conventional weakness vs quantum compatibility deficiency, from the finding's channel.
+export const FINDING_CLASSES = {
+  quantum: { label: 'Quantum compatibility', meaning: 'Not ready for post-quantum cryptography: classical key exchange or signatures a quantum computer could break, no hybrid or PQC option.' },
+  conventional: { label: 'Conventional weakness', meaning: 'Weak today, without a quantum computer: deprecated protocols, broken ciphers, certificate problems.' },
+  unclassified: { label: 'Not classified', meaning: 'The rule records no channel and its ID does not name one.' },
+};
+export const classOf = (row) => (row.channel === 'Quantum' ? 'quantum' : row.channel === 'Classical' ? 'conventional' : 'unclassified');
+
+/** asset id -> { application, asset_type } from GET /api/assets. */
+export function assetIndex(assets) {
+  const m = new Map();
+  for (const a of Array.isArray(assets) ? assets : []) {
+    const c = a.context || {};
+    m.set(a.id, { application: c.application_name || 'Not recorded', asset_type: c.asset_type || 'Not recorded' });
+  }
+  return m;
+}
+
+/** Groups of findings that share rule, application and asset type; most severe, then largest, first. */
+export function groupFindings(rows, assets) {
+  const idx = assets instanceof Map ? assets : assetIndex(assets);
+  const groups = new Map();
+  for (const r of rows) {
+    const a = idx.get(r.asset_id) || { application: 'Not recorded', asset_type: 'Not recorded' };
+    const key = `${r.rule_id}|${a.application}|${a.asset_type}`;
+    if (!groups.has(key)) {
+      groups.set(key, { key, rule_id: r.rule_id, title: r.title, criterion: criterionOf(r.rule_id), cls: classOf(r), channel_derived: r.channel_derived, application: a.application, asset_type: a.asset_type, findings: [] });
+    }
+    groups.get(key).findings.push(r);
+  }
+  return [...groups.values()].map((g) => {
+    const f = [...g.findings].sort((x, y) => x.severity_rank - y.severity_rank || String(x.asset_id).localeCompare(String(y.asset_id), undefined, { numeric: true }));
+    const rank = Math.min(...f.map((x) => x.severity_rank));
+    return {
+      ...g,
+      findings: f,
+      count: f.length,
+      assets: [...new Set(f.map((x) => x.asset_id))],
+      severity: SEVERITY_ORDER[rank] || 'Unknown',
+      severity_rank: rank,
+      open: f.filter((x) => x.state_key === 'open' || x.state_key === 'progress').length,
+      seen: f.filter((x) => x.seen === true).length,
+      in_scenario: f.filter((x) => x.scenario_count).length,
+      last_seen: f.reduce((m, x) => (String(x.last_seen) > m ? String(x.last_seen) : m), ''),
+      // A rule can carry a different title per occurrence; the group says so rather than pick one silently.
+      titles: [...new Set(f.map((x) => x.title))],
+    };
+  }).sort((a, b) => a.severity_rank - b.severity_rank || b.count - a.count || a.key.localeCompare(b.key));
+}
+
+export function groupSummary(groups) {
+  const by = (k) => groups.filter((g) => g.cls === k);
+  const assetsOf = (list) => new Set(list.flatMap((g) => g.assets)).size;
+  const findingsOf = (list) => list.reduce((n, g) => n + g.count, 0);
+  return {
+    groups: groups.length,
+    findings: findingsOf(groups),
+    assets: assetsOf(groups),
+    classes: Object.fromEntries(Object.keys(FINDING_CLASSES).map((k) => [k, { groups: by(k).length, findings: findingsOf(by(k)), assets: assetsOf(by(k)) }])),
+  };
+}

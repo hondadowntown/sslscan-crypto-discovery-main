@@ -3,7 +3,7 @@ import { apiDownload, apiFetch, apiUrl } from '../api.js';
 import {
   CONNECTED_WINDOW_SECONDS, DEFAULT_DIR, DEFAULT_ID, INSTALL_STEPS, PREREQS,
   cleanInstallDir, cleanWorkerId, containerName, containerUrl, formatAgo, isLocalUrl, isWorkerConnected,
-  runCommand, scannerCommands, scannerStatus, serverUrlProblem, troubleshooting,
+  runCommand, scannerCommands, scannerStatus, serverUrlProblem, setupProgress, troubleshooting,
 } from '../utils/setupView.js';
 
 function stripAnsi(text) {
@@ -100,6 +100,7 @@ export default function ScannerSetupPage({ workers = [], workersLoad = 'ok', onR
   const canDownload = blockers.length === 0 && !downloading;
 
   const status = scannerStatus(list, cleanId, workersLoad);
+  const steps = setupProgress({ blockers, infoLoad, downloaded, status });
   const help = troubleshooting(targetOs, { serverUrl: url, container, installDir: dir, containerApiUrl: inContainerUrl });
 
   const setOs = (os) => {
@@ -144,6 +145,14 @@ export default function ScannerSetupPage({ workers = [], workersLoad = 'ok', onR
     try { await onRefresh(); } finally { setRefreshing(false); }
   };
 
+  // Stepper: move to a step's card and put focus on its heading (hash links would change the page route).
+  const goStep = (n) => {
+    const h = document.getElementById(`csx-h${n}`);
+    if (!h) return;
+    h.closest('section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    h.focus({ preventScroll: true });
+  };
+
   const cmdProps = { copiedKey, copyFailed, onCopy: copy };
   const run = runCommand(targetOs, scriptFile);
 
@@ -158,7 +167,7 @@ export default function ScannerSetupPage({ workers = [], workersLoad = 'ok', onR
   const bundleC = check(infoLoad === 'ok' ? bundleOk : null);
 
   return (
-    <div className="esx esx-define csx-page">
+    <div className="esx esx-define csx-page csx-setup">
       <div className="esx-bar">
         <div className="csx-title">
           <span>Install a scanner inside the network you want to scan. It connects out to this server; no inbound ports.</span>
@@ -176,10 +185,27 @@ export default function ScannerSetupPage({ workers = [], workersLoad = 'ok', onR
       </div>
       <div className="arx-sr" aria-live="polite">{announce}</div>
 
+      <nav className="esx-card csx-stepper" aria-label="Setup steps">
+        <ol>
+          {steps.map((s) => (
+            <li key={s.id} className={`csx-st csx-st-${s.state}${s.current ? ' is-current' : ''}`}>
+              <button type="button" onClick={() => goStep(s.n)} aria-current={s.current ? 'step' : undefined}>
+                <span className="csx-st-n" aria-hidden="true">{s.state === 'done' ? '✓' : s.n}</span>
+                <span className="csx-st-text">
+                  <span className="arx-sr">Step {s.n}: </span>
+                  <strong>{s.title}</strong>
+                  <small>{s.label}</small>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </nav>
+
       <div className="csx-grid">
         {/* 1. Prerequisites */}
         <section className="esx-card" aria-labelledby="csx-h1">
-          <div className="esx-head"><span className="csx-step" aria-hidden="true">1</span><h3 id="csx-h1">Prerequisites</h3></div>
+          <div className="esx-head"><span className="csx-step" aria-hidden="true">1</span><h3 id="csx-h1" tabIndex={-1}>Check prerequisites</h3></div>
           <div className="csx-body">
             <div className="esx-seg csx-seg" role="group" aria-label="Scanner machine operating system">
               <button type="button" className={!isLinux ? 'is-on' : ''} aria-pressed={!isLinux} onClick={() => setOs('windows')}>Windows (.bat)</button>
@@ -198,9 +224,12 @@ export default function ScannerSetupPage({ workers = [], workersLoad = 'ok', onR
           </div>
         </section>
 
-        {/* 2. Configure + 3. Install */}
+        {/* 2. Configure */}
         <section className="esx-card" aria-labelledby="csx-h2">
-          <div className="esx-head"><span className="csx-step" aria-hidden="true">2</span><h3 id="csx-h2">Configure the {OS_LABEL[targetOs]} setup file</h3></div>
+          <div className="esx-head">
+            <span className="csx-step" aria-hidden="true">2</span><h3 id="csx-h2" tabIndex={-1}>Configure scanner</h3>
+            <span className="esx-pill">{OS_LABEL[targetOs]} setup file</span>
+          </div>
           <div className="csx-body">
             <div className="csx-fields">
               <label>
@@ -245,8 +274,13 @@ export default function ScannerSetupPage({ workers = [], workersLoad = 'ok', onR
                 <code>{inContainerUrl}</code>. For another machine, enter this server&apos;s address.
               </p>
             )}
+          </div>
+        </section>
 
-            <div className="csx-sub"><span className="csx-step csx-step-sm" aria-hidden="true">3</span>Install</div>
+        {/* 3. Install */}
+        <section className="esx-card" aria-labelledby="csx-h3">
+          <div className="esx-head"><span className="csx-step" aria-hidden="true">3</span><h3 id="csx-h3" tabIndex={-1}>Install scanner</h3></div>
+          <div className="csx-body">
             <div className="csx-download">
               <div>
                 <strong>{scriptFile}</strong>
@@ -296,10 +330,10 @@ export default function ScannerSetupPage({ workers = [], workersLoad = 'ok', onR
           </div>
         </section>
 
-        {/* 4. Verify connection */}
+        {/* 4. Verify connectivity */}
         <section className="esx-card" aria-labelledby="csx-h4">
           <div className="esx-head">
-            <span className="csx-step" aria-hidden="true">4</span><h3 id="csx-h4">Verify connection</h3>
+            <span className="csx-step" aria-hidden="true">4</span><h3 id="csx-h4" tabIndex={-1}>Verify connectivity</h3>
           </div>
           <div className="csx-body">
             <div className={`csx-verify csx-verify-${status.state}`} role="status" aria-live="polite">
@@ -342,16 +376,18 @@ export default function ScannerSetupPage({ workers = [], workersLoad = 'ok', onR
                 ))}
               </ul>
             </details>
-            <details className="esx-details csx-details">
-              <summary>Manage the scanner</summary>
-              <div className="csx-cmds">
-                {scannerCommands(targetOs, { container, installDir: dir }).map((c) => (
-                  <Command key={c.key} id={c.key} label={c.label} cmd={c.cmd} {...cmdProps} />
-                ))}
-              </div>
-            </details>
+          </div>
+        </section>
+      </div>
 
-            <div className="csx-sub">Scanners <span className="esx-num">{list.length}</span></div>
+      {/* After setup: every scanner that signed in, and the commands to run one. */}
+      <section className="esx-card csx-after" aria-labelledby="csx-h5">
+        <div className="esx-head">
+          <h3 id="csx-h5">Installed scanners</h3>
+          <span className="esx-num">{list.length}</span>
+        </div>
+        <div className="csx-body csx-after-body">
+          <div className="csx-after-list">
             {list.length === 0 ? (
               <div className="csx-empty">
                 {workersLoad === 'loading' ? 'Loading scanners…'
@@ -386,8 +422,16 @@ export default function ScannerSetupPage({ workers = [], workersLoad = 'ok', onR
               </ul>
             )}
           </div>
-        </section>
-      </div>
+          <details className="esx-details csx-details csx-manage">
+            <summary>Manage the scanner <code>{cleanId}</code> ({OS_LABEL[targetOs]})</summary>
+            <div className="csx-cmds">
+              {scannerCommands(targetOs, { container, installDir: dir }).map((c) => (
+                <Command key={c.key} id={c.key} label={c.label} cmd={c.cmd} {...cmdProps} />
+              ))}
+            </div>
+          </details>
+        </div>
+      </section>
     </div>
   );
 }

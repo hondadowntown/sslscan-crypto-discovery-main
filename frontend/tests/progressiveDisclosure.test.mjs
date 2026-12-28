@@ -72,9 +72,13 @@ test('Progressive disclosure: technical attributes move behind a toggle, essenti
 
   const readiness = page('QuantumReadinessPage.jsx');
   assert.match(readiness, /<MoreInfo id="readiness-sources" summary="Methodology and data sources"[^>]*>\s*<dl className="pqx-source"/);
-  // Score, eligibility gates and server reasons stay in view.
+  // The score and the four summary questions stay in view; how the score is calculated (gates,
+  // server reasons, prerequisites) is one click away in a drill-down, not hidden in MoreInfo.
   const outside = readiness.replace(/<MoreInfo[\s\S]*?<\/MoreInfo>/g, '');
-  for (const s of ['Overall readiness', 'Score eligibility', 'Server reasons:', 'PQC capability checks']) assert.ok(outside.includes(s), `visible: ${s}`);
+  const drill = readiness.match(/<summary>How the score is calculated<\/summary>[\s\S]*?<\/details>/)?.[0] || '';
+  const summary = outside.replace(/<details[\s\S]*?<\/details>/g, '');
+  for (const s of ['Overall readiness', 'Compatibility posture', 'Assessment coverage', 'Significant deficiencies', 'Evidence confidence', 'Implementation status']) assert.ok(summary.includes(s), `visible: ${s}`);
+  for (const s of ['Score eligibility', 'Server reasons:', 'PQC capability checks']) assert.ok(drill.includes(s), `drill-down: ${s}`);
 
   // Data that does not add up is a warning, not a detail: it stays visible.
   const views = page('CryptographicInventoryViews.jsx');
