@@ -1,0 +1,222 @@
+/* Executive Intelligence page. Built on the .z-dash tokens (stitch-dashboards.css), so light and
+   dark follow the same switch as the other Overview dashboards. The instruments (dial, segmented
+   meter, half gauge) follow the ZEI dashboard design; their band boundaries come from the API. */
+
+.zei-page {
+  --zei-g-red: #bc2948;
+  --zei-g-amber: #bc7518;
+  --zei-g-green: #087c57;
+  --zei-g-dim: #70839c;
+  --zei-violet: #6d4bc4;
+  --zei-line: var(--zd-outline-variant);
+  --zei-line-soft: color-mix(in srgb, var(--zd-outline-variant) 60%, transparent);
+
+  --zei-low-bg: var(--zd-success-container);
+  --zei-low-fg: var(--zd-on-success-container);
+  --zei-medium-bg: var(--zd-warning-container);
+  --zei-medium-fg: var(--zd-on-warning-container);
+  --zei-high-bg: var(--zd-error-container);
+  --zei-high-fg: var(--zd-on-error-container);
+  --zei-gap-bg: var(--zd-surface-high);
+  --zei-gap-fg: var(--zd-on-surface-variant);
+  --zei-info-bg: var(--zd-secondary-container);
+  --zei-info-fg: var(--zd-on-secondary-container);
+}
+
+[data-theme="dark"] .zei-page {
+  --zei-g-red: #f35b6d;
+  --zei-g-amber: #ffb34b;
+  --zei-g-green: #35db91;
+  --zei-g-dim: #71839e;
+  --zei-violet: #a58bff;
+}
+
+.zei-card {
+  background: var(--zd-surface);
+  border: 1px solid var(--zei-line);
+  border-radius: 12px;
+  padding: 16px 18px;
+  min-width: 0;
+}
+.zei-card-title { margin: 0; font-size: 15px; font-weight: 700; color: var(--zd-on-surface); letter-spacing: -0.01em; }
+.zei-card-sub { margin: 2px 0 10px; font-size: 12px; color: var(--zd-on-surface-variant); }
+
+.zei-top {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 20px;
+  align-items: stretch;
+}
+
+/* Hero dial */
+.zei-hero {
+  display: flex; flex-direction: column;
+  background: radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--zei-g-amber) 6%, transparent), transparent 70%), var(--zd-surface);
+}
+.zei-hero-dial { flex: 1; display: flex; align-items: center; justify-content: center; padding: 8px 0; }
+.zei-dial { width: min(300px, 100%); height: auto; }
+.zei-dial-ring { stroke: var(--zei-line); stroke-width: 1.5; }
+.zei-full-tick { stroke-width: 3; stroke-linecap: butt; }
+.zei-full-tick.is-dim { opacity: 0.42; }
+.zei-dial-number { fill: #fff; font-size: 66px; font-weight: 760; letter-spacing: -3px; }
+.zei-dial-label { fill: #fff; font-size: 15px; font-weight: 650; }
+.zei-hero-note { text-align: center; margin: 0 auto 10px; max-width: 46ch; font-size: 13px; color: var(--zd-on-surface-variant); }
+.zei-hero-stats {
+  display: grid; grid-template-columns: 1fr 1fr;
+  border-top: 1px solid var(--zei-line); padding-top: 10px;
+}
+.zei-hero-stats div { display: flex; flex-direction: column; gap: 2px; }
+.zei-hero-stats div + div { border-left: 1px solid var(--zei-line); padding-left: 12px; }
+.zei-hero-stats span { font-size: 12px; color: var(--zd-on-surface-variant); }
+.zei-hero-stats strong { font-size: 17px; color: var(--zd-on-surface); }
+
+/* Balanced scorecard */
+.zei-scorecard { display: flex; flex-direction: column; }
+.zei-sc-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(140px, 1.5fr) 100px;
+  align-items: center; gap: 14px;
+  padding: 10px 6px; min-height: 46px;
+  background: transparent; border: 0; border-bottom: 1px solid var(--zei-line-soft);
+  text-align: left; color: var(--zd-on-surface); font: inherit; cursor: pointer;
+}
+.zei-sc-row:last-child { border-bottom: 0; }
+.zei-sc-row:hover { background: var(--zd-surface-low); }
+.zei-sc-row:focus-visible { outline: 2px solid var(--zd-primary); outline-offset: -2px; border-radius: 6px; }
+.zei-sc-name { font-size: 13px; font-weight: 550; display: flex; flex-direction: column; gap: 2px; }
+.zei-sc-block { font-size: 11px; font-weight: 400; color: var(--zd-on-surface-variant); }
+.zei-sc-measure { display: flex; flex-direction: column; align-items: flex-end; }
+.zei-sc-measure strong { font-size: 20px; line-height: 1.1; color: var(--zd-on-surface); }
+.zei-sc-status { font-size: 11px; font-weight: 600; color: var(--zd-on-surface-variant); }
+.zei-sc-red .zei-sc-status { color: var(--zei-high-fg); }
+.zei-sc-amber .zei-sc-status { color: var(--zei-medium-fg); }
+.zei-sc-green .zei-sc-status { color: var(--zei-low-fg); }
+
+/* 100 equal cells, one per percentage point */
+.zei-meter {
+  display: block; height: 12px; width: 100%; min-width: 0;
+  background: color-mix(in srgb, var(--zei-g-dim) 28%, transparent);
+  -webkit-mask-image: repeating-linear-gradient(90deg, #000 0%, #000 0.7%, transparent 0.7%, transparent 1%);
+  mask-image: repeating-linear-gradient(90deg, #000 0%, #000 0.7%, transparent 0.7%, transparent 1%);
+}
+.zei-meter i { display: block; height: 100%; background: linear-gradient(90deg, var(--zei-violet), var(--zei-meter-accent, var(--zei-g-dim))); }
+.zei-meter-red { --zei-meter-accent: var(--zei-g-red); }
+.zei-meter-amber { --zei-meter-accent: var(--zei-g-amber); }
+.zei-meter-green { --zei-meter-accent: var(--zei-g-green); }
+
+/* Attention gauges */
+.zei-attention {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px;
+}
+.zei-att-card {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  border: 1px solid var(--zei-line); border-radius: 10px; padding: 12px 10px 10px;
+  background: var(--zd-surface); min-width: 0;
+}
+.zei-att-card .zei-meta { text-align: center; font-size: 12px; margin: 0; }
+.zei-half { width: 100%; max-width: 220px; height: auto; }
+.zei-half-band { fill: none; stroke-width: 5.5; stroke-linecap: butt; }
+.zei-half-tick { stroke-width: 1.05; stroke-linecap: butt; }
+.zei-half-tick.is-dim { opacity: 0.2; }
+.zei-half-number { font-size: 29px; font-weight: 740; letter-spacing: -1px; fill: var(--zd-on-surface); }
+.zei-half-number.is-withheld { font-size: 21px; fill: var(--zd-on-surface-variant); }
+.zei-half-end { font-size: 9px; fill: var(--zd-on-surface-variant); }
+.zei-needle { transform: rotate(var(--zei-needle)); transform-origin: 110px 112px; transform-box: view-box; animation: zei-sweep 1600ms cubic-bezier(0.16, 0.8, 0.3, 1) both; }
+.zei-needle path { fill: var(--zd-on-surface); stroke: var(--zd-surface); stroke-width: 0.65; stroke-linejoin: round; }
+.zei-needle circle { fill: var(--zd-surface); stroke: var(--zd-on-surface); stroke-width: 1.7; }
+@keyframes zei-sweep { from { transform: rotate(0deg); } to { transform: rotate(var(--zei-needle)); } }
+@media (prefers-reduced-motion: reduce) { .zei-needle { animation: none; } }
+
+/* Chips, swatches, bands */
+.zei-chip {
+  display: inline-block; padding: 2px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; white-space: nowrap;
+  background: var(--zei-gap-bg); color: var(--zei-gap-fg);
+}
+.zei-chip.zei-tone-low { background: var(--zei-low-bg); color: var(--zei-low-fg); }
+.zei-chip.zei-tone-medium { background: var(--zei-medium-bg); color: var(--zei-medium-fg); }
+.zei-chip.zei-tone-high { background: var(--zei-high-bg); color: var(--zei-high-fg); }
+.zei-chip.zei-tone-info { background: var(--zei-info-bg); color: var(--zei-info-fg); }
+
+.zei-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex: none; background: var(--zei-g-dim); }
+.zei-swatch.zei-tone-low { background: var(--zei-g-green); }
+.zei-swatch.zei-tone-medium { background: var(--zei-g-amber); }
+.zei-swatch.zei-tone-high { background: var(--zei-g-red); }
+
+.zei-bands {
+  list-style: none; margin: 10px 0 0; padding: 10px 0 0;
+  border-top: 1px solid var(--zei-line);
+  display: flex; flex-wrap: wrap; gap: 6px 16px;
+  font-size: 12px; color: var(--zd-on-surface-variant);
+}
+.zei-bands li { display: flex; align-items: center; gap: 6px; }
+
+.zei-note { margin: 8px 0 4px; color: var(--zd-on-surface); font-size: 14px; }
+.zei-meta { margin: 4px 0 0; color: var(--zd-on-surface-variant); font-size: 13px; }
+.zei-mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; color: var(--zd-on-surface-variant); }
+
+/* Evidence and outcomes */
+.zei-ev-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 20px; margin-top: 10px; align-items: start; }
+.zei-avail { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.zei-avail div { background: var(--zd-surface-low); border: 1px solid var(--zei-line); border-radius: 10px; padding: 10px 12px; }
+.zei-avail dt { font-size: 12px; color: var(--zd-on-surface-variant); }
+.zei-avail dd { margin: 2px 0; font-size: 24px; font-weight: 600; color: var(--zd-on-surface); }
+.zei-avail small { font-size: 12px; color: var(--zd-on-surface-variant); }
+.zei-outcomes { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.zei-outcomes li { font-size: 13px; color: var(--zd-on-surface); }
+.zei-score-row { display: flex; align-items: center; gap: 10px; }
+.zei-score-row strong { min-width: 52px; font-size: 17px; color: var(--zd-on-surface); }
+.zei-bar { flex: 1; height: 8px; border-radius: 999px; background: var(--zd-surface-high); overflow: hidden; min-width: 40px; }
+.zei-bar-fill { display: block; height: 100%; border-radius: 999px; background: var(--zei-g-dim); }
+.zei-bar-fill.zei-tone-low { background: var(--zei-g-green); }
+.zei-bar-fill.zei-tone-medium { background: var(--zei-g-amber); }
+.zei-bar-fill.zei-tone-high { background: var(--zei-g-red); }
+.zei-bar-fill.zei-tone-info { background: var(--zd-primary); }
+
+/* Links, filter, states */
+.zei-link {
+  background: none; border: 0; padding: 0; cursor: pointer;
+  color: var(--zd-primary); font: inherit; font-size: 13px; font-weight: 650; text-align: left;
+}
+.zei-link:hover { text-decoration: underline; }
+.zei-link:focus-visible { outline: 2px solid var(--zd-primary); outline-offset: 2px; border-radius: 4px; }
+.zei-att-title.zei-link { text-align: center; min-height: 34px; line-height: 1.3; color: var(--zd-on-surface); }
+
+.zei-filter { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.zei-filter label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--zd-on-surface-variant); }
+.zei-filter select {
+  padding: 6px 10px; border-radius: 8px; font: inherit;
+  border: 1px solid var(--zei-line); background: var(--zd-surface); color: var(--zd-on-surface);
+}
+
+.zei-state { padding: 24px; color: var(--zd-on-surface-variant); }
+.zei-error { color: var(--zei-high-fg); background: var(--zei-high-bg); border-radius: 10px; padding: 12px 16px; }
+.zei-error p { margin: 0 0 8px; }
+
+/* The shared pagination label is too faint on the dark surface here. */
+.zei-page .pg-size-wrap span,
+.zei-page .pg-info { color: var(--zd-on-surface-variant); }
+
+/* The shared drawer's Close button has no dark style of its own on this page (same rule as other pages). */
+[data-theme="dark"] .zei-page .esx-btn-ghost { background: #0f172a; border-color: #334155; color: #e2e8f0; }
+
+@media (max-width: 1280px) { .zei-attention { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 1050px) {
+  .zei-top, .zei-ev-grid { grid-template-columns: 1fr; }
+  .zei-attention { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .zei-attention { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .zei-avail { grid-template-columns: 1fr; }
+  .zei-sc-row { grid-template-columns: minmax(0, 1fr) 96px; gap: 6px 10px; }
+  .zei-sc-name { grid-column: 1; grid-row: 1; }
+  .zei-sc-row .zei-meter { grid-column: 1; grid-row: 2; }
+  .zei-sc-measure { grid-column: 2; grid-row: 1 / span 2; }
+}
+@media (max-width: 600px) {
+  .zei-filter { justify-content: stretch; }
+  .zei-filter label { flex-wrap: wrap; width: 100%; }
+  .zei-filter select { width: 100%; max-width: 100%; }
+}
+@media (max-width: 420px) { .zei-attention { grid-template-columns: 1fr; } }

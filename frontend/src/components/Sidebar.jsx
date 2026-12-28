@@ -73,6 +73,7 @@ const SIDEBAR_GROUPS = [
     icon: 'home',
     items: [
       { key: 'ov-exec', tab: 'overview', label: 'Executive Dashboard', icon: 'home' },
+      { key: 'ov-intel', tab: 'ov_executive_intelligence', label: 'Executive Intelligence', icon: 'pulse' },
       { key: 'ov-qreadiness', tab: 'ov_quantum_readiness', label: 'Quantum Readiness Dashboard', icon: 'shield-check' },
       { key: 'ov-coverage', tab: 'ov_assessment_coverage', label: 'Assessment Coverage Dashboard', icon: 'bars' },
     ],

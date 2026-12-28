@@ -37,6 +37,7 @@ import {
   VALID_ROLES,
 } from '../services/securityGuard.js';
 import { evaluateApiCompatibility } from '../services/scannerContractValidator.js';
+import { computeZei } from '../services/zeiModel.js';
 import { sendServerError, sendError } from '../services/httpErrors.js';
 
 const router = express.Router();
@@ -59,6 +60,23 @@ router.get('/enterprise/dashboard', async (req, res) => {
     const dateBasis = req.query.date_basis === 'observation' ? 'observation' : 'report';
     const analytics = await loadEnterpriseAnalytics(pool, { dateBasis });
     res.json(analytics);
+  } catch (err) {
+    sendServerError(res, err);
+  }
+});
+
+// Executive Intelligence (ZEI): the ZEI model's 8 perspectives and 24 metrics on this instance's own
+// evidence. Read-only; metrics Zeno has no data for are returned as "Missing input" with the reason.
+router.get('/enterprise/executive-intelligence', async (_req, res) => {
+  try {
+    const [analytics, [riskRows], [baselines]] = await Promise.all([
+      loadEnterpriseAnalytics(pool),
+      pool.query('SELECT state, observed, automated_severity, effective_severity, last_seen, treatment_json FROM risks'),
+      pool.query('SELECT * FROM compliance_baselines'),
+    ]);
+    const risks = riskRows.map((r) => ({ ...r, treatment: safeJson(r.treatment_json, null) }));
+    const evaluations = evaluateComplianceBaselines({ analytics, baselines });
+    res.json(computeZei({ analytics, risks, evaluations }));
   } catch (err) {
     sendServerError(res, err);
   }

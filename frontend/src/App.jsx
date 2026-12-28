@@ -14,6 +14,7 @@ import {
 } from './utils/uiHelpers.js';
 import OverviewPage from './pages/OverviewPage.jsx';
 import ExecutiveDashboardNewView from './pages/ExecutiveDashboardNewView.jsx';
+import ExecutiveIntelligencePage from './pages/ExecutiveIntelligencePage.jsx';
 import {
   AssessmentCoverageDashboardView,
   QuantumReadinessDashboardView,
@@ -114,6 +115,7 @@ const STAGES = [
 
 const NAV_OVERVIEW = [
   { id: 'overview', label: 'Executive Dashboard' },
+  { id: 'ov_executive_intelligence', label: 'Executive Intelligence' },
   { id: 'ov_quantum_readiness', label: 'Quantum Readiness Dashboard' },
   { id: 'ov_assessment_coverage', label: 'Assessment Coverage Dashboard' },
 ];
@@ -237,6 +239,7 @@ export default function App() {
   const navigate = (nextTab, menuKey = '') => {
     const ROUTE_ALIASES = {
       executive_dashboard: ['overview', 'ov-exec'],
+      executive_intelligence: ['ov_executive_intelligence', 'ov-intel'],
       quantum_readiness: ['ov_quantum_readiness', 'ov-qreadiness'],
       assessment_coverage: ['ov_assessment_coverage', 'ov-coverage'],
       user_guide: ['user_guide', 'help-guide'],
@@ -1407,6 +1410,8 @@ export default function App() {
             onNavigate={navigate}
           />
         )}
+
+        {tab === 'ov_executive_intelligence' && <ExecutiveIntelligencePage />}
 
         {tab === 'ov_quantum_readiness' && (
           <QuantumReadinessDashboardView

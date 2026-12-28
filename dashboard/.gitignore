@@ -1,0 +1,5 @@
+data/last-refresh.json
+data/last-refresh.json.tmp
+.env
+*.pem
+*service-account*.json
