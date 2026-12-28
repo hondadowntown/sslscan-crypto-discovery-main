@@ -10,6 +10,7 @@ import enterpriseRouter from './enterprise.js';
 import { bundleStatus } from '../services/workerBundle.js';
 import { pickBaseline, scanChanges } from '../services/scanChanges.js';
 import { linkDiff, shapeScenarios, unknownIds, validateScenario } from '../services/riskScenarios.js';
+import { auditSubjects, cleanReason, scenarioChange, treatmentChange } from '../services/changeHistory.js';
 import {
   buildRescanPayload,
   cleanExclusions,
@@ -1005,13 +1006,19 @@ router.post('/risk/treatment', requireAdminAuth, requirePermission('write:assess
   const { risk_id: riskId, state = 'Open', owner = '', target_date: targetDate = '', notes = '' } = req.body || {};
   if (!riskId) return res.status(400).json({ error: 'risk_id is required.' });
   try {
+    // Prompt 21: keep what the change replaces, and ask for a reason to reopen a decided finding.
+    const [[cur]] = await pool.execute('SELECT state, treatment_json FROM risks WHERE id = ?', [riskId]);
+    if (!cur) return res.status(404).json({ error: 'Risk not found.' });
+    const reason = cleanReason(req.body?.reason);
+    const change = treatmentChange(cur, { state, owner, target_date: targetDate, notes });
+    if (change.reasonRequired && !reason) return res.status(400).json({ error: change.reasonText });
     const treatment = { owner, target_date: targetDate, notes, updated_at: new Date().toISOString(), actor: req.actor };
     await pool.execute('UPDATE risks SET state = ?, treatment_json = ? WHERE id = ?', [
       state,
       JSON.stringify(treatment),
       riskId,
     ]);
-    await recordAudit(req.actor, 'risk_treatment', riskId, { state, owner, target_date: targetDate });
+    await recordAudit(req.actor, 'risk_treatment', riskId, { state, owner, target_date: targetDate, from: change.from, to: change.to, ...(reason ? { reason } : {}) });
     res.json({ ok: true });
   } catch (err) {
     sendServerError(res, err);
@@ -1075,15 +1082,21 @@ router.patch('/risk/scenarios/:id', requireAdminAuth, requirePermission('write:a
   const s = v.value;
   const conn = await pool.getConnection();
   try {
-    const [[cur]] = await conn.query('SELECT id FROM risk_scenarios WHERE id = ?', [req.params.id]);
+    const [[cur]] = await conn.query('SELECT id, title, description, rating, likelihood, impact, state, owner FROM risk_scenarios WHERE id = ?', [req.params.id]);
     if (!cur) return res.status(404).json({ error: 'Risk scenario not found.' });
+    let linkedBefore = null;
     if (s.finding_ids) {
       // A finding already linked stays allowed even if the register no longer lists it.
       const [linked] = await conn.query('SELECT risk_id FROM risk_scenario_findings WHERE scenario_id = ?', [req.params.id]);
-      const kept = new Set(linked.map((r) => r.risk_id));
+      linkedBefore = linked.map((r) => r.risk_id);
+      const kept = new Set(linkedBefore);
       const missing = (await findingsMissing(conn, s.finding_ids)).filter((id) => !kept.has(id));
       if (missing.length) return res.status(400).json({ error: `Not in the findings register: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? '…' : ''}` });
     }
+    // Prompt 21: an assessed scenario changes its decision only with a reason; the audit keeps both values.
+    const reason = cleanReason(req.body?.reason);
+    const change = scenarioChange(cur, s, linkedBefore ? { before: linkedBefore, after: s.finding_ids } : null);
+    if (change.reasonRequired && !reason) return res.status(400).json({ error: change.reasonText });
     const now = toMysqlDate();
     const actor = req.actor || 'admin';
     const fields = ['title', 'description', 'rating', 'likelihood', 'impact', 'state', 'owner'].filter((k) => k in s);
@@ -1099,7 +1112,7 @@ router.patch('/risk/scenarios/:id', requireAdminAuth, requirePermission('write:a
       for (const rid of diff.removed) await conn.execute('DELETE FROM risk_scenario_findings WHERE scenario_id = ? AND risk_id = ?', [req.params.id, rid]);
       for (const rid of diff.added) await conn.execute('INSERT INTO risk_scenario_findings (scenario_id, risk_id, linked_by, linked_at) VALUES (?, ?, ?, ?)', [req.params.id, rid, actor, now]);
     }
-    await recordAudit(actor, 'risk_scenario_updated', req.params.id, { fields, ...(diff ? { findings_added: diff.added, findings_removed: diff.removed } : {}) }, conn);
+    await recordAudit(actor, 'risk_scenario_updated', req.params.id, { fields, from: change.from, to: change.to, ...(diff ? { findings_added: diff.added, findings_removed: diff.removed } : {}), ...(reason ? { reason } : {}) }, conn);
     await conn.commit();
     res.json({ ok: true, id: req.params.id });
   } catch (err) {
@@ -1526,7 +1539,11 @@ router.get('/worker-logs', async (_req, res) => {
 router.get('/audit', async (req, res) => {
   try {
     const limit = Math.max(1, Math.min(1000, Number.parseInt(req.query.limit, 10) || 100));
-    const [rows] = await pool.query('SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?', [limit]);
+    // Optional ?subject=a,b (prompt 21): the change history of named records only. Read-only.
+    const subjects = auditSubjects(req.query.subject);
+    const [rows] = subjects.length
+      ? await pool.query('SELECT * FROM audit_logs WHERE subject IN (?) ORDER BY id DESC LIMIT ?', [subjects, limit])
+      : await pool.query('SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?', [limit]);
     res.json(rows);
   } catch (err) {
     sendServerError(res, err);

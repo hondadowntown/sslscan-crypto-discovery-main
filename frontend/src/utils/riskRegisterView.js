@@ -190,7 +190,25 @@ export function sortRisks(rows) {
 export function treatmentBody(riskId, state, prev = {}, changes = {}) {
   const p = prev || {};
   const pick = (k) => (Object.prototype.hasOwnProperty.call(changes, k) ? String(changes[k] ?? '') : String(p[k] ?? ''));
-  return { risk_id: riskId, state, owner: pick('owner'), target_date: pick('target_date'), notes: pick('notes') };
+  const reason = String(changes.reason ?? '').trim();
+  return { risk_id: riskId, state, owner: pick('owner'), target_date: pick('target_date'), notes: pick('notes'), ...(reason ? { reason } : {}) };
+}
+
+// Prompt 21: a decided record does not change silently. The server applies the same rules
+// (backend changeHistory.js) and keeps the previous values and the reason in the audit log.
+export const DECIDED_FINDING_STATES = ['Resolved', 'Accepted', 'Closed'];
+export const DECIDED_SCENARIO_STATES = ['Assessed', 'Accepted', 'Treated', 'Closed'];
+/** Moving a decided finding to another state reopens the decision: a reason is needed. */
+export function reopensFinding(row, toState) {
+  return DECIDED_FINDING_STATES.includes(String(row?.state || '')) && String(toState) !== String(row.state);
+}
+/** An edit that changes the assessment (rating, scores, state or linked findings) of an assessed scenario. */
+export function changesScenarioDecision(scenario, form) {
+  if (!scenario || !DECIDED_SCENARIO_STATES.includes(scenario.state)) return false;
+  const same = (a, b) => String(a ?? '') === String(b ?? '');
+  if (['rating', 'likelihood', 'impact', 'state'].some((k) => !same(scenario[k], form[k]))) return true;
+  const a = new Set(scenario.finding_ids || []); const b = new Set(form.finding_ids || []);
+  return a.size !== b.size || [...a].some((x) => !b.has(x));
 }
 
 const fmtDate = (v) => formatEvidenceUtc(v) || String(v);
@@ -344,10 +362,15 @@ export function scenarioFormError(form) {
 export const SCENARIO_FIELDS = [
   { key: 'title', label: 'Scenario', group: 'Scenario' },
   { key: 'description', label: 'Description', group: 'Scenario' },
+  { key: 'service_text', label: 'Affected business services', group: 'Scenario' },
+  { key: 'threat_text', label: 'Relevant threats', group: 'Scenario' },
   { key: 'rating', label: 'Rating (assessed)', group: 'Assessment' },
   { key: 'likelihood', label: 'Likelihood (1–5)', group: 'Assessment' },
   { key: 'impact', label: 'Impact (1–5)', group: 'Assessment' },
+  { key: 'matrix_score', label: 'Likelihood × impact', group: 'Assessment' },
+  { key: 'matrix_rating', label: 'Reference matrix rating', group: 'Assessment' },
   { key: 'state', label: 'State', group: 'Assessment' },
+  { key: 'treatment', label: 'Treatment decision', group: 'Assessment' },
   { key: 'owner', label: 'Owner', group: 'Assessment' },
   { key: 'finding_count', label: 'Linked findings', group: 'Findings' },
   { key: 'worst_finding', label: 'Highest finding severity', group: 'Findings' },
@@ -444,4 +467,92 @@ export function groupSummary(groups) {
     assets: assetsOf(groups),
     classes: Object.fromEntries(Object.keys(FINDING_CLASSES).map((k) => [k, { groups: by(k).length, findings: findingsOf(by(k)), assets: assetsOf(by(k)) }])),
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Prompt 15: compact risk scenario view. Everything below is derived from what is stored: the
+// scenario (title, likelihood, impact, rating, state, owner, dates) and its linked findings.
+// Nothing here changes a rating; the reference matrix is shown next to the assessor's rating.
+
+// The server's own likelihood x impact bands (backend matrixSeverity, used for the risk heat map).
+export const MATRIX_BANDS = [[20, 'Critical'], [12, 'High'], [6, 'Medium'], [1, 'Low']];
+export function matrixRating(likelihood, impact) {
+  const l = Number(likelihood); const i = Number(impact);
+  if (!Number.isInteger(l) || !Number.isInteger(i) || l < 1 || i < 1 || l > 5 || i > 5) return null;
+  const score = l * i;
+  return { score, rating: MATRIX_BANDS.find(([min]) => score >= min)[1] };
+}
+
+// What the state records as the treatment decision. "Assessed" is rated but not yet decided.
+export const TREATMENT_BY_STATE = {
+  Draft: { decision: 'Not decided', note: 'Not yet assessed.' },
+  Assessed: { decision: 'Not decided', note: 'Assessed; a decision to accept or treat is still open.' },
+  Accepted: { decision: 'Accept', note: 'The risk is accepted as it is.' },
+  Treated: { decision: 'Treat', note: 'Treatment is in place.' },
+  Closed: { decision: 'Closed', note: 'No longer relevant.' },
+};
+
+// The threat a finding points to, from its class (quantum / conventional) and the criterion it checks.
+const THREATS = [
+  ['quantum', 'Key exchange', 'Harvest now, decrypt later', 'Recorded traffic decrypted once a quantum computer can run Shor\u2019s algorithm.'],
+  ['quantum', 'Signature algorithm', 'Quantum forgery of signatures', 'Signatures and certificates forged with Shor\u2019s algorithm.'],
+  ['quantum', 'Key size', 'Quantum forgery of signatures', 'Signatures and certificates forged with Shor\u2019s algorithm.'],
+  ['quantum', 'Cipher suite', 'Grover key search', 'Grover\u2019s algorithm reduces the strength of symmetric keys.'],
+  ['quantum', '*', 'Future quantum attack', 'Classical public-key cryptography broken by a quantum computer.'],
+  ['conventional', 'Protocol version', 'Protocol downgrade attack', 'Known attacks on deprecated SSL/TLS versions.'],
+  ['conventional', 'Cipher suite', 'Weak cipher attack', 'Practical attacks on broken or weak ciphers (for example SWEET32).'],
+  ['conventional', 'Certificate validity and trust', 'Impersonation (man-in-the-middle)', 'An invalid or untrusted certificate lets an attacker pose as the service.'],
+  ['conventional', 'Signature algorithm', 'Signature forgery', 'Weak hash or signature algorithms can be forged today.'],
+  ['conventional', 'Key size', 'Key factoring', 'Short keys can be broken with classical computing.'],
+  ['conventional', 'DNSSEC signing', 'DNS spoofing', 'Forged DNS answers if signing is weak or missing.'],
+  ['*', '*', 'Not classified', 'The rule records no channel, so the threat is not named.'],
+];
+export function threatOf(row) {
+  const cls = classOf(row); const crit = criterionOf(row.rule_id);
+  const t = THREATS.find(([c, k]) => (c === cls || c === '*') && (k === crit || k === '*'));
+  return { id: `${t[0] === '*' ? cls : t[0]}:${t[2]}`, label: t[2], meaning: t[3] };
+}
+
+/** Why a scenario should be looked at again, from its own record and its findings. */
+export function reassessmentReasons(s) {
+  const out = [];
+  if (s.state === 'Draft') out.push('Not yet assessed.');
+  if (s.likelihood === '' || s.impact === '') out.push('Likelihood or impact not set.');
+  const m = matrixRating(s.likelihood, s.impact);
+  if (m && m.rating !== s.rating) out.push(`Assessed rating ${s.rating} differs from the reference matrix (${m.rating}).`);
+  if (s.missing_ids.length) out.push(`${s.missing_ids.length} linked ${s.missing_ids.length === 1 ? 'finding is' : 'findings are'} no longer in the register.`);
+  const gone = s.findings.filter((f) => f.seen === false || f.state_key === 'resolved').length;
+  if (gone) out.push(`${gone} linked ${gone === 1 ? 'finding was' : 'findings were'} resolved or not seen in the latest scan.`);
+  const newer = s.findings.filter((f) => f.last_seen && s.updated_at && String(f.last_seen) > String(s.updated_at)).length;
+  if (newer && !['Closed'].includes(s.state)) out.push(`New scan evidence on ${newer} linked ${newer === 1 ? 'finding' : 'findings'} since the last change.`);
+  return out;
+}
+
+/** Scenario rows with affected services and assets, threats, treatment, matrix inputs and reassessment. */
+export function scenarioDetails(rows, assets) {
+  const idx = assets instanceof Map ? assets : assetIndex(assets);
+  return rows.map((s) => {
+    const services = [...new Set(s.findings.map((f) => idx.get(f.asset_id)?.application).filter((x) => x && x !== 'Not recorded'))].sort();
+    const tmap = new Map();
+    for (const f of s.findings) { const t = threatOf(f); if (!tmap.has(t.id)) tmap.set(t.id, { ...t, count: 0 }); tmap.get(t.id).count += 1; }
+    const threats = [...tmap.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+    const m = matrixRating(s.likelihood, s.impact);
+    const tr = TREATMENT_BY_STATE[s.state] || { decision: 'Not recorded', note: `State “${s.state}” is not described.` };
+    const reasons = reassessmentReasons(s);
+    return {
+      ...s,
+      services,
+      service_text: services.length ? services.join(', ') : 'Not recorded',
+      threats,
+      threat_text: threats.map((t) => t.label).join(', ') || 'No linked finding',
+      matrix_score: m ? m.score : null,
+      matrix_rating: m ? m.rating : '',
+      rating_matches: m ? m.rating === s.rating : null,
+      treatment: tr.decision,
+      treatment_note: tr.note,
+      reassess: reasons.length > 0,
+      reassess_reasons: reasons,
+      rules: [...new Set(s.findings.map((f) => f.rule_id).filter(Boolean))].sort(),
+    };
+  });
 }

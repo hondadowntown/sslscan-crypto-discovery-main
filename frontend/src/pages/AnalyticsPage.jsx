@@ -12,6 +12,7 @@ import {
   ageLabel, buildHosts, coverageMetrics, drawerRecord, filterHosts, protocolAdoption, shorten, stateCounts,
 } from '../utils/hostCoverageView.js';
 import { FRESHNESS, THRESHOLD_DAYS } from '../utils/refreshView.js';
+import { takeFocus } from '../utils/focusHandoff.js';
 import MoreInfo from '../components/MoreInfo.jsx';
 
 const STATE_TONE = { assessed: 'checked', plaintext: 'plain', unknown: 'unknown', not_assessed: 'notyet', no_ports: 'none' };
@@ -140,7 +141,7 @@ const RUN_COLUMNS = [
 
 export default function AnalyticsPage({ enterpriseData, scans = [], inspectScan, loading = false, loadError = false, via = '' }) {
   const [state, setState] = useState('ALL');
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(() => takeFocus('host') || ''); // contextual navigation (prompt 18)
   const [age, setAge] = useState('ALL');
   const tableRef = useRef(null);
   const [selected, setSelected] = useState(null);

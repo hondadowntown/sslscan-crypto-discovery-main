@@ -7,10 +7,11 @@ import RecordDrawer from '../components/RecordDrawer.jsx';
 import TreatmentDialog, { StatePill, useTreatmentFlow } from '../components/TreatmentDialog.jsx';
 import { formatEvidenceUtc, sevBadge } from '../utils/uiHelpers.js';
 import {
-  ACTIONS, FILTER_DEFAULTS, FINDING_CLASSES, RISK_FIELDS, assetIndex, groupFindings, groupSummary, SCENARIO_FIELDS, SCENARIO_STATES, SEVERITY_ORDER, STATES,
-  actionsFor, drawerRecord, facetCounts, filterRisks, riskRows, scenarioDrawerRecord, scenarioRows, scenarioSummary, sortRisks, summary, withScenarios,
+  ACTIONS, FILTER_DEFAULTS, FINDING_CLASSES, MATRIX_BANDS, RISK_FIELDS, TREATMENT_BY_STATE, assetIndex, groupFindings, groupSummary, SCENARIO_FIELDS, SEVERITY_ORDER, STATES,
+  actionsFor, drawerRecord, facetCounts, filterRisks, riskRows, scenarioDetails, scenarioDrawerRecord, scenarioRows, scenarioSummary, sortRisks, summary, withScenarios,
 } from '../utils/riskRegisterView.js';
 import MoreInfo from '../components/MoreInfo.jsx';
+import { takeFocus } from '../utils/focusHandoff.js';
 import ActionMenu from '../components/ActionMenu.jsx';
 
 // PAGE-019 Quantum Risk Register, in two parts (prompt 11):
@@ -32,18 +33,21 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const CHANNEL_CLASS = { Quantum: 'quantum', Classical: 'conventional' };
 
 export default function RiskRegisterPage({ risks = [], assets = [], loading = false, loadError = false, updateTreatment, onNavigate }) {
-  const [f, setF] = useState(FILTER_DEFAULTS);
+  // Contextual navigation (prompt 18): another page may ask to open a risk scenario or a finding.
+  const [focus] = useState(() => ({ scenario: takeFocus('scenario'), finding: takeFocus('finding') }));
+  const [f, setF] = useState(() => (focus.finding ? { ...FILTER_DEFAULTS, q: focus.finding } : FILTER_DEFAULTS));
   const [selected, setSelected] = useState(null);
   const tabRefs = useRef({});
   const viewRefs = useRef({});
-  const [view, setView] = useState('findings');
-  const [layout, setLayout] = useState('grouped'); // prompt 12: recurring findings grouped; 'flat' = every finding
+  const [view, setView] = useState(focus.scenario ? 'scenarios' : 'findings');
+  const [layout, setLayout] = useState(focus.finding ? 'flat' : 'grouped'); // prompt 12: recurring findings grouped; 'flat' = every finding
   const [scenarios, setScenarios] = useState([]);
   const [scenLoad, setScenLoad] = useState('loading');
   const [picked, setPicked] = useState(() => new Set());
   const [dialog, setDialog] = useState(null); // { scenario, preselected, opener }
-  const [openScenario, setOpenScenario] = useState(null);
+  const [openScenario, setOpenScenario] = useState(focus.scenario);
   const [scenStatus, setScenStatus] = useState('');
+  const [catalogue, setCatalogue] = useState(null); // rules catalogue, read when a scenario is first opened (threat references)
   const scenStatusRef = useRef(null);
 
   const loadScenarios = useCallback(async () => {
@@ -58,9 +62,15 @@ export default function RiskRegisterPage({ risks = [], assets = [], loading = fa
   const scen = useMemo(() => scenarioRows(scenarios, all), [scenarios, all]);
   const assetIdx = useMemo(() => assetIndex(assets), [assets]);
   const scenSum = useMemo(() => scenarioSummary(scen, all), [scen, all]);
-  const scenOpen = openScenario ? scen.find((x) => x.id === openScenario) : null;
+  const scenD = useMemo(() => scenarioDetails(scen, assetIdx), [scen, assetIdx]);
+  const dueCount = scenD.filter((x) => x.reassess).length;
+  const scenOpen = openScenario ? scenD.find((x) => x.id === openScenario) : null;
+  useEffect(() => {
+    if (!openScenario || catalogue) return;
+    apiFetch('/api/enterprise/rules').then((d) => setCatalogue({ ok: true, map: new Map((d?.rules || []).map((r) => [r.rule_id, r])) })).catch(() => setCatalogue({ ok: false, map: new Map() }));
+  }, [openScenario, catalogue]);
   const togglePick = (id) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const openDialog = (scenario, preselected, opener, reopen = null) => setDialog({ scenario, preselected, opener, reopen });
+  const openDialog = (scenario, preselected, opener, reopen = null, reassess = null) => setDialog({ scenario, preselected, opener, reopen, reassess });
   // Cancel: back to the drawer the edit started from (it takes focus), or to the button that opened the dialog.
   const closeDialog = () => { const { opener, reopen } = dialog || {}; setDialog(null); if (reopen) setOpenScenario(reopen); else setTimeout(() => opener?.focus?.(), 0); };
   const onSaved = async (id) => {
@@ -69,7 +79,7 @@ export default function RiskRegisterPage({ risks = [], assets = [], loading = fa
     if (editing) setOpenScenario(id);
     await loadScenarios();
     if (!editing) { setPicked(new Set()); setView('scenarios'); }
-    setScenStatus(`Risk scenario ${id} ${editing ? 'saved' : 'created'}. The linked findings keep their state and treatment.`);
+    setScenStatus(`Risk scenario ${id} ${dialog?.reassess ? 'reassessed' : editing ? 'saved' : 'created'}. The linked findings keep their state and treatment.`);
     if (!editing) setTimeout(() => scenStatusRef.current?.focus(), 0); // an edit returns to its drawer, which takes focus
   };
   const onViewKey = (e) => {
@@ -162,15 +172,20 @@ export default function RiskRegisterPage({ risks = [], assets = [], loading = fa
   ];
 
   const scenColumns = [
-    { key: 'rating', label: 'Rating', sticky: true, sortValue: (x) => x.rating_rank, render: (x) => <span className={sevBadge(x.rating)}>{x.rating}</span> },
-    { key: 'title', label: 'Risk scenario', searchValue: (x) => `${x.title} ${x.id} ${x.description}`, render: (x) => (<span className="rrx-risk"><strong>{x.title}</strong><code>{x.id}</code></span>) },
-    { key: 'finding_count', label: 'Contributing findings', render: (x) => (
-      <span className="rrx-risk"><span>{x.finding_count} {x.finding_count === 1 ? 'finding' : 'findings'}</span><small className="cbx-hint">{x.worst_finding ? `Highest: ${x.worst_finding}` : 'None listed'}{x.missing_ids.length ? ` · ${x.missing_ids.length} no longer listed` : ''}</small></span>
+    { key: 'rating', label: 'Rating', sticky: true, sortValue: (x) => x.rating_rank, render: (x) => (<span className="rrx-risk"><span className={sevBadge(x.rating)}>{x.rating}</span>{x.rating_matches === false && <small className="cbx-hint">Matrix: {x.matrix_rating}</small>}</span>) },
+    { key: 'title', label: 'Risk scenario', searchValue: (x) => `${x.title} ${x.id} ${x.description}`, render: (x) => (<span className="rrx-risk"><strong>{x.title}</strong><code>{x.id}</code>{x.reassess && <small className="rsc-due">Reassessment due</small>}</span>) },
+    { key: 'service_text', label: 'Business service / asset', searchValue: (x) => `${x.service_text} ${x.entities.join(' ')}`, exportValue: (x) => `${x.service_text} | ${x.entities.join('; ')}`, render: (x) => (
+      <span className="rrx-risk"><span>{x.services.length ? x.service_text : 'Service not recorded'}</span><small className="cbx-hint">{plural(x.entity_count, 'asset')}{x.entities.length > 0 && `: ${x.entities.slice(0, 2).join(', ')}${x.entities.length > 2 ? ` +${x.entities.length - 2}` : ''}`}</small></span>
     ) },
-    { key: 'entity_count', label: 'Affected entities', render: (x) => (<span className="rrx-risk"><span>{x.entity_count}</span>{x.entities.length > 0 && <small className="cbx-hint">{x.entities.slice(0, 2).join(', ')}{x.entities.length > 2 ? ` +${x.entities.length - 2}` : ''}</small>}</span>), exportValue: (x) => x.entities.join('; ') },
-    { key: 'state', label: 'State' },
-    { key: 'owner', label: 'Owner', render: (x) => x.owner || <span className="cbx-hint">Not assigned</span> },
-    { key: 'updated_at', label: 'Last changed', render: (x) => (<span className="rrx-risk"><span>{fmt(x.updated_at)}</span>{x.updated_by && <small className="cbx-hint">by {x.updated_by}</small>}</span>) },
+    { key: 'threat_text', label: 'Threat', render: (x) => (<span className="rrx-risk"><span>{x.threats[0]?.label || 'No linked finding'}</span>{x.threats.length > 1 && <small className="cbx-hint">+{x.threats.length - 1} more</small>}</span>) },
+    { key: 'finding_count', label: 'Findings', render: (x) => (
+      <span className="rrx-risk"><span>{plural(x.finding_count, 'finding')}</span><small className="cbx-hint">{x.worst_finding ? `Highest: ${x.worst_finding}` : 'None listed'}{x.missing_ids.length ? ` · ${x.missing_ids.length} no longer listed` : ''}</small></span>
+    ) },
+    { key: 'matrix_score', label: 'Likelihood × impact', sortValue: (x) => x.matrix_score ?? -1, render: (x) => (x.matrix_score == null ? <span className="cbx-hint">Not rated</span> : <span className="rsc-li">{x.likelihood} × {x.impact} = {x.matrix_score}</span>) },
+    { key: 'treatment', label: 'Treatment', exportValue: (x) => `${x.treatment} (${x.state})`, render: (x) => (<span className="rrx-risk"><span>{x.treatment}</span><small className="cbx-hint">{x.state}</small></span>) },
+    { key: 'owner', label: 'Owner', defaultHidden: true, render: (x) => x.owner || <span className="cbx-hint">Not assigned</span> },
+    { key: 'updated_at', label: 'Last changed', defaultHidden: true, render: (x) => (<span className="rrx-risk"><span>{fmt(x.updated_at)}</span>{x.updated_by && <small className="cbx-hint">by {x.updated_by}</small>}</span>) },
+    { key: 'reassess', label: 'Reassessment', defaultHidden: true, sortValue: (x) => x.reassess_reasons.length, exportValue: (x) => x.reassess_reasons.join(' '), render: (x) => (x.reassess ? x.reassess_reasons.join(' ') : 'Not due') },
     { key: 'likelihood', label: 'Likelihood', defaultHidden: true },
     { key: 'impact', label: 'Impact', defaultHidden: true },
     { key: 'id', label: 'Scenario ID', defaultHidden: true },
@@ -312,7 +327,7 @@ export default function RiskRegisterPage({ risks = [], assets = [], loading = fa
           {scenLoad === 'loading' ? <p className="cbx-hint" role="status">Loading risk scenarios…</p> : scenLoad === 'error' ? <p className="cbx-hint" role="alert">Risk scenarios could not be loaded. Reload the page to try again.</p> : (
             <dl className="cbx-stats rrx-stats">
               <div><dt>Risk scenarios</dt><dd>{scenSum.total}</dd><small>{scenSum.critical} critical · {scenSum.high} high</small></div>
-              <div><dt>Draft</dt><dd>{scenSum.draft}</dd><small>{SCENARIO_STATES.Draft}</small></div>
+              <div><dt>Due for reassessment</dt><dd>{dueCount}</dd><small>{scenSum.draft} draft · rating, findings or evidence changed</small></div>
               <div><dt>Findings in a scenario</dt><dd>{scenSum.linked}</dd><small>of {scenSum.findings} findings</small></div>
               <div><dt>Findings not in a scenario</dt><dd>{scenSum.unlinked}</dd><small>Not every finding is a business risk</small></div>
             </dl>
@@ -323,8 +338,8 @@ export default function RiskRegisterPage({ risks = [], assets = [], loading = fa
             <EnterpriseDataTable
               tableId="risk-scenarios"
               title="All risk scenarios"
-              subtitle="Highest rating first."
-              rows={scen}
+              subtitle="Highest rating first. Open a scenario for its methodology, calculation inputs, threat references and evidence."
+              rows={scenD}
               columns={scenColumns}
               emptyTitle="No risk scenario yet"
               emptyDescription="In Cryptographic findings, select the findings that together make one business risk, then Create risk scenario."
@@ -351,19 +366,55 @@ export default function RiskRegisterPage({ risks = [], assets = [], loading = fa
       )}
       {scenOpen && (
         <RecordDrawer row={scenarioDrawerRecord(scenOpen)} raw={scenarios.find((x) => x.id === scenOpen.id)} fields={SCENARIO_FIELDS} title={scenOpen.title} kicker={`${scenOpen.rating} risk scenario · ${scenOpen.id}`} onClose={() => setOpenScenario(null)}>
+          <section className="cbx-sect" aria-labelledby="rsc-re">
+            <h3 id="rsc-re">Reassessment</h3>
+            {scenOpen.reassess ? <ul className="rsc-why">{scenOpen.reassess_reasons.map((r) => <li key={r}>{r}</li>)}</ul> : <p className="cbx-hint">Nothing has changed since the last assessment ({fmt(scenOpen.updated_at)}{scenOpen.updated_by ? `, by ${scenOpen.updated_by}` : ''}).</p>}
+            <p className="rsc-acts">
+              <button type="button" className="esx-btn-primary" aria-haspopup="dialog" onClick={() => { const sc = { ...scenOpen }; setOpenScenario(null); openDialog(sc, [], null, sc.id, sc.reassess_reasons); }}>Reassess</button>
+              <button type="button" className="esx-btn-ghost" aria-haspopup="dialog" onClick={() => { const sc = { ...scenOpen }; setOpenScenario(null); openDialog(sc, [], null, sc.id); }}>Edit scenario</button>
+            </p>
+          </section>
+          <section className="cbx-sect" aria-labelledby="rsc-calc">
+            <h3 id="rsc-calc">Calculation inputs</h3>
+            <dl className="rsc-calc">
+              <div><dt>Likelihood</dt><dd>{scenOpen.likelihood === '' ? 'Not rated' : `${scenOpen.likelihood} of 5`}</dd></div>
+              <div><dt>Impact</dt><dd>{scenOpen.impact === '' ? 'Not rated' : `${scenOpen.impact} of 5`}</dd></div>
+              <div><dt>Likelihood × impact</dt><dd>{scenOpen.matrix_score ?? '—'}</dd></div>
+              <div><dt>Reference matrix rating</dt><dd>{scenOpen.matrix_rating || '—'}</dd></div>
+              <div><dt>Assessed rating</dt><dd>{scenOpen.rating}</dd></div>
+              <div><dt>Treatment decision</dt><dd>{scenOpen.treatment} <small className="cbx-hint">{scenOpen.treatment_note}</small></dd></div>
+            </dl>
+          </section>
+          <section className="cbx-sect" aria-labelledby="rsc-method">
+            <h3 id="rsc-method">Assessment methodology</h3>
+            <p>The rating is the assessor’s, not computed from the findings. The reference matrix multiplies likelihood (1–5) by impact (1–5), with the same bands as the risk heat map: {MATRIX_BANDS.map(([min, r], i) => `${r} ${i === 0 ? `${min}–25` : `${min}–${MATRIX_BANDS[i - 1][0] - 1}`}`).join(', ')}. A rating that differs from the matrix is allowed and flagged for reassessment.</p>
+            <p>The treatment decision is the scenario state: {Object.entries(TREATMENT_BY_STATE).map(([k, v]) => `${k}: ${v.decision}`).join('; ')}. Business services come from the application recorded on each affected asset; threats from the class and criterion of each linked finding’s rule.</p>
+          </section>
+          <section className="cbx-sect" aria-labelledby="rsc-threat">
+            <h3 id="rsc-threat">Threats and references</h3>
+            {scenOpen.threats.length ? <ul className="rsc-flist">{scenOpen.threats.map((t) => <li key={t.id}><strong>{t.label}</strong> <small className="cbx-hint">{plural(t.count, 'finding')}</small><br /><span className="cbx-hint">{t.meaning}</span></li>)}</ul> : <p className="cbx-hint">No linked finding is in the register.</p>}
+            <ul className="rsc-flist rsc-refs">
+              {scenOpen.rules.map((id) => {
+                const rule = catalogue?.map.get(id);
+                const fromFinding = scenOpen.findings.find((x) => x.rule_id === id)?.sources;
+                const refs = rule ? (rule.authoritative_sources || []).map((a) => [a.authority, a.document, a.version && `(${a.version})`, a.section && `§${a.section}`].filter(Boolean).join(' ')).join('; ') : fromFinding;
+                return <li key={id}><code>{id}</code>{rule?.rule_version ? <small className="cbx-hint"> v{rule.rule_version}</small> : null} <span>{refs || (catalogue ? 'Not in the rules catalogue; no source recorded.' : 'Loading references…')}</span></li>;
+              })}
+            </ul>
+            {catalogue && !catalogue.ok && <p className="cbx-hint" role="note">The rules catalogue could not be loaded; references recorded on the findings are shown.</p>}
+          </section>
           <section className="cbx-sect" aria-labelledby="rsc-linked">
-            <h3 id="rsc-linked">Contributing findings ({scenOpen.finding_count})</h3>
+            <h3 id="rsc-linked">Supporting findings and evidence ({scenOpen.finding_count})</h3>
             <ul className="rsc-flist">
               {scenOpen.findings.map((x) => (
-                <li key={x.id}><span className={sevBadge(x.severity)}>{x.severity}</span> <strong>{x.title}</strong> <small className="cbx-hint">{x.asset_id} · {x.id} · {x.state}</small></li>
+                <li key={x.id}><span className={sevBadge(x.severity)}>{x.severity}</span> <strong>{x.title}</strong> <small className="cbx-hint">{x.asset_id} · {x.id} · {x.state}</small><br /><small className="cbx-hint">{x.component || x.rule_id} · {x.observed}{x.last_seen ? ` · last seen ${fmt(x.last_seen)}` : ''}</small></li>
               ))}
               {scenOpen.missing_ids.map((id) => <li key={id}><code>{id}</code> <small className="cbx-hint">No longer in the findings register</small></li>)}
             </ul>
-            <p><button type="button" className="esx-btn-ghost" aria-haspopup="dialog" onClick={() => { const sc = { ...scenOpen }; setOpenScenario(null); openDialog(sc, [], null, sc.id); }}>Edit scenario</button></p>
           </section>
         </RecordDrawer>
       )}
-      {dialog && <ScenarioDialog scenario={dialog.scenario} preselected={dialog.preselected} findings={all} onCancel={closeDialog} onSaved={onSaved} />}
+      {dialog && <ScenarioDialog scenario={dialog.scenario} preselected={dialog.preselected} reassess={dialog.reassess} findings={all} onCancel={closeDialog} onSaved={onSaved} />}
       {pending && <TreatmentDialog row={pending.row} actionKey={pending.actionKey} onCancel={flow.cancel} onConfirm={flow.confirm} />}
     </div>
   );

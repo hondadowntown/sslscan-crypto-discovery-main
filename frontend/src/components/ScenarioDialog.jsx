@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '../api.js';
 import { sevBadge } from '../utils/uiHelpers.js';
-import { SCENARIO_RATINGS, SCENARIO_STATES, scenarioBody, scenarioFormError } from '../utils/riskRegisterView.js';
+import { SCENARIO_RATINGS, SCENARIO_STATES, matrixRating, scenarioBody, scenarioFormError, DECIDED_SCENARIO_STATES, changesScenarioDecision } from '../utils/riskRegisterView.js';
 
 // Create or edit a risk scenario (prompt 11). The scenario is a person's assessment: they write it,
 // rate it and choose the findings that contribute to it. Saving goes to POST /api/risk/scenarios or
@@ -12,13 +12,18 @@ const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([di
 const SHOW_MAX = 150;
 
 // draft: optional { title, description } to start a new scenario with (e.g. from a failed criterion).
-export default function ScenarioDialog({ scenario = null, findings = [], preselected = [], draft = null, onCancel, onSaved }) {
+// reassess: optional list of reasons; the dialog then opens as a reassessment of `scenario`.
+export default function ScenarioDialog({ scenario = null, findings = [], preselected = [], draft = null, reassess = null, onCancel, onSaved }) {
   const editing = Boolean(scenario);
   const [form, setForm] = useState(() => (editing ? {
     title: scenario.title, description: scenario.description, rating: scenario.rating, state: scenario.state,
     likelihood: scenario.likelihood ?? '', impact: scenario.impact ?? '', owner: scenario.owner, finding_ids: [...scenario.finding_ids],
   } : { title: draft?.title || '', description: draft?.description || '', rating: '', state: 'Draft', likelihood: '', impact: '', owner: '', finding_ids: [...preselected] }));
   const [q, setQ] = useState('');
+  const [reason, setReason] = useState('');
+  const decided = editing && DECIDED_SCENARIO_STATES.includes(scenario.state);
+  const needReason = editing && changesScenarioDecision(scenario, form);
+  const matrix = matrixRating(form.likelihood, form.impact);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const ref = useRef(null);
@@ -59,10 +64,11 @@ export default function ScenarioDialog({ scenario = null, findings = [], presele
     e?.preventDefault();
     if (busyRef.current) return;
     if (formError) { setError(formError); return; }
+    if (needReason && !reason.trim()) { setError(`Give a reason: risk scenario ${scenario.id} is ${scenario.state}, and this changes its assessment.`); return; }
     busyRef.current = true;
     setBusy(true); setError('');
     try {
-      const body = scenarioBody(form);
+      const body = { ...scenarioBody(form), ...(editing && reason.trim() ? { reason: reason.trim() } : {}) };
       const res = editing
         ? await apiFetch(`/api/risk/scenarios/${encodeURIComponent(scenario.id)}`, { method: 'PATCH', body: JSON.stringify(body) })
         : await apiFetch('/api/risk/scenarios', { method: 'POST', body: JSON.stringify(body) });
@@ -77,8 +83,14 @@ export default function ScenarioDialog({ scenario = null, findings = [], presele
   return (
     <div className="six-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onCancel(); }}>
       <form ref={ref} className="rrx-dialog rsc-dialog" role="dialog" aria-modal="true" aria-labelledby="rsc-dlg-title" aria-describedby="rsc-dlg-desc" aria-busy={busy} onSubmit={submit} noValidate>
-        <h2 id="rsc-dlg-title" tabIndex={-1}>{editing ? `Edit risk scenario ${scenario.id}` : 'New risk scenario'}</h2>
+        <h2 id="rsc-dlg-title" tabIndex={-1}>{editing ? `${reassess ? 'Reassess' : 'Edit'} risk scenario ${scenario.id}` : 'New risk scenario'}</h2>
         <p id="rsc-dlg-desc" className="cbx-hint">Describe the business risk, rate it, and choose the findings that contribute to it. The findings are only linked: their state and treatment do not change.</p>
+        {reassess && (
+          <div className="rsc-reasons" role="note">
+            <strong>Why reassess</strong>
+            {reassess.length ? <ul>{reassess.map((r) => <li key={r}>{r}</li>)}</ul> : <p>No change recorded since the last assessment; confirm likelihood, impact, rating and decision.</p>}
+          </div>
+        )}
         <label className="ent-field">
           <span>Title</span>
           <input type="text" value={form.title} maxLength={255} onChange={(e) => set('title', e.target.value)} disabled={busy} required aria-required="true" />
@@ -116,6 +128,7 @@ export default function ScenarioDialog({ scenario = null, findings = [], presele
             </select>
           </label>
         </div>
+        <p className="cbx-hint rsc-matrix" aria-live="polite">{matrix ? `Reference matrix: likelihood ${form.likelihood} × impact ${form.impact} = ${matrix.score}, ${matrix.rating}.${form.rating && form.rating !== matrix.rating ? ` Your rating (${form.rating}) differs; that is allowed, the rating is yours.` : ''}` : 'Set likelihood and impact to see the reference matrix rating. The rating you choose is the one recorded.'}</p>
         <label className="ent-field">
           <span>Owner (optional)</span>
           <input type="text" value={form.owner} maxLength={128} onChange={(e) => set('owner', e.target.value)} disabled={busy} />
@@ -140,6 +153,13 @@ export default function ScenarioDialog({ scenario = null, findings = [], presele
           <p className="cbx-hint">{list.length > SHOW_MAX ? `Showing ${SHOW_MAX} of ${list.length}; search to narrow the list.` : `${list.length} of ${findings.length} findings listed.`}</p>
           {missing.length > 0 && <p className="rrx-warn" role="note">{missing.length} linked {missing.length === 1 ? 'finding is' : 'findings are'} no longer in the register ({missing.join(', ')}). {missing.length === 1 ? 'It stays' : 'They stay'} linked; to unlink, <button type="button" className="rrx-link" onClick={() => set('finding_ids', form.finding_ids.filter((id) => !missing.includes(id)))}>remove {missing.length === 1 ? 'it' : 'them'}</button>.</p>}
         </fieldset>
+        {decided && (
+          <label className="ent-field rrx-reason">
+            <span>Reason for the change {needReason ? '(required: this changes an assessed decision)' : '(optional)'}</span>
+            <textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} disabled={busy} maxLength={500} required={needReason} aria-required={needReason} />
+            <small className="cbx-hint">Kept in the audit log with the previous values.</small>
+          </label>
+        )}
         <p className="cbx-hint">The server checks that your role may change assessments (write:assessments) and records the change, with your user name, in the audit log.</p>
         {error && <p className="rrx-error" role="alert">Not saved: {error}</p>}
         <div className="rrx-dlg-actions">

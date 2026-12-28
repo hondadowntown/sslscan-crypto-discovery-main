@@ -1613,6 +1613,7 @@ export default function App() {
             navigate={navigate}
             ui={actionsUi}
             setUi={setActionsUi}
+            assets={assets}
           />
         )}
 
@@ -1665,6 +1666,7 @@ export default function App() {
             loadError={risksLoad === 'error'}
             updateTreatment={updateTreatment}
             onNavigate={navigate}
+            assets={assets}
           />
         )}
 

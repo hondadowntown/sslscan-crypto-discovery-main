@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { formatEvidenceUtc, sevBadge } from '../utils/uiHelpers.js';
-import { ACTIONS, STATES } from '../utils/riskRegisterView.js';
+import { ACTIONS, STATES, reopensFinding } from '../utils/riskRegisterView.js';
 
 // Confirmation for a risk treatment change (Quantum Risk Register, Migration Roadmap). The change
 // itself goes through App.updateTreatment -> POST /api/risk/treatment, which the server authorises
@@ -41,6 +41,8 @@ export function useModalFocus(ref, busyRef, cancelRef) {
 export default function TreatmentDialog({ row, actionKey, onCancel, onConfirm, note = null }) {
   const action = ACTIONS[actionKey];
   const [notes, setNotes] = useState(row.notes || '');
+  const [reason, setReason] = useState('');
+  const needReason = reopensFinding(row, action.to);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const ref = useRef(null);
@@ -52,10 +54,11 @@ export default function TreatmentDialog({ row, actionKey, onCancel, onConfirm, n
   useModalFocus(ref, busyRef, cancelRef);
 
   const submit = async () => {
+    if (needReason && !reason.trim()) { setError(`Give a reason: this finding is ${row.state}, and reopening it changes a recorded decision.`); return; }
     if (busyRef.current) return;
     busyRef.current = true; // before the re-render: a second click in the same tick must not send again
     setBusy(true); setError('');
-    const changes = notes !== (row.notes || '') ? { notes } : {};
+    const changes = { ...(notes !== (row.notes || '') ? { notes } : {}), ...(needReason ? { reason: reason.trim() } : {}) };
     const res = await onConfirm(changes);
     if (!res?.ok) { setBusy(false); setError(res?.error || 'The change was not saved.'); }
   };
@@ -76,6 +79,13 @@ export default function TreatmentDialog({ row, actionKey, onCancel, onConfirm, n
         {note && <p className="rrx-info" role="note">{note}</p>}
         {action.to === 'Resolved' && row.seen === true && (
           <p className="rrx-warn" role="note">The latest scan still finds this. Resolving does not change the scan evidence: if the next scan finds it again, it stays Resolved and is flagged “Still seen in latest scan”.</p>
+        )}
+        {needReason && (
+          <label className="ent-field rrx-notes rrx-reason">
+            <span>Reason for reopening (required)</span>
+            <textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} disabled={busy} maxLength={500} required aria-required="true" />
+            <small className="cbx-hint">Kept in the audit log with the previous state, owner, target date and notes.</small>
+          </label>
         )}
         <label className="ent-field rrx-notes">
           <span>Notes {row.notes ? '(edit to replace the current note)' : '(optional)'}</span>

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '../api.js';
+import { takeFocus } from '../utils/focusHandoff.js';
 import MoreInfo from '../components/MoreInfo.jsx';
 import ScenarioDialog from '../components/ScenarioDialog.jsx';
 import { buildHosts } from '../utils/hostCoverageView.js';
@@ -24,8 +25,9 @@ export default function CompatibilityPage({ enterpriseData, risks = [], loading 
   const [cat, setCat] = useState({ data: null, error: '' });
   const [cls, setCls] = useState('ALL');
   const [outcome, setOutcome] = useState('ALL');
-  const [q, setQ] = useState('');
-  const [open, setOpen] = useState(() => new Set());
+  const [focus] = useState(() => takeFocus('criterion')); // contextual navigation (prompt 18)
+  const [q, setQ] = useState(focus || '');
+  const [open, setOpen] = useState(() => new Set(focus ? [focus] : []));
   const [dialog, setDialog] = useState(null); // { criterion, opener }
   const [status, setStatus] = useState('');
   const statusRef = useRef(null);
