@@ -4468,7 +4468,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="SSLScan Local Docker Python Worker")
     parser.add_argument(
         "--api-url",
-        default=os.environ.get("SSLSCAN_API_URL", "https://vestoncore.com/zeno2/api"),
+        default=os.environ.get("SSLSCAN_API_URL", "https://zenopqc.com/zeno/api"),
         help="Deployed Node.js API base URL",
     )
     parser.add_argument(

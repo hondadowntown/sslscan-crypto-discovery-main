@@ -17,6 +17,9 @@ const port = Number(process.env.PORT || 8000);
 app.use(
   cors({
     origin: [
+      'https://zenopqc.com',
+      'https://www.zenopqc.com',
+      // Previous host, kept while the move to zenopqc.com is in progress.
       'https://zeno.vestoncore.com',
       'https://vestoncore.com',
       'http://localhost:5173',
@@ -32,7 +35,7 @@ app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('Content-Security-Policy', "default-src 'self' 'unsafe-inline' data: blob: https://vestoncore.com https://zeno.vestoncore.com;");
+  res.setHeader('Content-Security-Policy', "default-src 'self' 'unsafe-inline' data: blob: https://zenopqc.com https://www.zenopqc.com https://vestoncore.com https://zeno.vestoncore.com;");
   next();
 });
 
@@ -54,8 +57,8 @@ app.get(['/', '/zeno', '/zeno/api', '/zeno2', '/zeno2/api', '/ssl', '/ssl/api'],
   res.status(200).json({
     status: 'ok',
     service: 'SSLScan Node.js API',
-    api_base: 'https://vestoncore.com/zeno2/api',
-    frontend_url: 'https://zeno.vestoncore.com/zeno-2/',
+    api_base: 'https://zenopqc.com/zeno/api',
+    frontend_url: 'https://zenopqc.com/',
   });
 });
 
