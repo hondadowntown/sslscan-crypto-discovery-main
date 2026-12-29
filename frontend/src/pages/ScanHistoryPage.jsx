@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { fmtDuration, sevBadge } from '../utils/uiHelpers.js';
 import { isStopping, scanStatusGroup as statusGroup, scanStatusLabel } from '../utils/scanStatus.js';
 import { apiFetch } from '../api.js';
+import { takeFocus } from '../utils/focusHandoff.js';
 import {
   FILTER_ORDER, RESULT, buildRuns, changeChips, changeLabel, filterRuns, fmtRange, fmtWhen, hasWarnings, paginate, runKind,
   sortByScope, warningCount, withScopeHeads,
@@ -149,6 +150,8 @@ export default function ScanHistoryPage({
   const setStatus = (k) => { setHistoryStatusFilter(k); setHistoryPage(1); };
   const setApp = (a) => { setUi((u) => ({ ...u, app: a })); setHistoryPage(1); };
   const setSearch = (v) => { setHistorySearch(v); setHistoryPage(1); };
+  // Prompt 23: a host handed over for a validation re-scan (from Run Scan, for a DRIVE activity).
+  useEffect(() => { const h = takeFocus('history-host'); if (h) setSearch(h); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const clearFilters = () => { setHistoryStatusFilter('ALL'); setHistorySearch(''); setUi((u) => ({ ...u, app: '' })); setHistoryPage(1); };
   const filtered = status !== 'ALL' || appFilter || historySearch.trim();
   const toggle = (key) => setUi((u) => ({ ...u, open: u.open.includes(key) ? u.open.filter((k) => k !== key) : [...u.open, key] }));

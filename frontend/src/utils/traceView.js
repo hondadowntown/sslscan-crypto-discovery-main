@@ -206,18 +206,22 @@ const REOPENED_FINDING = new Set(['Accepted', 'Closed']);
 export function reassessmentQueue(exec, findings, scenarios, assets = []) {
   const host = new Map((Array.isArray(assets) ? assets : []).map((a) => [a.id, a.host || '']));
   const items = new Map();
-  const add = (module, kind, id, label, link, trigger, text, at = '') => {
+  // origin: the upstream change that raised the reason (prompt 24), as { label, link } to open it.
+  const add = (module, kind, id, label, link, trigger, text, at = '', origin = null) => {
     const key = `${kind}:${id}`;
     if (!items.has(key)) items.set(key, { key, module, kind, id, label, link, reasons: [], latest: '' });
     const it = items.get(key);
     if (it.reasons.some((r) => r.text === text)) return;
-    it.reasons.push({ trigger, label: REVIEW_TRIGGERS[trigger], text, at });
+    it.reasons.push({ trigger, label: REVIEW_TRIGGERS[trigger], text, at, origin });
     if (String(at) > it.latest) it.latest = String(at);
   };
-  const asset = (id, trigger, text, at) => add('DISCOVER', 'asset', id, host.get(id) ? `${host.get(id)} (${id})` : id, ['analytics', 'host', host.get(id) || id], trigger, text, at);
-  const finding = (f, trigger, text, at) => add('DIAGNOSE', 'finding', f.id ?? f.finding_id, `${f.title} on ${f.asset_id}`, ['register', 'finding', f.id ?? f.finding_id], trigger, text, at);
-  const scenario = (s, trigger, text, at) => add('DIAGNOSE', 'scenario', s.id, `${s.id}: ${s.title}`, ['register', 'scenario', s.id], trigger, text, at);
-  const activity = (x, trigger, text, at) => add('DESIGN', 'activity', x.id, `${x.title} on ${x.system}`, ['roadmap', 'initiative', x.id], trigger, text, at);
+  const asset = (id, trigger, text, at, o) => add('DISCOVER', 'asset', id, host.get(id) ? `${host.get(id)} (${id})` : id, ['analytics', 'host', host.get(id) || id], trigger, text, at, o);
+  const finding = (f, trigger, text, at, o) => add('DIAGNOSE', 'finding', f.id ?? f.finding_id, `${f.title} on ${f.asset_id}`, ['register', 'finding', f.id ?? f.finding_id], trigger, text, at, o);
+  const scenario = (s, trigger, text, at, o) => add('DIAGNOSE', 'scenario', s.id, `${s.id}: ${s.title}`, ['register', 'scenario', s.id], trigger, text, at, o);
+  const activity = (x, trigger, text, at, o) => add('DESIGN', 'activity', x.id, `${x.title} on ${x.system}`, ['roadmap', 'initiative', x.id], trigger, text, at, o);
+  // The originating change: the scan that produced the evidence, or the finding that changed.
+  const scanOrigin = (assetId, scanId, at) => ({ label: `${scanId ? `Scan ${scanId}` : 'Latest scan'} of ${host.get(assetId) || assetId}${at ? ` (${String(at).slice(0, 10)})` : ''}`, link: ['history', 'history-host', host.get(assetId) || assetId, 'disc-history'] });
+  const findingOrigin = (fid, assetId) => ({ label: `Finding ${fid} on ${assetId}`, link: ['register', 'finding', fid] });
   const actOf = new Map(exec.flatMap((x) => x.finding_ids.map((id) => [id, x])));
   const scOf = new Map();
   for (const s of scenarios || []) for (const id of s.finding_ids || []) { if (!scOf.has(id)) scOf.set(id, []); scOf.get(id).push(s); }
@@ -227,21 +231,24 @@ export function reassessmentQueue(exec, findings, scenarios, assets = []) {
     const failed = x.evidence.filter((v) => v.key === 'failed');
     for (const v of failed) {
       const scan = v.scan_id ? `Scan ${v.scan_id}` : 'The latest scan';
-      finding(v, 'validation_failed', `${scan} ran after the fix was recorded and still finds it: review the finding and its treatment.`, v.scanned_at);
-      for (const s of v.scenarios) scenario(s, 'validation_failed', `Its finding ${v.finding_id} on ${v.asset_id} is still found after the fix: review the assessment.`, v.scanned_at);
-      add('DIAGNOSE', 'criterion', v.rule_id, `${v.criterion} (${v.rule_id})`, ['compatibility', 'criterion', v.rule_id], 'validation_failed', `A fix for it on ${v.asset_id} did not pass validation: confirm the requirement and its migration direction.`, v.scanned_at);
-      asset(v.asset_id, 'validation_failed', `${scan} still finds ${v.rule_id} after the fix: confirm the asset's services and that the scan reached the fixed service.`, v.scanned_at);
+      const fo = findingOrigin(v.finding_id, v.asset_id);
+      finding(v, 'validation_failed', `${scan} ran after the fix was recorded and still finds it: review the finding and its treatment.`, v.scanned_at, scanOrigin(v.asset_id, v.scan_id, v.scanned_at));
+      for (const s of v.scenarios) scenario(s, 'validation_failed', `Its finding ${v.finding_id} on ${v.asset_id} is still found after the fix: review the assessment.`, v.scanned_at, fo);
+      add('DIAGNOSE', 'criterion', v.rule_id, `${v.criterion} (${v.rule_id})`, ['compatibility', 'criterion', v.rule_id], 'validation_failed', `A fix for it on ${v.asset_id} did not pass validation: confirm the requirement and its migration direction.`, v.scanned_at, fo);
+      asset(v.asset_id, 'validation_failed', `${scan} still finds ${v.rule_id} after the fix: confirm the asset's services and that the scan reached the fixed service.`, v.scanned_at, scanOrigin(v.asset_id, v.scan_id, v.scanned_at));
     }
-    if (failed.length) activity(x, 'validation_failed', `${failed.length} of its ${x.finding_count} ${x.finding_count === 1 ? 'action' : 'actions'} failed validation: review the plan before treating it as complete.`, failed.map((v) => v.scanned_at).sort().pop());
+    if (failed.length) { const last = failed.reduce((a, v) => (String(v.scanned_at) > String(a.scanned_at) ? v : a)); activity(x, 'validation_failed', `${failed.length} of its ${x.finding_count} ${x.finding_count === 1 ? 'action' : 'actions'} failed validation: review the plan before treating it as complete.`, last.scanned_at, findingOrigin(last.finding_id, last.asset_id)); }
   }
   // 2. Exposure found again after it was accepted or closed.
   for (const f of findings) {
     if (!REOPENED_FINDING.has(f.state) || f.seen !== true || !f.updated_at || !f.last_seen || String(f.last_seen) <= String(f.updated_at)) continue;
-    finding(f, 'reappeared', `Found again by a scan on ${String(f.last_seen).slice(0, 10)}, after it was ${f.state} on ${String(f.updated_at).slice(0, 10)}.`, f.last_seen);
-    for (const s of scOf.get(f.id) || []) scenario(s, 'reappeared', `Its finding ${f.id} on ${f.asset_id} was found again after it was ${f.state}.`, f.last_seen);
-    asset(f.asset_id, 'reappeared', `${f.rule_id} was found again after it was ${f.state}.`, f.last_seen);
+    const fo = findingOrigin(f.id, f.asset_id);
+    const so = scanOrigin(f.asset_id, '', f.last_seen);
+    finding(f, 'reappeared', `Found again by a scan on ${String(f.last_seen).slice(0, 10)}, after it was ${f.state} on ${String(f.updated_at).slice(0, 10)}.`, f.last_seen, so);
+    for (const s of scOf.get(f.id) || []) scenario(s, 'reappeared', `Its finding ${f.id} on ${f.asset_id} was found again after it was ${f.state}.`, f.last_seen, fo);
+    asset(f.asset_id, 'reappeared', `${f.rule_id} was found again after it was ${f.state}.`, f.last_seen, so);
     const x = actOf.get(f.id);
-    if (x) activity(x, 'reappeared', `Its finding ${f.id} was found again after it was ${f.state}.`, f.last_seen);
+    if (x) activity(x, 'reappeared', `Its finding ${f.id} was found again after it was ${f.state}.`, f.last_seen, fo);
   }
   // 3. New evidence on an assessed scenario: newer scans of its findings, or a new finding on its assets.
   for (const s of scenarios || []) {
@@ -249,12 +256,12 @@ export function reassessmentQueue(exec, findings, scenarios, assets = []) {
     const since = String(s.updated_at);
     const linked = new Set(s.finding_ids || []);
     const newer = (s.findings || []).filter((f) => f.last_seen && String(f.last_seen) > since);
-    if (newer.length) scenario(s, 'new_evidence', `New scan evidence on ${newer.length} linked ${newer.length === 1 ? 'finding' : 'findings'} since it was ${s.state} on ${since.slice(0, 10)}.`, newer.map((f) => f.last_seen).sort().pop());
+    if (newer.length) { const last = newer.reduce((a, f) => (String(f.last_seen) > String(a.last_seen) ? f : a)); scenario(s, 'new_evidence', `New scan evidence on ${newer.length} linked ${newer.length === 1 ? 'finding' : 'findings'} since it was ${s.state} on ${since.slice(0, 10)}.`, last.last_seen, findingOrigin(last.id, last.asset_id)); }
     const assetIds = new Set((s.findings || []).map((f) => f.asset_id));
     for (const f of findings) {
       if (linked.has(f.id) || !assetIds.has(f.asset_id) || !f.first_seen || String(f.first_seen) <= since) continue;
-      scenario(s, 'new_evidence', `New finding ${f.id} (${f.rule_id}) on ${f.asset_id} since it was assessed: decide whether it belongs to this scenario.`, f.first_seen);
-      asset(f.asset_id, 'new_evidence', `New finding ${f.rule_id} since risk scenario ${s.id} was assessed.`, f.first_seen);
+      scenario(s, 'new_evidence', `New finding ${f.id} (${f.rule_id}) on ${f.asset_id} since it was assessed: decide whether it belongs to this scenario.`, f.first_seen, findingOrigin(f.id, f.asset_id));
+      asset(f.asset_id, 'new_evidence', `New finding ${f.rule_id} since risk scenario ${s.id} was assessed.`, f.first_seen, findingOrigin(f.id, f.asset_id));
     }
   }
   const order = new Map(REVIEW_MODULES.map(([m], i) => [m, i]));

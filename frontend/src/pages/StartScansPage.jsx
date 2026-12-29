@@ -6,6 +6,8 @@ import {
   baseScanFor, canStart, emptyHostsText, scanWarnings, scopeHeadline, scopeMatches, scopeStateCounts, scopeStateKey, startReview,
 } from '../utils/runScanView.js';
 import { scanStatusLabel } from '../utils/scanStatus.js';
+import { handOff, takeFocus } from '../utils/focusHandoff.js';
+import { decodeTargets, scopesForHosts } from '../utils/handover.js';
 
 const SYSTEMS = [
   { id: 'linux', label: 'Linux' },
@@ -122,6 +124,9 @@ export default function StartScansPage({
   const panelRef = useRef(null);
   const bulkRef = useRef(null);
   const memory = useRef(new Map()); // per scope: host selection, search and type filter
+  // Prompt 23: a validation scan handed over from a DRIVE activity: its hosts, never started from here.
+  const [validate, setValidate] = useState(() => decodeTargets(takeFocus('validate') || 'null'));
+  const validateApplied = useRef(false);
 
   const views = useMemo(
     () => (savedScopes || []).map((s) => buildArchitectureView(s, scans, assets, { scansTruncated: hasOlderScans })),
@@ -133,6 +138,14 @@ export default function StartScansPage({
   const stateCounts = useMemo(() => scopeStateCounts(views), [views]);
   const head = scopeHeadline(view);
   const review = useMemo(() => startReview(views, selectedIds, workers, isScannerOnline), [views, selectedIds, workers]);
+  const vMatch = useMemo(() => (validate ? scopesForHosts(views, validate.hosts, canStart) : null), [validate, views]);
+  useEffect(() => {
+    if (!vMatch || validateApplied.current || !views.length) return;
+    validateApplied.current = true;
+    if (vMatch.scopes.length) setActiveId(vMatch.scopes[0].id);
+    const ids = vMatch.scopes.filter((x) => x.startable).map((x) => x.id);
+    if (ids.length) setSelectedIds(ids); // selected only: Review & start still asks before anything is queued
+  }, [vMatch, views.length]);
 
   // Switching scopes keeps each scope's own host selection, search and filter.
   const shownId = view?.scope.id || '';
@@ -310,6 +323,26 @@ export default function StartScansPage({
           </button>
         </div>
       </div>
+
+      {validate && vMatch && (
+        <section className="esx-card rsx-validate" aria-labelledby="rsx-val-title">
+          <div className="esx-head"><h3 id="rsx-val-title">Validation scan for {validate.label}</h3>
+            <button type="button" className="arx-link esx-head-action" onClick={() => setValidate(null)}>Dismiss</button></div>
+          <p className="cbx-hint">Handed over from DRIVE: {plural(validate.hosts.length, 'host')} to scan again so the fixes can be validated ({validate.hosts.join(', ') || 'no host recorded'}). Nothing is queued from here until you review and start it.</p>
+          {vMatch.scopes.length > 0 && (
+            <ul className="rsx-val-list">
+              {vMatch.scopes.map((x) => (
+                <li key={x.id}>
+                  <button type="button" className="arx-link" onClick={() => setActiveId(x.id)}>{x.name}</button> covers {x.hosts.join(', ')}.{' '}
+                  {x.startable ? <span>Selected: use Review &amp; start.</span> : <span>Already scanned: re-scan {x.hosts.length === 1 ? 'it' : 'them'} from Scan History{' '}{x.hosts.map((h, k) => <React.Fragment key={h}>{k ? ', ' : ''}<button type="button" className="arx-link" onClick={() => { handOff('history-host', h); navigate('history', 'disc-history'); }}>{h}</button></React.Fragment>)}.</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {vMatch.uncovered.length > 0 && <p className="cbx-hint">Not in any saved scope: {vMatch.uncovered.join(', ')}. <button type="button" className="arx-link" onClick={() => navigate('new', 'define-scope')}>Create a scope</button> to scan {vMatch.uncovered.length === 1 ? 'it' : 'them'}.</p>}
+          {validate.activity && <p><button type="button" className="arx-link" onClick={() => { handOff('activity', validate.activity); navigate('treatment'); }}>Back to the activity in DRIVE</button></p>}
+        </section>
+      )}
 
       {reviewOpen && review.scopes.length > 0 && (
         <section id="rsx-review" className="esx-card rsx-review" aria-labelledby="rsx-review-title">

@@ -9584,3 +9584,81 @@ button.adg-host:hover { border-color: #818cf8; }
 [data-theme="dark"] .amx-page .amx-rq-mod { border-top-color: #334155; }
 [data-theme="dark"] .amx-page .amx-hist-ch del { color: #fca5a5; }
 [data-theme="dark"] .amx-page .amx-hist-ch ins { color: #86efac; }
+
+/* ---- Shared scope context (22) ---- */
+.scx-bar { margin: 0 0 12px; padding: 8px 14px; border: 1px solid #e2e8f0; border-radius: 12px; background: #ffffff; }
+.scx-levels { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0; }
+.scx-level { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; padding: 2px 10px; border: 1px solid #cbd5e1; border-radius: 12px; background: #f8fafc; font-size: 12.5px; max-width: 100%; }
+.scx-level dt { margin: 0; color: #475569; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; font-size: 11px; white-space: nowrap; }
+.scx-level dd { margin: 0; color: #0f172a; font-weight: 600; overflow-wrap: break-word; min-width: 0; }
+.scx-level.scx-define { border-color: #6366f1; background: #eef2ff; }
+.scx-unset { color: #475569; font-weight: 500; font-style: italic; }
+.scx-more { font-size: 12.5px; margin-top: 6px; }
+.scx-more > summary { cursor: pointer; color: #1d4ed8; width: max-content; max-width: 100%; }
+.scx-more ul { margin: 6px 0; padding-left: 18px; max-width: 80ch; }
+.scx-line { margin: 4px 0 0; font-size: 12px; color: #475569; overflow-wrap: anywhere; }
+.scx-line strong { color: #0f172a; font-weight: 600; }
+[data-theme="dark"] .scx-bar { background: #0d1326; border-color: #1d2742; }
+[data-theme="dark"] .scx-level { background: #1e293b; border-color: #475569; }
+[data-theme="dark"] .scx-level dt { color: #cbd5e1; }
+[data-theme="dark"] .scx-level dd { color: #f1f5f9; }
+[data-theme="dark"] .scx-level.scx-define { background: #1e1b4b; border-color: #6366f1; }
+[data-theme="dark"] .scx-unset { color: #cbd5e1; }
+[data-theme="dark"] .scx-more > summary { color: #93c5fd; }
+[data-theme="dark"] .scx-line { color: #cbd5e1; }
+[data-theme="dark"] .scx-line strong { color: #f1f5f9; }
+
+/* ---- Contextual handovers (23) ---- */
+.cpx-page .cpx-hostfocus .cpx-hf { list-style: none; margin: 0; padding: 4px 16px 8px; display: grid; gap: 8px; }
+.cpx-page .cpx-hostfocus .cpx-hf li { overflow-wrap: anywhere; }
+.cpx-page .cpx-hostfocus .rsc-acts, .cpx-page .cpx-hostfocus > .cbx-hint { padding: 0 16px; }
+.cpx-page .cpx-hostfocus .rsc-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
+.rsx-page .rsx-validate { margin: 0 0 14px; padding: 12px 16px; border-left: 4px solid #6366f1; }
+.rsx-page .rsx-validate .esx-head { padding: 0; border: 0; }
+.rsx-page .rsx-validate .rsx-val-list { margin: 6px 0; padding-left: 18px; }
+.rsx-page .rsx-validate .rsx-val-list li { margin: 3px 0; overflow-wrap: anywhere; }
+.mrx-page .mrx-planfor { margin: 8px 16px 0; }
+[data-theme="dark"] .rsx-page .rsx-validate { border-left-color: #818cf8; }
+.cpx-page .cpx-hostfocus .cpx-hf li > small { display: block; margin-top: 2px; }
+.cpx-page .cpx-hostfocus .cpx-hf li > code { margin-left: 4px; }
+.rsx-page .rsx-validate .esx-head { flex-wrap: wrap; gap: 6px; }
+.rsx-page .rsx-validate .esx-head h3 { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+
+/* ---- Change impact (24) ---- */
+.cix-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 1.5; border: 1px solid; white-space: nowrap; vertical-align: middle; }
+.cix-fail { background: #fee2e2; color: #7f1d1d; border-color: #fca5a5; }
+.cix-part { background: #fef3c7; color: #78350f; border-color: #fcd34d; }
+.cix-pass { background: #dcfce7; color: #14532d; border-color: #86efac; }
+.cix-none { background: #f1f5f9; color: #334155; border-color: #cbd5e1; }
+.cix-panel h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cix-reasons { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
+.cix-reasons li { padding: 8px 10px; border: 1px solid #e2e8f0; border-left: 3px solid #ef4444; border-radius: 8px; overflow-wrap: anywhere; }
+.cix-panel[data-impact="awaiting_validation"] .cix-reasons li { border-left-color: #f59e0b; }
+.cix-text, .cix-origin, .cix-by { display: block; font-size: 0.85rem; margin-top: 2px; }
+.cix-origin { color: #475569; }
+.cix-by { color: #64748b; font-style: italic; }
+.cix-sum { margin: 0 0 14px; padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }
+.cix-sum h2 { margin: 0; font-size: 15px; }
+.cix-sum-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.cix-sum-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cix-kind { font-weight: 600; font-size: 0.9rem; }
+.cix-sum > .cbx-hint { flex-basis: 100%; margin: 0; }
+.cix-ver-list li { overflow-wrap: anywhere; }
+.cix-ver-list li[data-status="superseded"], .amx-hist li[data-status="superseded"] { opacity: 0.85; }
+.cix-ver .amx-hist-ch { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 0.82rem; }
+.cix-ver .amx-hist-ch del { color: #991b1b; }
+.cix-ver .amx-hist-ch ins { color: #166534; text-decoration: none; font-weight: 600; }
+.cix-ver .amx-hist-why { display: block; font-size: 0.82rem; font-style: italic; }
+.amx-rq-head .cix-badge { margin-right: 6px; }
+.cpx-page .cpx-head > .cix-badge { align-self: center; }
+[data-theme="dark"] .cix-fail { background: #450a0a; color: #fecaca; border-color: #b91c1c; }
+[data-theme="dark"] .cix-part { background: #422006; color: #fde68a; border-color: #b45309; }
+[data-theme="dark"] .cix-pass { background: #052e16; color: #bbf7d0; border-color: #15803d; }
+[data-theme="dark"] .cix-none { background: #1e293b; color: #cbd5e1; border-color: #475569; }
+[data-theme="dark"] .cix-reasons li { border-color: #273449; border-left-color: #f87171; }
+[data-theme="dark"] .cix-panel[data-impact="awaiting_validation"] .cix-reasons li { border-left-color: #fbbf24; }
+[data-theme="dark"] .cix-origin { color: #cbd5e1; }
+[data-theme="dark"] .cix-by { color: #94a3b8; }
+[data-theme="dark"] .cix-ver .amx-hist-ch del { color: #fca5a5; }
+[data-theme="dark"] .cix-ver .amx-hist-ch ins { color: #86efac; }
+.rrx-risk > .cix-badge { align-self: flex-start; margin-top: 3px; }

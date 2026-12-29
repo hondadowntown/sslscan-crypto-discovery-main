@@ -12,8 +12,11 @@ import {
 } from '../utils/roadmapView.js';
 import MoreInfo from '../components/MoreInfo.jsx';
 import useTraceSources from '../components/useTraceSources.js';
-import { TRACE, traceInitiatives } from '../utils/traceView.js';
+import { TRACE, executionRows, reassessmentQueue, traceInitiatives } from '../utils/traceView.js';
+import { ImpactBadge, ImpactPanel, ImpactSummary } from '../components/ChangeImpact.jsx';
+import { impactCounts, impactIndex, impactOf } from '../utils/changeImpact.js';
 import { handOff, takeFocus } from '../utils/focusHandoff.js';
+import { initiativesForScenario } from '../utils/handover.js';
 import ActionMenu from '../components/ActionMenu.jsx';
 
 // PAGE-021 Migration Roadmap. Prompt 16: planned as migration initiatives (findings that need the same
@@ -49,6 +52,7 @@ function Bar({ value, total, label, tone }) {
 export default function MigrationRoadmapPage({ risks = [], assets = [], loading = false, loadError = false, updateTreatment, onNavigate }) {
   const [f, setF] = useState({ ...BACKLOG_FILTERS, initiative: '' });
   const [openInit, setOpenInit] = useState(() => takeFocus('initiative')); // prompt 21: opened from DRIVE reassessment
+  const [planFor, setPlanFor] = useState(() => takeFocus('plan') || ''); // prompt 23: a risk scenario handed over from DIAGNOSE
   const [backlogOpen, setBacklogOpen] = useState(false);
   const backlogRef = useRef(null);
   const [selected, setSelected] = useState(null);
@@ -68,6 +72,12 @@ export default function MigrationRoadmapPage({ risks = [], assets = [], loading 
   const src = useTraceSources();
   const scD = useMemo(() => scenarioDetails(scenarioRows(src.scenarios, all), assets), [src.scenarios, all, assets]);
   const trace = useMemo(() => traceInitiatives(initiatives, scD, src.catalogue, src.scenariosOk), [initiatives, scD, src.catalogue, src.scenariosOk]);
+  const planned = useMemo(() => (planFor ? initiativesForScenario(initiatives, trace, planFor) : null), [planFor, initiatives, trace]);
+  const planScenario = planFor ? scD.find((x) => x.id === planFor) : null;
+  // Prompt 24: change impact of each migration activity, from the same sources as DRIVE.
+  const impact = useMemo(() => { const exec = executionRows(initiatives, trace, new Date(), assets); return impactIndex(reassessmentQueue(exec, all, scD, assets), exec); }, [initiatives, trace, assets, all, scD]);
+  const impCounts = useMemo(() => impactCounts(impact, ['activity'], { activity: initiatives.length }), [impact, initiatives.length]);
+  const impNav = (tab, menu) => { if (tab === 'roadmap') { const id = takeFocus('initiative'); if (id) setOpenInit(id); return; } onNavigate?.(tab, menu); };
   const reviewCount = initiatives.filter((i) => trace.get(i.id)?.review.length).length;
   const untracedCount = initiatives.filter((i) => trace.get(i.id)?.basis === 'untraced').length;
   const hostOf = useMemo(() => new Map((Array.isArray(assets) ? assets : []).map((a) => [a.id, a.host || a.id])), [assets]);
@@ -145,11 +155,12 @@ export default function MigrationRoadmapPage({ risks = [], assets = [], loading 
     { key: 'priority', label: 'Priority', sticky: true, sortValue: (i) => Number(i.priority.slice(1)), render: (i) => <span className={`mrx-pri mrx-pri-${i.priority.toLowerCase()}`} title={i.priority_basis}>{i.priority}</span> },
     { key: 'title', label: 'Initiative', searchValue: (i) => `${i.title} ${i.objective} ${i.system} ${i.rules.join(' ')}`, render: (i) => (<span className="rrx-risk"><strong>{i.title}</strong><small className="cbx-hint">{i.objective}</small></span>) },
     { key: 'trace', label: 'Traced to', sortValue: (i) => (trace.get(i.id)?.review.length ? 0 : 1), exportValue: (i) => `${trace.get(i.id)?.label || ''}${trace.get(i.id)?.review.length ? ' | review' : ''}`, render: (i) => { const t = trace.get(i.id); if (!t || src.state === 'loading') return <span className="cbx-hint">Checking…</span>; return (<span className="rrx-risk"><span className={t.basis === 'untraced' ? 'amx-unowned' : ''}>{t.label}</span>{t.review.length > 0 && <small className="mrx-review">Review: assessment changed</small>}</span>); } },
+    { key: 'change_impact', label: 'Change impact', defaultHidden: true, sortValue: (i) => ({ review: 0, awaiting_validation: 1 }[impactOf(impact, 'activity', i.id).status] ?? 2), exportValue: (i) => impactOf(impact, 'activity', i.id).label, render: (i) => (src.state === 'loading' ? <span className="cbx-hint">Checking…</span> : <ImpactBadge impact={impactOf(impact, 'activity', i.id)} />) },
     { key: 'system', label: 'Affected systems', searchValue: (i) => `${i.system} ${i.asset_ids.join(' ')}`, exportValue: (i) => `${i.system} | ${i.asset_ids.join('; ')}`, render: (i) => (<span className="rrx-risk"><span>{i.system === 'Not recorded' ? 'System not recorded' : i.system}</span><small className="cbx-hint">{i.asset_count} {i.asset_count === 1 ? 'asset' : 'assets'}</small></span>) },
     { key: 'owner', label: 'Owner', render: (i) => i.owner || <span className="cbx-hint">Not assigned</span> },
     { key: 'dependency_text', label: 'Dependencies', sortValue: (i) => i.depends_on.length, render: (i) => (i.depends_on.length ? <span className="rrx-risk"><span>Needs {i.depends_on.length} first</span><small className="cbx-hint">Protocol upgrade</small></span> : i.dependency_text === 'None recorded.' ? <span className="cbx-hint">None recorded</span> : <span className="cbx-hint">External prerequisite</span>) },
     { key: 'effort', label: 'Effort', sortValue: (i) => 'SML'.indexOf(i.effort), render: (i) => <span title={i.effort_basis}>{i.effort}</span> },
-    { key: 'status_label', label: 'Status', sortValue: (i) => ['not_started', 'in_progress', 'done', 'verified'].indexOf(i.status), render: (i) => (<span className="rrx-risk"><span className={`mrx-st mrx-st-${i.status}`}>{i.status_label}</span><small className="cbx-hint">{i.resolved} of {i.finding_count} {i.finding_count === 1 ? 'finding' : 'findings'} resolved</small></span>) },
+    { key: 'status_label', label: 'Status', sortValue: (i) => ['not_started', 'in_progress', 'done', 'verified'].indexOf(i.status), render: (i) => (<span className="rrx-risk"><span className={`mrx-st mrx-st-${i.status}`}>{i.status_label}</span><small className="cbx-hint">{i.resolved} of {i.finding_count} {i.finding_count === 1 ? 'finding' : 'findings'} resolved</small>{src.state !== 'loading' && impactOf(impact, 'activity', i.id).status !== 'current' && <ImpactBadge impact={impactOf(impact, 'activity', i.id)} />}</span>) },
     { key: 'finding_count', label: 'Findings', defaultHidden: true },
     { key: 'technology', label: 'Technology', defaultHidden: true },
     { key: 'wave_name', label: 'Wave', defaultHidden: true },
@@ -188,6 +199,7 @@ export default function MigrationRoadmapPage({ risks = [], assets = [], loading 
           <p className="cbx-hint">The server also keeps migration tasks (owner, dependencies, validation tests), but no API sends them to this page yet, so the waves here are worked out from the register with the same rule.</p>
         </MoreInfo>
       </section>
+      <ImpactSummary counts={impCounts} kinds={['activity']} ready={ready && src.state !== 'loading'} id="mrx-imp-sum" />
 
       {ready && roadmap.length > 0 && (
         <section className="esx-card cbx-card mrx-tl-card" aria-labelledby="mrx-tl-title">
@@ -260,10 +272,19 @@ export default function MigrationRoadmapPage({ risks = [], assets = [], loading 
 
       <section className="esx-card cbx-card ivx-card" aria-labelledby="mrx-in-title">
         <div className="esx-head"><h2 id="mrx-in-title">Migration initiatives</h2><span className="cbx-hint">Highest priority first. Open an initiative for its activities, dependencies and findings.{src.state !== 'loading' && (reviewCount || untracedCount) ? ` ${reviewCount} to review after an assessment change; ${untracedCount} not traced.` : ''}</span></div>
+        {planFor && (
+          <div className="rrx-flag mrx-crit mrx-planfor" role="status">
+            {src.state === 'loading' ? <>Loading the activities of risk scenario {planFor}…</> : <>
+              Migration activities that treat risk scenario <strong>{planFor}</strong>{planScenario ? ` (${planScenario.title}, ${planScenario.state})` : ''}: {planned.length}. {planned.length === 0 ? 'None of its findings is in an open migration activity yet.' : 'Open one to see its activities, dependencies and findings.'}
+            </>}
+            {' '}<button type="button" className="rrx-link" onClick={() => setPlanFor('')}>Show all initiatives</button>
+            {onNavigate && <> · <button type="button" className="rrx-link" onClick={() => openIn('register', 'scenario', planFor)}>Back to {planFor}</button></>}
+          </div>
+        )}
         <EnterpriseDataTable
           tableId="migration-initiatives"
-          title="All initiatives"
-          rows={initiatives}
+          title={planFor ? `Initiatives for ${planFor}` : 'All initiatives'}
+          rows={planFor && planned ? planned : initiatives}
           columns={initColumns}
           loading={loading}
           error={errorText}
@@ -352,6 +373,14 @@ export default function MigrationRoadmapPage({ risks = [], assets = [], loading 
 
       {initOpen && (
         <RecordDrawer row={initiativeRecord(initOpen)} raw={null} fields={INITIATIVE_FIELDS} title={`${initOpen.title} on ${initOpen.system}`} kicker={`${initOpen.priority} migration initiative · ${initOpen.status_label}`} onClose={() => setOpenInit(null)}>
+          <ImpactPanel impact={impactOf(impact, 'activity', initOpen.id)} navigate={onNavigate ? impNav : null} id="mrx-imp" />
+          {onNavigate && (
+            <section className="cbx-sect" aria-labelledby="mrx-next">
+              <h3 id="mrx-next">Next: DRIVE</h3>
+              <p className="cbx-hint">Track its implementation and validate it against scan evidence; the activity and the active context go with it.</p>
+              <p className="rsc-acts"><button type="button" className="esx-btn-primary" onClick={() => openIn('treatment', 'activity', initOpen.id)}>Track implementation and validation</button></p>
+            </section>
+          )}
           {(() => { const t = trace.get(initOpen.id); return (
           <section className="cbx-sect" aria-labelledby="mrx-trace">
             <h3 id="mrx-trace">Traceability</h3>

@@ -53,6 +53,8 @@ import { encryptForScanner } from './utils/scannerCrypto.js';
 import ScanInspectDrawer from './components/ScanInspectDrawer.jsx';
 import { DocumentationView, MethodologyView, SupportView } from './pages/HelpPages.jsx';
 import { usesUxStandard } from './utils/uxStandard.js';
+import { ScopeContextBar, ScopeContextProvider } from './components/ScopeContext.jsx';
+import { isContextPage } from './utils/scopeContext.js';
 import { nextStepFor } from './utils/nextStep.js';
 import NextStep from './components/NextStep.jsx';
 
@@ -1352,6 +1354,7 @@ export default function App() {
         <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} aria-hidden="true" />
       )}
 
+      <ScopeContextProvider active={isContextPage(currentTab)}>
       <main className={usesUxStandard(currentTab) ? 'ux-std' : undefined}>
         <div className="app-topbar">
           <button
@@ -1403,6 +1406,7 @@ export default function App() {
           </div>
 
         </div>
+        <ScopeContextBar />
 
         {tab === 'overview' && (
           <ExecutiveDashboardNewView
@@ -1575,10 +1579,14 @@ export default function App() {
           <AnalyticsPage
             enterpriseData={enterpriseDashboard}
             scans={scans}
+            risks={risks}
+            assets={assets}
+            impactReady={risksLoad === 'ok' && assetsLoad === 'ok'}
             inspectScan={inspectScan}
             loading={!enterpriseDashboard && dashboardLoad === 'loading'}
             loadError={!enterpriseDashboard && dashboardLoad === 'error'}
             via={activeMenuKey === 'diag-gaps' ? 'gaps' : ''}
+            onNavigate={navigate}
           />
         )}
 
@@ -1595,6 +1603,7 @@ export default function App() {
           <CompatibilityPage
             enterpriseData={enterpriseDashboard}
             risks={risks}
+            assets={assets}
             loading={(!enterpriseDashboard && dashboardLoad === 'loading') || risksLoad === 'loading'}
             loadError={(!enterpriseDashboard && dashboardLoad === 'error') || risksLoad === 'error'}
             onNavigate={navigate}
@@ -1733,6 +1742,7 @@ export default function App() {
           return <NextStep step={step} targetLabel={target?.label} onNavigate={navigate} />;
         })()}
       </main>
+      </ScopeContextProvider>
 
       {selectedScan && (
         <ScanInspectDrawer

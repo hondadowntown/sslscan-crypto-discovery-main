@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '../api.js';
-import { takeFocus } from '../utils/focusHandoff.js';
+import { handOff, takeFocus } from '../utils/focusHandoff.js';
+import { hostCompatibility } from '../utils/handover.js';
 import MoreInfo from '../components/MoreInfo.jsx';
+import useTraceSources from '../components/useTraceSources.js';
+import { ImpactBadge, ImpactPanel, ImpactSummary } from '../components/ChangeImpact.jsx';
+import { impactCounts, impactFromSources, impactOf } from '../utils/changeImpact.js';
 import ScenarioDialog from '../components/ScenarioDialog.jsx';
 import { buildHosts } from '../utils/hostCoverageView.js';
 import { riskRows } from '../utils/riskRegisterView.js';
@@ -21,13 +25,15 @@ function OutcomeBadge({ k, n }) {
   return <span className={`cpx-out cpx-out-${k}`}>{OUTCOMES[k].label}{n !== undefined ? ` ${n}` : ''}</span>;
 }
 
-export default function CompatibilityPage({ enterpriseData, risks = [], loading = false, loadError = false, onNavigate }) {
+export default function CompatibilityPage({ enterpriseData, risks = [], assets = [], loading = false, loadError = false, onNavigate }) {
   const [cat, setCat] = useState({ data: null, error: '' });
   const [cls, setCls] = useState('ALL');
   const [outcome, setOutcome] = useState('ALL');
   const [focus] = useState(() => takeFocus('criterion')); // contextual navigation (prompt 18)
   const [q, setQ] = useState(focus || '');
   const [open, setOpen] = useState(() => new Set(focus ? [focus] : []));
+  // Prompt 23: a host handed over from Coverage & Evidence (DISCOVER); every criterion shows only it.
+  const [hostFocus, setHostFocus] = useState(() => takeFocus('compat-host') || '');
   const [dialog, setDialog] = useState(null); // { criterion, opener }
   const [status, setStatus] = useState('');
   const statusRef = useRef(null);
@@ -53,7 +59,16 @@ export default function CompatibilityPage({ enterpriseData, risks = [], loading 
   const rows = useMemo(() => assess(criteria, hosts, findings, ctx), [criteria, hosts, findings, ctx]);
   const sum = useMemo(() => assessmentSummary(rows), [rows]);
   const outside = useMemo(() => outsideCatalogue(criteria, findings), [criteria, findings]);
-  const shown = rows.filter((r) => (cls === 'ALL' || r.cls === cls) && (outcome === 'ALL' || r.outcome === outcome)
+  const hostRows = useMemo(() => (hostFocus ? hostCompatibility(rows, hostFocus) : []), [rows, hostFocus]);
+  const hostIds = useMemo(() => new Set(hostRows.map((x) => x.id)), [hostRows]);
+  // Prompt 24: a criterion needs review when a fix for it failed validation (same sources as DRIVE).
+  const src = useTraceSources();
+  const impact = useMemo(() => impactFromSources({ risks, assets, scenarios: src.scenarios, scenariosOk: src.scenariosOk, catalogue: src.catalogue }).index, [risks, assets, src]);
+  const impCounts = useMemo(() => impactCounts(impact, ['criterion'], { criterion: rows.length }), [impact, rows.length]);
+  const hostFailing = hostRows.flatMap((x) => (x.outcome === 'fail' ? x.findings : []));
+  const impNav = (tab, menu) => { if (tab === 'compatibility') { const id = takeFocus('criterion'); if (id) openCrit(id); return; } onNavigate?.(tab, menu); };
+  const openCrit = (id) => { setOpen((x) => new Set([...x, id])); setTimeout(() => document.querySelector(`[data-crit="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' }), 0); };
+  const shown = rows.filter((r) => (!hostFocus || hostIds.has(r.id)) && (cls === 'ALL' || r.cls === cls) && (outcome === 'ALL' || r.outcome === outcome)
     && (!q.trim() || `${r.id} ${r.title} ${r.sources.join(' ')}`.toLowerCase().includes(q.trim().toLowerCase())));
   const ready = !loading && !loadError && cat.data;
   const failMsg = loadError ? 'The scan results or findings could not be loaded. Reload the page to try again.' : cat.error ? `The criteria catalogue could not be loaded (${cat.error}).` : '';
@@ -61,7 +76,7 @@ export default function CompatibilityPage({ enterpriseData, risks = [], loading 
   const onSaved = (id) => {
     const c = dialog?.criterion;
     setDialog(null);
-    setStatus(`Risk scenario ${id} created from criterion ${c?.id}. Its findings keep their state and treatment.`);
+    setStatus(`Risk scenario ${id} created from ${c ? `criterion ${c.id}` : `the failures on ${dialog?.host}`}. Its findings keep their state and treatment.`);
     setTimeout(() => statusRef.current?.focus(), 0);
   };
 
@@ -90,8 +105,29 @@ export default function CompatibilityPage({ enterpriseData, risks = [], loading 
       <p ref={statusRef} tabIndex={-1} className={status ? 'rrx-status cpx-status' : 'arx-sr'} role="status">
         {status}{status && onNavigate && <> <button type="button" className="rrx-link" onClick={() => onNavigate('register', 'diag-risk')}>Open the Quantum Risk Register</button></>}
       </p>
+      <ImpactSummary counts={impCounts} kinds={['criterion']} ready={!loading && !loadError && Boolean(cat.data) && src.state !== 'loading'} id="cpx-imp-sum" />
 
-      {ready && (
+      {ready && (<>
+        {hostFocus && (
+          <section className="esx-card cbx-card cpx-hostfocus" aria-labelledby="cpx-hf-title">
+            <div className="esx-head"><h2 id="cpx-hf-title">Compatibility of {hostFocus}</h2><span className="cbx-hint">Handed over from Coverage &amp; Evidence. The criteria below show only this host.</span></div>
+            {hostRows.length ? (
+              <ul className="cpx-hf">
+                {hostRows.map((x) => (
+                  <li key={x.id}>
+                    <OutcomeBadge k={x.outcome} /> <button type="button" className="rrx-link" onClick={() => openCrit(x.id)}>{x.title}</button> <code>{x.id}</code>
+                    <small className="rgx-sub">{x.reason}</small>
+                    {x.findings.length > 0 && onNavigate && <small className="rgx-sub">Findings: {x.findings.map((fid, k) => <React.Fragment key={fid}>{k ? ', ' : ''}<button type="button" className="rrx-link" onClick={() => { handOff('finding', fid); onNavigate('register'); }}>{fid}</button></React.Fragment>)}</small>}
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="cbx-hint">No criterion applies to {hostFocus}, or it is not in the latest analysed scans.</p>}
+            <p className="rsc-acts">
+              {hostFailing.length > 0 && <button type="button" className="esx-btn-primary" aria-haspopup="dialog" onClick={(e) => setDialog({ host: hostFocus, ids: hostFailing, opener: e.currentTarget })}>Develop risk scenario from its {hostFailing.length} failing {hostFailing.length === 1 ? 'finding' : 'findings'}</button>}
+              <button type="button" className="esx-btn-ghost" onClick={() => setHostFocus('')}>Show all hosts</button>
+            </p>
+          </section>
+        )}
         <section className="esx-card cbx-card" aria-label="Criteria">
           <div className="alx-toolbar" role="search" aria-label="Filter criteria">
             <label className="ent-field ent-field-search"><span>Search criteria</span>
@@ -118,7 +154,7 @@ export default function CompatibilityPage({ enterpriseData, risks = [], loading 
                 const isOpen = open.has(c.id);
                 const bodyId = `cpx-c-${i}`;
                 return (
-                  <li key={c.id} className={`cpx-crit cpx-crit-${c.outcome}`}>
+                  <li key={c.id} className={`cpx-crit cpx-crit-${c.outcome}`} data-crit={c.id}>
                     <div className="cpx-head">
                       <button type="button" className="cpx-toggle" aria-expanded={isOpen} aria-controls={bodyId} onClick={() => toggle(c.id)}>
                         <span className="cpx-caret" aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
@@ -128,6 +164,7 @@ export default function CompatibilityPage({ enterpriseData, risks = [], loading 
                       <span className="cpx-counts" aria-label={`Hosts: ${OUTCOME_ORDER.map((k) => `${c.counts[k]} ${OUTCOMES[k].label}`).join(', ')}`}>
                         {OUTCOME_ORDER.filter((k) => c.counts[k]).map((k) => <OutcomeBadge key={k} k={k} n={c.counts[k]} />)}
                       </span>
+                      {impactOf(impact, 'criterion', c.id).status !== 'current' && <ImpactBadge impact={impactOf(impact, 'criterion', c.id)} />}
                       {c.outcome === 'fail' && (
                         <button type="button" className="esx-btn-ghost cpx-dev" aria-haspopup="dialog" onClick={(e) => setDialog({ criterion: c, opener: e.currentTarget })}>
                           Develop risk scenario<span className="arx-sr"> from {c.id}</span>
@@ -136,13 +173,14 @@ export default function CompatibilityPage({ enterpriseData, risks = [], loading 
                     </div>
                     {isOpen && (
                       <div id={bodyId} className="cpx-body" role="region" aria-label={`${c.id}: sources, evidence and hosts`}>
+                        {impactOf(impact, 'criterion', c.id).status !== 'current' && <ImpactPanel impact={impactOf(impact, 'criterion', c.id)} navigate={onNavigate ? impNav : null} id={`cpx-imp-${i}`} />}
                         <dl className="rgx-dl cpx-dl">
                           <div><dt>Sources</dt><dd>{c.sources.length ? <ul className="cpx-src">{c.sources.map((s) => <li key={s}>{s}</li>)}</ul> : 'None cited'}</dd></div>
                           <div><dt>Evidence needed</dt><dd>{c.evidence_required.map((e) => e.replace(/_/g, ' ')).join('; ') || 'Not stated'}</dd></div>
                           <div><dt>Why</dt><dd>{c.rationale || '—'}</dd></div>
                           <div><dt>Recommended change</dt><dd>{c.migration_direction || '—'}</dd></div>
                         </dl>
-                        <HostTable c={c} />
+                        <HostTable c={c} only={hostFocus} />
                       </div>
                     )}
                   </li>
@@ -151,7 +189,7 @@ export default function CompatibilityPage({ enterpriseData, risks = [], loading 
             </ul>
           )}
         </section>
-      )}
+      </>)}
 
       {ready && outside.length > 0 && (
         <details className="esx-card cbx-card cpx-outside">
@@ -171,8 +209,8 @@ export default function CompatibilityPage({ enterpriseData, risks = [], loading 
       {dialog && (
         <ScenarioDialog
           findings={findings}
-          preselected={dialog.criterion.failing_ids}
-          draft={{ title: `${dialog.criterion.title} (${dialog.criterion.failing_assets} ${dialog.criterion.failing_assets === 1 ? 'asset' : 'assets'})`, description: `Developed from criterion ${dialog.criterion.id} version ${dialog.criterion.version}. Sources: ${dialog.criterion.sources.join('; ') || 'none cited'}.` }}
+          preselected={dialog.criterion ? dialog.criterion.failing_ids : dialog.ids}
+          draft={!dialog.criterion ? { title: `Cryptographic failures on ${dialog.host}`, description: `Developed from the compatibility of host ${dialog.host}: ${dialog.ids.length} failing ${dialog.ids.length === 1 ? 'finding' : 'findings'} of the latest analysed scan.` } : { title: `${dialog.criterion.title} (${dialog.criterion.failing_assets} ${dialog.criterion.failing_assets === 1 ? 'asset' : 'assets'})`, description: `Developed from criterion ${dialog.criterion.id} version ${dialog.criterion.version}. Sources: ${dialog.criterion.sources.join('; ') || 'none cited'}.` }}
           onCancel={() => { const o = dialog.opener; setDialog(null); setTimeout(() => o?.focus?.(), 0); }}
           onSaved={onSaved}
         />
@@ -182,10 +220,10 @@ export default function CompatibilityPage({ enterpriseData, risks = [], loading 
 }
 
 // Per-host outcomes of one criterion, with the evidence behind each (findings, or the scan read).
-function HostTable({ c }) {
+function HostTable({ c, only = '' }) {
   const [n, setN] = useState(SHOW);
-  const list = c.hosts.filter((h) => h.outcome !== 'na' || c.hosts.length <= SHOW);
-  const hiddenNa = c.hosts.length - list.length;
+  const list = only ? c.hosts.filter((h) => h.ip === only) : c.hosts.filter((h) => h.outcome !== 'na' || c.hosts.length <= SHOW);
+  const hiddenNa = only ? 0 : c.hosts.length - list.length;
   return (
     <div className="cpx-hosts">
       <div className="cpx-table-wrap" tabIndex={0} role="region" aria-label={`Hosts for ${c.id}`}>

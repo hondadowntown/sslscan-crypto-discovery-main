@@ -99,7 +99,7 @@ test('13: page renders the criteria and offers a scenario only for failed ones; 
   assert.match(page, /apiFetch\('\/api\/enterprise\/rules'\)/);
   assert.doesNotMatch(page, /method: '(POST|PATCH|PUT|DELETE)'/, 'the page itself writes nothing');
   assert.match(page, /\{c\.outcome === 'fail' && \(/, 'Develop risk scenario only on a failed criterion');
-  assert.match(page, /preselected=\{dialog\.criterion\.failing_ids\}/);
+  assert.match(page, /preselected=\{dialog\.criterion \? dialog\.criterion\.failing_ids : dialog\.ids\}/, 'a criterion, or (prompt 23) the failing findings of a handed-over host');
   const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
   assert.match(app, /\{ id: 'compatibility', label: 'Compatibility Assessment' \}/);
   const sb = readFileSync(new URL('../src/components/Sidebar.jsx', import.meta.url), 'utf8');

@@ -11,8 +11,11 @@ import {
   actionsFor, drawerRecord, facetCounts, filterRisks, riskRows, scenarioDetails, scenarioDrawerRecord, scenarioRows, scenarioSummary, sortRisks, summary, withScenarios,
 } from '../utils/riskRegisterView.js';
 import MoreInfo from '../components/MoreInfo.jsx';
-import { takeFocus } from '../utils/focusHandoff.js';
+import { handOff, takeFocus } from '../utils/focusHandoff.js';
+import { planReadiness, scenarioFromFinding } from '../utils/handover.js';
 import ActionMenu from '../components/ActionMenu.jsx';
+import { ImpactBadge, ImpactPanel, ImpactSummary, RecordVersions } from '../components/ChangeImpact.jsx';
+import { impactCounts, impactFromSources, impactOf } from '../utils/changeImpact.js';
 
 // PAGE-019 Quantum Risk Register, in two parts (prompt 11):
 //  - Cryptographic findings: GET /api/risk/register. Raised automatically when a rule matches scan
@@ -64,13 +67,26 @@ export default function RiskRegisterPage({ risks = [], assets = [], loading = fa
   const scenSum = useMemo(() => scenarioSummary(scen, all), [scen, all]);
   const scenD = useMemo(() => scenarioDetails(scen, assetIdx), [scen, assetIdx]);
   const dueCount = scenD.filter((x) => x.reassess).length;
+  // Prompt 24: change impact of findings and risk scenarios, from the same sources as DRIVE's reassessment.
+  const impact = useMemo(() => impactFromSources({ risks, assets, scenarios, scenariosOk: scenLoad === 'ok' }), [risks, assets, scenarios, scenLoad]);
+  const IMP_RANK = { review: 0, awaiting_validation: 1, current: 2 };
+  const impactCol = (kind) => ({ key: 'change_impact', label: 'Change impact', sortValue: (x) => IMP_RANK[impactOf(impact.index, kind, x.id).status], exportValue: (x) => impactOf(impact.index, kind, x.id).label, render: (x) => <ImpactBadge impact={impactOf(impact.index, kind, x.id)} /> });
+  const impCounts = useMemo(() => impactCounts(impact.index, ['finding', 'scenario'], impact.totals), [impact]);
+  // An originating change in this register opens here; any other goes through the handover.
+  const impNav = (tab, menu) => {
+    if (tab !== 'register') { onNavigate?.(tab, menu); return; }
+    const sid = takeFocus('scenario'); const fid = takeFocus('finding');
+    if (sid) { setSelected(null); setView('scenarios'); setOpenScenario(sid); return; }
+    const row = fid && all.find((x) => x.id === fid);
+    if (row) { setOpenScenario(null); setView('findings'); setLayout('flat'); setF({ ...FILTER_DEFAULTS, q: fid }); setSelected(row); }
+  };
   const scenOpen = openScenario ? scenD.find((x) => x.id === openScenario) : null;
   useEffect(() => {
     if (!openScenario || catalogue) return;
     apiFetch('/api/enterprise/rules').then((d) => setCatalogue({ ok: true, map: new Map((d?.rules || []).map((r) => [r.rule_id, r])) })).catch(() => setCatalogue({ ok: false, map: new Map() }));
   }, [openScenario, catalogue]);
   const togglePick = (id) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const openDialog = (scenario, preselected, opener, reopen = null, reassess = null) => setDialog({ scenario, preselected, opener, reopen, reassess });
+  const openDialog = (scenario, preselected, opener, reopen = null, reassess = null, draft = null) => setDialog({ scenario, preselected, opener, reopen, reassess, draft });
   // Cancel: back to the drawer the edit started from (it takes focus), or to the button that opened the dialog.
   const closeDialog = () => { const { opener, reopen } = dialog || {}; setDialog(null); if (reopen) setOpenScenario(reopen); else setTimeout(() => opener?.focus?.(), 0); };
   const onSaved = async (id) => {
@@ -135,6 +151,7 @@ export default function RiskRegisterPage({ risks = [], assets = [], loading = fa
     { key: 'scenario_ids', label: 'Risk scenarios', sortValue: (r) => r.scenario_count, render: (r) => (r.scenario_count ? <span className="rsc-ids">{r.scenario_ids.split(', ').map((x) => <code key={x}>{x}</code>)}</span> : <span className="cbx-hint">Not in a scenario</span>) },
     { key: 'owner', label: 'Owner', render: (r) => r.owner || <span className="cbx-hint">Not assigned</span> },
     { key: 'state', label: 'State', render: (r) => <StatePill r={r} /> },
+    impactCol('finding'),
     { key: 'actions', label: 'Change state', sortable: false, render: (r) => actionCell(r) },
     { key: 'first_seen', label: 'First seen', defaultHidden: true, render: (r) => fmt(r.first_seen) },
     { key: 'target_date', label: 'Target date', defaultHidden: true, render: (r) => r.target_date || '—' },
@@ -183,6 +200,7 @@ export default function RiskRegisterPage({ risks = [], assets = [], loading = fa
     ) },
     { key: 'matrix_score', label: 'Likelihood × impact', sortValue: (x) => x.matrix_score ?? -1, render: (x) => (x.matrix_score == null ? <span className="cbx-hint">Not rated</span> : <span className="rsc-li">{x.likelihood} × {x.impact} = {x.matrix_score}</span>) },
     { key: 'treatment', label: 'Treatment', exportValue: (x) => `${x.treatment} (${x.state})`, render: (x) => (<span className="rrx-risk"><span>{x.treatment}</span><small className="cbx-hint">{x.state}</small></span>) },
+    impactCol('scenario'),
     { key: 'owner', label: 'Owner', defaultHidden: true, render: (x) => x.owner || <span className="cbx-hint">Not assigned</span> },
     { key: 'updated_at', label: 'Last changed', defaultHidden: true, render: (x) => (<span className="rrx-risk"><span>{fmt(x.updated_at)}</span>{x.updated_by && <small className="cbx-hint">by {x.updated_by}</small>}</span>) },
     { key: 'reassess', label: 'Reassessment', defaultHidden: true, sortValue: (x) => x.reassess_reasons.length, exportValue: (x) => x.reassess_reasons.join(' '), render: (x) => (x.reassess ? x.reassess_reasons.join(' ') : 'Not due') },
@@ -203,6 +221,7 @@ export default function RiskRegisterPage({ risks = [], assets = [], loading = fa
         ))}
       </div>
       <p ref={scenStatusRef} tabIndex={-1} className={scenStatus ? 'rrx-status' : 'arx-sr'} role="status">{scenStatus}</p>
+      <ImpactSummary counts={impCounts} kinds={view === 'scenarios' ? ['scenario', 'finding'] : ['finding', 'scenario']} ready={ready && scenLoad !== 'loading'} id="rrx-imp-sum" />
 
       {view === 'findings' && (
       <div role="tabpanel" id="rsc-panel-findings" aria-labelledby="rsc-view-findings" className="rsc-panel">
@@ -354,18 +373,28 @@ export default function RiskRegisterPage({ risks = [], assets = [], loading = fa
 
       {selected && (
         <RecordDrawer row={drawerRecord(selected)} raw={selected.raw} fields={RISK_FIELDS} title={selected.title} kicker={`${selected.severity} finding · ${selected.asset_id}`} onClose={() => setSelected(null)}>
+          <ImpactPanel impact={impactOf(impact.index, 'finding', selected.id)} navigate={impNav} id="rrx-imp-f" />
           <section className="cbx-sect" aria-labelledby="rsc-in">
             <h3 id="rsc-in">Risk scenarios</h3>
-            {selected.scenario_count ? <p>{selected.scenario_count === 1 ? 'Contributes to' : 'Contributes to these'}: {selected.scenario_ids}</p> : <p className="cbx-hint">Not part of a risk scenario.</p>}
+            {selected.scenario_count ? <p>{selected.scenario_count === 1 ? 'Contributes to' : 'Contributes to these'}: {selected.scenario_ids.split(', ').map((sid, k) => <React.Fragment key={sid}>{k ? ', ' : ''}<button type="button" className="rrx-link" onClick={() => { setSelected(null); setView('scenarios'); setOpenScenario(sid); }}>{sid}</button></React.Fragment>)}</p> : <p className="cbx-hint">Not part of a risk scenario.</p>}
+            {(() => {
+              // Prompt 23: findings → risk scenario, with this finding and its open siblings preselected.
+              const h = scenarioFromFinding(selected, all, assetIdx);
+              return (
+                <p className="rsc-acts">
+                  <button type="button" className={selected.scenario_count ? 'esx-btn-ghost' : 'esx-btn-primary'} aria-haspopup="dialog" onClick={(e) => { const opener = e.currentTarget; setSelected(null); openDialog(null, h.ids, opener, null, null, h.draft); }}>
+                    {selected.scenario_count ? 'Create another risk scenario' : 'Create risk scenario'} from this finding{h.ids.length > 1 ? ` and ${h.ids.length - 1} like it` : ''}
+                  </button>
+                </p>
+              );
+            })()}
           </section>
-          <section className="cbx-sect" aria-labelledby="rrx-hist">
-            <h3 id="rrx-hist">Treatment history</h3>
-            <p className="cbx-hint">The finding stores only its latest change (above). Earlier changes are in the audit log.</p>
-          </section>
+          <RecordVersions subjects={[selected.id]} navigate={onNavigate} id="rrx-hist" title="Treatment history: versions and decisions" />
         </RecordDrawer>
       )}
       {scenOpen && (
         <RecordDrawer row={scenarioDrawerRecord(scenOpen)} raw={scenarios.find((x) => x.id === scenOpen.id)} fields={SCENARIO_FIELDS} title={scenOpen.title} kicker={`${scenOpen.rating} risk scenario · ${scenOpen.id}`} onClose={() => setOpenScenario(null)}>
+          <ImpactPanel impact={impactOf(impact.index, 'scenario', scenOpen.id)} navigate={impNav} id="rsc-imp" />
           <section className="cbx-sect" aria-labelledby="rsc-re">
             <h3 id="rsc-re">Reassessment</h3>
             {scenOpen.reassess ? <ul className="rsc-why">{scenOpen.reassess_reasons.map((r) => <li key={r}>{r}</li>)}</ul> : <p className="cbx-hint">Nothing has changed since the last assessment ({fmt(scenOpen.updated_at)}{scenOpen.updated_by ? `, by ${scenOpen.updated_by}` : ''}).</p>}
@@ -374,6 +403,18 @@ export default function RiskRegisterPage({ risks = [], assets = [], loading = fa
               <button type="button" className="esx-btn-ghost" aria-haspopup="dialog" onClick={() => { const sc = { ...scenOpen }; setOpenScenario(null); openDialog(sc, [], null, sc.id); }}>Edit scenario</button>
             </p>
           </section>
+          {onNavigate && (() => {
+            // Prompt 23: an approved treatment goes to migration planning with the scenario id.
+            const pr = planReadiness(scenOpen);
+            return (
+              <section className="cbx-sect" aria-labelledby="rsc-next">
+                <h3 id="rsc-next">Next: DESIGN</h3>
+                <p className="cbx-hint">{pr.text}</p>
+                <p className="rsc-acts"><button type="button" className="esx-btn-primary" disabled={!pr.ok} onClick={() => { handOff('plan', scenOpen.id); onNavigate('roadmap'); }}>Plan migration for {scenOpen.id}</button></p>
+              </section>
+            );
+          })()}
+          <RecordVersions subjects={[scenOpen.id]} navigate={onNavigate} id="rsc-ver" />
           <section className="cbx-sect" aria-labelledby="rsc-calc">
             <h3 id="rsc-calc">Calculation inputs</h3>
             <dl className="rsc-calc">
@@ -414,7 +455,7 @@ export default function RiskRegisterPage({ risks = [], assets = [], loading = fa
           </section>
         </RecordDrawer>
       )}
-      {dialog && <ScenarioDialog scenario={dialog.scenario} preselected={dialog.preselected} reassess={dialog.reassess} findings={all} onCancel={closeDialog} onSaved={onSaved} />}
+      {dialog && <ScenarioDialog scenario={dialog.scenario} preselected={dialog.preselected} reassess={dialog.reassess} draft={dialog.draft} findings={all} onCancel={closeDialog} onSaved={onSaved} />}
       {pending && <TreatmentDialog row={pending.row} actionKey={pending.actionKey} onCancel={flow.cancel} onConfirm={flow.confirm} />}
     </div>
   );

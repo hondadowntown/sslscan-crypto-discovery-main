@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import EnterpriseDataTable from '../components/EnterpriseDataTable.jsx';
 import RecordDrawer from '../components/RecordDrawer.jsx';
 import TreatmentDialog, { StatePill, useTreatmentFlow } from '../components/TreatmentDialog.jsx';
@@ -8,10 +8,13 @@ import { WAVE_IDS, backlogFacets, backlogRows, buildInitiatives, filterBacklog, 
 import { LIFECYCLE, LIFECYCLE_ORDER, REVIEW_MODULES, REVIEW_TRIGGERS, VALIDATION_TONE, changeHistory, executionRows, executionSummary, reassessmentQueue, traceInitiatives } from '../utils/traceView.js';
 import useTraceSources from '../components/useTraceSources.js';
 import useChangeHistory from '../components/useChangeHistory.js';
-import { handOff } from '../utils/focusHandoff.js';
+import { handOff, takeFocus } from '../utils/focusHandoff.js';
+import { encodeTargets, validationTargets } from '../utils/handover.js';
 import { ACTIONS_UI_DEFAULT, ACTION_EXPORT_COLUMNS, MILESTONE_STATES, PRIORITY_BASIS, milestones } from '../utils/actionsView.js';
 import MoreInfo from '../components/MoreInfo.jsx';
 import ActionMenu from '../components/ActionMenu.jsx';
+import { ImpactBadge, ImpactPanel, ImpactSummary, openLink } from '../components/ChangeImpact.jsx';
+import { impactCounts, impactIndex, impactOf, recordVersions } from '../utils/changeImpact.js';
 
 // PAGE-023 Actions & Milestones. Actions are the risk register's rows (GET /api/risk/register): one
 // lifecycle, the treatment state. A milestone is a migration wave; its counts are its actions. A state
@@ -61,7 +64,9 @@ export default function ActionsMilestonesPage({ risks = [], assets = [], loading
   const f = { ...ACTIONS_UI_DEFAULT, ...(ui || localUi) };
   const setF = setUi || setLocalUi;
   const [selected, setSelected] = useState(null);
-  const [openAct, setOpenAct] = useState(null);
+  // Prompt 23: an activity handed over from the Migration Roadmap opens at its validation.
+  const [handed] = useState(() => takeFocus('activity'));
+  const [openAct, setOpenAct] = useState(handed);
   const [queueOpen, setQueueOpen] = useState(false);
   const tabRefs = useRef({});
   const queueRef = useRef(null);
@@ -78,11 +83,22 @@ export default function ActionsMilestonesPage({ risks = [], assets = [], loading
   const xSum = useMemo(() => executionSummary(exec), [exec]);
   const xById = useMemo(() => new Map(exec.map((x) => [x.id, x])), [exec]);
   const act = openAct ? xById.get(openAct) : null;
+  const actReady = Boolean(act);
+  useEffect(() => {
+    if (!handed || !actReady) return undefined;
+    const t = setTimeout(() => document.getElementById('amx-val')?.scrollIntoView({ block: 'start' }), 50);
+    return () => clearTimeout(t);
+  }, [handed, actReady]);
+  const validateIn = (x) => { handOff('validate', encodeTargets(validationTargets(x, assets))); navigate?.('start'); };
   const queue = useMemo(() => reassessmentQueue(exec, all, scD, assets), [exec, all, scD, assets]);
   const [queueMore, setQueueMore] = useState(false);
+  // Prompt 24: one change-impact status per record, the same as in DISCOVER, DIAGNOSE and DESIGN.
+  const impact = useMemo(() => impactIndex(queue, exec), [queue, exec]);
+  const impCounts = useMemo(() => impactCounts(impact, ['activity', 'finding'], { activity: exec.length, finding: all.length }), [impact, exec.length, all.length]);
+  const impNav = (tab, menu) => { if (tab === 'treatment') { const id = takeFocus('activity'); if (id) setOpenAct(id); return; } navigate?.(tab, menu); };
   const histSubjects = useMemo(() => (act ? [...act.finding_ids, ...act.trace.scenarios.map((sc) => sc.id)] : []), [act]);
   const hist = useChangeHistory(histSubjects, Boolean(act));
-  const histRows = useMemo(() => changeHistory(hist.entries), [hist.entries]);
+  const histRows = useMemo(() => recordVersions(changeHistory(hist.entries)), [hist.entries]);
   const go = (tab, target, id) => { if (target) handOff(target, id); navigate?.(tab); };
   const overall = useMemo(() => progressOf(all), [all]);
   const owned = all.filter((r) => r.owner).length;
@@ -241,6 +257,7 @@ export default function ActionsMilestonesPage({ risks = [], assets = [], loading
         />
       </section>
 
+      <ImpactSummary counts={impCounts} kinds={['activity', 'finding']} ready={ready && src.state !== 'loading'} id="amx-imp-sum" />
       {ready && (
         <section className="esx-card cbx-card amx-rq-card" aria-labelledby="amx-rq-title">
           <div className="esx-head"><h2 id="amx-rq-title">Reassessment</h2><span className="cbx-hint">Records in earlier modules to review because a validation failed, an exposure came back or new evidence arrived. Nothing changes until a person reviews the record; a change to a decided record needs a reason and keeps the previous values.</span></div>
@@ -259,8 +276,8 @@ export default function ActionsMilestonesPage({ risks = [], assets = [], loading
                     <ul className="amx-rq" aria-labelledby={`amx-rq-${m}`}>
                       {shown.map((it) => (
                         <li key={it.key}>
-                          <span className="amx-rq-head"><button type="button" className="rrx-link" onClick={() => go(...it.link)}>{it.label}</button>{[...new Set(it.reasons.map((r) => r.trigger))].map((t) => <span key={t} className={`amx-trig amx-trig-${t}`}>{REVIEW_TRIGGERS[t]}</span>)}</span>
-                          <ul className="amx-rq-why">{it.reasons.slice(0, 3).map((r) => <li key={r.text}>{r.text}</li>)}{it.reasons.length > 3 && <li className="cbx-hint">{it.reasons.length - 3} more {it.reasons.length - 3 === 1 ? 'reason' : 'reasons'}.</li>}</ul>
+                          <span className="amx-rq-head"><ImpactBadge status="review" /><button type="button" className="rrx-link" onClick={() => go(...it.link)}>{it.label}</button>{[...new Set(it.reasons.map((r) => r.trigger))].map((t) => <span key={t} className={`amx-trig amx-trig-${t}`}>{REVIEW_TRIGGERS[t]}</span>)}</span>
+                          <ul className="amx-rq-why">{it.reasons.slice(0, 3).map((r) => <li key={r.text}>{r.text}{r.origin && <small className="cix-origin"> Originating change: <button type="button" className="rrx-link" onClick={() => openLink(navigate, r.origin.link)}>{r.origin.label}</button></small>}</li>)}{it.reasons.length > 3 && <li className="cbx-hint">{it.reasons.length - 3} more {it.reasons.length - 3 === 1 ? 'reason' : 'reasons'}.</li>}</ul>
                         </li>
                       ))}
                     </ul>
@@ -350,6 +367,7 @@ export default function ActionsMilestonesPage({ risks = [], assets = [], loading
 
       {act && (
         <RecordDrawer row={execRecord(act)} raw={null} fields={EXEC_FIELDS} title={`${act.title} on ${act.system}`} kicker={`${act.priority} migration activity · ${act.lifecycle_label}`} onClose={() => setOpenAct(null)}>
+          <ImpactPanel impact={impactOf(impact, 'activity', act.id)} navigate={navigate ? impNav : null} id="amx-imp" />
           <section className="cbx-sect" aria-labelledby="amx-att">
             <h3 id="amx-att">Attention</h3>
             {act.reasons.length ? <ul className="amx-reasons">{act.reasons.map((r) => <li key={r.id} className={`amx-reason amx-reason-${r.id}`}>{r.label}</li>)}</ul> : <p className="cbx-hint">On track.</p>}
@@ -361,7 +379,7 @@ export default function ActionsMilestonesPage({ risks = [], assets = [], loading
             <p><span className={`vpx-status vpx-status-${LIFECYCLE[act.lifecycle].tone}`}>{act.lifecycle_label}</span> <span className="cbx-hint">{LIFECYCLE[act.lifecycle].meaning}</span></p>
             <p className="cbx-hint">{act.completion}% implemented · {act.validated} of {act.finding_count} validated by scan evidence{act.failed ? ` · ${act.failed} still found after the fix` : ''}.</p>
             {act.lifecycle === 'validated' && <p className="cbx-hint">{act.trace.scenarios.length ? 'It closes when every linked risk scenario is Closed in DESIGN.' : 'No risk scenario links its findings, so it stays Validated: closing needs a linked risk scenario that is Closed in DESIGN.'}</p>}
-            {(act.lifecycle === 'implemented' || act.lifecycle === 'awaiting_validation') && navigate && <p className="rsc-acts"><button type="button" className="esx-btn-ghost" onClick={() => navigate('start')}>Open Run Scan to validate</button></p>}
+            {(act.lifecycle === 'implemented' || act.lifecycle === 'awaiting_validation') && navigate && <p className="rsc-acts"><button type="button" className="esx-btn-ghost" onClick={() => validateIn(act)}>Open Run Scan to validate</button></p>}
             <ul className="rsc-flist amx-evidence">{act.evidence.slice(0, 20).map((v) => (
               <li key={v.finding_id}>
                 <span className={`vpx-status vpx-status-${VALIDATION_TONE[v.key]}`}>{v.label}</span>{' '}
@@ -380,11 +398,12 @@ export default function ActionsMilestonesPage({ risks = [], assets = [], loading
             {hist.state === 'loading' && <p className="cbx-hint" role="status">Loading the change history…</p>}
             {hist.state === 'ok' && (histRows.length ? (
               <ol className="rsc-flist amx-hist">{histRows.slice(0, 25).map((h) => (
-                <li key={h.id}>
-                  {fmt(h.at)} · <strong>{h.action.replace(/_/g, ' ')}</strong> <small className="cbx-hint">{h.subject}{h.actor ? ` · by ${h.actor}` : ''}</small>
+                <li key={h.id} data-status={h.status}>
+                  v{h.version} · {fmt(h.at)} · <strong>{h.action.replace(/_/g, ' ')}</strong> <ImpactBadge status={h.status} /> <small className="cbx-hint">{h.subject}{h.actor ? ` · by ${h.actor}` : ''}</small>
                   {h.changes.length > 0 && <span className="amx-hist-ch">{h.changes.map((c) => <span key={c.field}>{c.field}: <del>{String(c.from) || 'empty'}</del> → <ins>{String(c.to) || 'empty'}</ins></span>)}</span>}
                   {h.summary && <small className="cbx-hint"> {h.summary}{h.recorded_before ? ' (recorded before previous values were kept)' : ''}</small>}
                   {h.reason && <span className="amx-hist-why">Reason: {h.reason}</span>}
+                  {h.superseded_by && <small className="cix-by">Superseded by the change of {fmt(h.superseded_by.at)}{h.superseded_by.actor ? ` by ${h.superseded_by.actor}` : ''}.</small>}
                 </li>
               ))}</ol>
             ) : <p className="cbx-hint">No change recorded for its findings or risk scenarios yet.</p>)}

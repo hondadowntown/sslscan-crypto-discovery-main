@@ -12,8 +12,11 @@ import {
   ageLabel, buildHosts, coverageMetrics, drawerRecord, filterHosts, protocolAdoption, shorten, stateCounts,
 } from '../utils/hostCoverageView.js';
 import { FRESHNESS, THRESHOLD_DAYS } from '../utils/refreshView.js';
-import { takeFocus } from '../utils/focusHandoff.js';
+import { handOff, takeFocus } from '../utils/focusHandoff.js';
 import MoreInfo from '../components/MoreInfo.jsx';
+import useTraceSources from '../components/useTraceSources.js';
+import { ImpactBadge, ImpactPanel, ImpactSummary } from '../components/ChangeImpact.jsx';
+import { hostImpact, impactCounts, impactFromSources } from '../utils/changeImpact.js';
 
 const STATE_TONE = { assessed: 'checked', plaintext: 'plain', unknown: 'unknown', not_assessed: 'notyet', no_ports: 'none' };
 const BUCKET_LABEL = { checked: 'TLS/SSH read', plain: 'plaintext', unchecked: 'not checked' };
@@ -139,7 +142,12 @@ const RUN_COLUMNS = [
   { key: 'completed_at', label: 'Finished', defaultHidden: true, render: (s) => (s.completed_at ? formatEvidenceUtc(s.completed_at) : '—') },
 ];
 
-export default function AnalyticsPage({ enterpriseData, scans = [], inspectScan, loading = false, loadError = false, via = '' }) {
+export default function AnalyticsPage({ enterpriseData, scans = [], risks = [], assets = [], impactReady = true, inspectScan, loading = false, loadError = false, via = '', onNavigate }) {
+  // Prompt 24: change impact of each asset (a failed validation, an exposure found again, new evidence).
+  const src = useTraceSources();
+  const impact = useMemo(() => impactFromSources({ risks, assets, scenarios: src.scenarios, scenariosOk: src.scenariosOk, catalogue: src.catalogue }).index, [risks, assets, src]);
+  const impCounts = useMemo(() => impactCounts(impact, ['asset'], { asset: (Array.isArray(assets) ? assets : []).length }), [impact, assets]);
+  const impOf = (ip) => hostImpact(impact, assets, ip);
   const [state, setState] = useState('ALL');
   const [q, setQ] = useState(() => takeFocus('host') || ''); // contextual navigation (prompt 18)
   const [age, setAge] = useState('ALL');
@@ -198,6 +206,7 @@ export default function AnalyticsPage({ enterpriseData, scans = [], inspectScan,
 
   const cols = [
     { key: 'ip', label: 'Host', sticky: true, render: (h) => (<><strong>{h.ip}</strong><small className="rgx-sub">{h.name !== h.ip ? `${h.name} · ` : ''}{h.application}</small></>), searchValue: (h) => `${h.ip} ${h.name} ${h.application}` },
+    { key: 'change_impact', label: 'Change impact', sortValue: (h) => ({ review: 0, awaiting_validation: 1 }[impOf(h.ip).status] ?? 2), exportValue: (h) => impOf(h.ip).label, render: (h) => <ImpactBadge impact={impOf(h.ip)} /> },
     { key: 'state_label', label: 'Coverage state', render: (h) => (<><StateBadge state={h.state} /><small className="rgx-sub">{h.result_label}</small></>), exportValue: (h) => `${h.state_label} (${h.result_label})` },
     { key: 'reason', label: 'Reason and next step', sortable: false, render: (h) => <ReasonCell h={h} />, exportValue: (h) => `${h.cause_label}: ${h.reason} Next: ${h.next_step}` },
     {
@@ -225,6 +234,7 @@ export default function AnalyticsPage({ enterpriseData, scans = [], inspectScan,
           You opened <strong>Coverage Gaps</strong> from 03 Diagnose. It is this page, 02 Discover › Coverage &amp; Evidence: the gaps are the hosts under <em>Plaintext only</em>, <em>Unknown result</em> and <em>Not assessed</em>.
         </p>
       )}
+      <ImpactSummary counts={impCounts} kinds={['asset']} ready={!loading && !loadError && impactReady && src.state !== 'loading'} id="cvx-imp-sum" />
       <section className="esx-card cbx-intro" aria-labelledby="cvx-sum-title">
         <div className="esx-head"><h2 id="cvx-sum-title">Coverage summary</h2><span className="cbx-hint">From the latest analysed scan results{ready ? `: ${hosts.length} known ${hosts.length === 1 ? 'host' : 'hosts'}, ${observations} cryptographic observations` : ''}</span></div>
         {!ready ? <p className="cbx-hint" role={loadError ? 'alert' : 'status'}>{loadError ? errorText : 'Loading coverage…'}</p> : (
@@ -386,7 +396,17 @@ export default function AnalyticsPage({ enterpriseData, scans = [], inspectScan,
 
       {selected && (
         <RecordDrawer row={drawerRecord(selected)} fields={HOST_FIELDS} title={selected.ip} kicker={`Host · ${selected.state_label}`} onClose={() => setSelected(null)}>
+          <ImpactPanel impact={impOf(selected.ip)} navigate={onNavigate} id="cvx-imp" />
           <PortEvidence host={selected} inspectScan={inspectScan} onInspect={() => openInspect(selected.scan_id)} />
+          {onNavigate && (
+            <section className="cbx-sect" aria-labelledby="cvx-next">
+              <h3 id="cvx-next">Next: DIAGNOSE</h3>
+              <p className="cbx-hint">Opens the compatibility of this host, criterion by criterion, with its findings; the active context goes with it.</p>
+              <p className="rsc-acts">
+                <button type="button" className="esx-btn-primary" onClick={() => { handOff('compat-host', selected.ip); onNavigate('compatibility'); }}>Assess compatibility of {selected.ip}</button>
+              </p>
+            </section>
+          )}
         </RecordDrawer>
       )}
     </div>
