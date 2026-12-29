@@ -187,7 +187,6 @@ export default function ExecutiveDashboardNewView({
         }
       >
         <button type="button" className="zd-btn-secondary" onClick={handleDownload}>Download report</button>
-        <button type="button" className="zd-btn-primary" onClick={() => onNavigate?.('scan_jobs')}>Run scan</button>
       </PageHeader>
 
       {/* Readiness overview first; the scan-level results below are unchanged. */}
