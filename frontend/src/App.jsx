@@ -57,6 +57,9 @@ import { ScopeContextBar, ScopeContextProvider } from './components/ScopeContext
 import { isContextPage } from './utils/scopeContext.js';
 import { nextStepFor } from './utils/nextStep.js';
 import NextStep from './components/NextStep.jsx';
+import AppChooser from './components/AppChooser.jsx';
+import ChangePassword from './components/ChangePassword.jsx';
+import { clearChoice, readChoice, saveChoice } from './utils/appChoice.js';
 
 const NAV_DEFINE = [
   { id: 'new', label: 'Engagement & Scope' },
@@ -295,10 +298,12 @@ export default function App() {
     show(m.text);
   }, []);
   const [showAccountDrawer, setShowAccountDrawer] = useState(false);
-  const [adminTokenInput, setAdminTokenInput] = useState(getAdminToken());
   const [isAuthenticated, setIsAuthenticated] = useState(Boolean(getAdminToken()));
-  const [loginForm, setLoginForm] = useState({ username: 'admin', password: '' });
+  const [loginForm, setLoginForm] = useState({ username: '', password: '' });
   const [loginError, setLoginError] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  // Prompt 25: the application chosen after sign-in, for this browser tab ('main' opens this app).
+  const [appChoice, setAppChoice] = useState(() => readChoice());
   // 'pending' while asking the backend for an automatic session, 'on' if it gave one, 'off' if not.
   const [autoLogin, setAutoLogin] = useState(getAdminToken() ? 'off' : 'pending');
   // Role the server returned at sign-in (login or auto-session); null after a page reload. A cue only: the server checks every request.
@@ -465,7 +470,6 @@ export default function App() {
   useEffect(() => {
     const onUnauth = () => {
       setAdminToken('');
-      setAdminTokenInput('');
       setIsAuthenticated(false);
       setSessionRole(null);
       setAutoLogin('pending'); // try an automatic session again before showing the login form
@@ -552,7 +556,6 @@ export default function App() {
       .then((res) => {
         if (cancelled) return;
         setAdminToken(res.token);
-        setAdminTokenInput(res.token);
         setLoginForm({ username: res.actor || 'admin', password: '' });
         setSessionRole(res.role || null);
         setIsAuthenticated(true);
@@ -609,7 +612,9 @@ export default function App() {
         body: JSON.stringify(loginForm),
       });
       setAdminToken(res.token);
-      setAdminTokenInput(res.token);
+      clearChoice();
+      setAppChoice(null); // a new sign-in asks which application to open
+      setShowPassword(false);
       setIsAuthenticated(true);
       setSessionRole(res.role || null);
       setLoginForm({ username: res.actor || 'admin', password: '' });
@@ -625,10 +630,27 @@ export default function App() {
       // Ignore logout network errors; still clear local session
     }
     setAdminToken('');
-    setAdminTokenInput('');
     setIsAuthenticated(false);
     setSessionRole(null);
     setShowAccountDrawer(false);
+    clearChoice();
+    setAppChoice(null);
+    setLoginForm({ username: '', password: '' });
+  }
+
+  // After a reload only the token is kept: ask the server whose session it is (for the account button).
+  useEffect(() => {
+    if (!isAuthenticated || loginForm.username) return undefined;
+    let live = true;
+    apiFetch('/api/auth/verify', { method: 'POST', body: '{}' })
+      .then((r) => { if (live && r?.actor) { setLoginForm((x) => ({ ...x, username: r.actor })); if (r.role) setSessionRole(r.role); } })
+      .catch(() => { /* a 401 signs out through zeno:unauthorized */ });
+    return () => { live = false; };
+  }, [isAuthenticated, loginForm.username]);
+
+  function chooseApp(app) {
+    if (app.id === 'main') { saveChoice('main'); setAppChoice('main'); return; }
+    window.location.assign(app.url); // the second application is a separate site path
   }
 
   function handleEditScope(savedScope) {
@@ -1301,7 +1323,7 @@ export default function App() {
           <img src="/zeno-logo.png" alt="ZENO Post Quantum Clarity" className="login-logo" />
           <h1 style={{ fontSize: 22, textAlign: 'center', marginBottom: 4 }}>Sign in</h1>
           <p className="muted" style={{ textAlign: 'center', marginBottom: 16 }}>
-            Enter your administrator credentials to manage scans and risks.
+            Sign in with your username and password, then choose an application.
           </p>
           {loginError && (
             <div id="message" className="error">{loginError}</div>
@@ -1312,20 +1334,36 @@ export default function App() {
               <input
                 type="text"
                 required
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                maxLength={128}
                 value={loginForm.username}
                 onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })}
               />
             </label>
             <label className="wide">
               Password
-              <input
-                type="password"
-                required
-                placeholder="Enter password"
-                value={loginForm.password}
-                onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
-              />
+              <span className="login-pass">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  maxLength={256}
+                  placeholder="Enter password"
+                  value={loginForm.password}
+                  onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
+                />
+                <button type="button" className="login-show" aria-pressed={showPassword} aria-label={showPassword ? 'Hide password' : 'Show password'} title={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword((v) => !v)}>
+                  {showPassword ? (
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2" /><path d="M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /><path d="M2 2l20 20" /></svg>
+                  ) : (
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+                  )}
+                </button>
+              </span>
             </label>
+           
             <div className="wide" style={{ marginTop: 6 }}>
               <button type="submit" className="primary" style={{ width: '100%' }}>Sign in</button>
             </div>
@@ -1333,6 +1371,10 @@ export default function App() {
         </div>
       </div>
     );
+  }
+
+  if (appChoice !== 'main') {
+    return <AppChooser actor={loginForm.username} onChoose={chooseApp} onSignOut={handleLogout} />;
   }
 
   return (
@@ -1349,6 +1391,8 @@ export default function App() {
           setMobileNavOpen(false);
         }}
         onOpenAdmin={() => setShowAccountDrawer(true)}
+        onChangePassword={() => { setMobileNavOpen(false); setShowAccountDrawer(true); setTimeout(() => document.getElementById('cpw-current')?.focus(), 50); }}
+        onSignOut={() => { setMobileNavOpen(false); handleLogout(); }}
       />
       {mobileNavOpen && (
         <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} aria-hidden="true" />
@@ -1705,7 +1749,7 @@ export default function App() {
             workersLoad={workersLoad}
             theme={theme}
             setTheme={setTheme}
-            username={loginForm.username}
+            username={loginForm.username || 'admin'}
             sessionRole={sessionRole}
             setMessage={setMessage}
             navigate={navigate}
@@ -1757,49 +1801,11 @@ export default function App() {
         <div className="drawer-backdrop" onClick={() => setShowAccountDrawer(false)}>
           <div className="drawer" onClick={(e) => e.stopPropagation()}>
             <div className="dialog-top">
-              <h2>Risk Account & Settings</h2>
+              <h2>Account</h2>
               <button onClick={() => setShowAccountDrawer(false)}>Close</button>
             </div>
-            <p className="muted">
-              Enter the Admin Bearer token configured in <code>backend/.env</code> (<code>ADMIN_TOKEN</code>) to authorize risk treatments and overrides.
-            </p>
-            <div className="form">
-              <label className="wide">
-                Admin Bearer Token
-                <input
-                  type="password"
-                  value={adminTokenInput}
-                  onChange={(e) => setAdminTokenInput(e.target.value)}
-                />
-              </label>
-              <div className="inline wide">
-                <button
-                  className="primary"
-                  onClick={async () => {
-                    const token = adminTokenInput.trim();
-                    setAdminToken(token);
-                    try {
-                      await apiFetch('/api/auth/verify', { method: 'POST', body: '{}' });
-                      setShowAccountDrawer(false);
-                      setMessage({ type: 'ok', text: 'Signed in: Bearer token verified.' });
-                    } catch (err) {
-                      setMessage({ type: 'error', text: err.message });
-                    }
-                  }}
-                >
-                  Sign in / Save
-                </button>
-                <button
-                  onClick={() => {
-                    setAdminToken('');
-                    setAdminTokenInput('');
-                    setShowAccountDrawer(false);
-                  }}
-                >
-                  Sign out
-                </button>
-              </div>
-            </div>
+           
+            <ChangePassword username={loginForm.username} setMessage={setMessage} />
           </div>
         </div>
       )}

@@ -188,7 +188,7 @@ export function resolveActiveKey(tab, activeKey) {
   return items.find((it) => it.tab === tab && !it.children)?.key || items.find((it) => it.tabs?.includes(tab))?.key || '';
 }
 
-export default function Sidebar({ tab, activeKey: clickedKey, onSelect }) {
+export default function Sidebar({ tab, activeKey: clickedKey, onSelect, onChangePassword, onSignOut }) {
   const activeKey = resolveActiveKey(tab, clickedKey);
   const [openGroups, setOpenGroups] = useState(() => {
     const init = {};
@@ -336,6 +336,28 @@ export default function Sidebar({ tab, activeKey: clickedKey, onSelect }) {
           );
         })}
       </div>
+      {/* Prompt 25: account actions at the bottom of the menu. */}
+      {(onChangePassword || onSignOut) && (
+        <nav className="sidebar-account" aria-label="Account">
+          <hr className="sidebar-divider" />
+          {onChangePassword && (
+            <button type="button" className="nav-stage-head sidebar-account-btn" aria-haspopup="dialog" onClick={onChangePassword}>
+              <span className="nav-stage-label">
+                <svg className="nav-stage-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+                <span>Change password</span>
+              </span>
+            </button>
+          )}
+          {onSignOut && (
+            <button type="button" className="nav-stage-head sidebar-account-btn sidebar-signout" onClick={onSignOut}>
+              <span className="nav-stage-label">
+                <svg className="nav-stage-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /><path d="M10 17l-5-5 5-5" /><path d="M5 12h11" /></svg>
+                <span>Sign out</span>
+              </span>
+            </button>
+          )}
+        </nav>
+      )}
     </aside>
   );
 }

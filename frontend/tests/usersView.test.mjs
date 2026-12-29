@@ -32,7 +32,7 @@ test('ENFORCED is exactly the set of permissions some route checks', () => {
 
 test('the server creates (password required) or changes the role (password ignored, sessions ended), and has no reset/disable/delete', () => {
   const src = backend('routes/enterprise.js');
-  assert.match(src, /A password of 8 to 256 characters is required for a new user/);
+  assert.match(src, /const weak = passwordError\(password, username\);/);
   assert.match(src, /UPDATE users SET role = \?, is_active = TRUE WHERE id = \?/);
   assert.match(src, /UPDATE user_sessions SET revoked_at = \? WHERE user_id = \? AND revoked_at IS NULL/);
   assert.match(src, /if \(!VALID_ROLES\.includes\(role\)\)/);
@@ -57,13 +57,14 @@ test('rows: unknown roles get no permissions and are labelled', () => {
 });
 
 test('create validation: existing username (any case), lengths, matching passwords, a chosen role', () => {
-  const ok = { username: 'zz-new', password: 'zz-pass-123', confirm: 'zz-pass-123', role: 'analyst' };
+  const ok = { username: 'zz-new', password: 'Zz-Pass-2026!', confirm: 'Zz-Pass-2026!', role: 'analyst' };
   assert.equal(validateCreate(ok, users).valid, true);
   assert.match(validateCreate({ ...ok, username: 'ZZ-Analyst' }, users).errors.username, /already exists.*Change role/);
   assert.match(validateCreate({ ...ok, username: 'ab' }, users).errors.username, /at least 3/);
   assert.match(validateCreate({ ...ok, username: 'x'.repeat(129) }, users).errors.username, /at most 128/);
-  assert.match(validateCreate({ ...ok, password: 'short', confirm: 'short' }, users).errors.password, /at least 8 characters \(now 5\)/);
-  assert.match(validateCreate({ ...ok, confirm: 'zz-pass-124' }, users).errors.confirm, /do not match/);
+  assert.match(validateCreate({ ...ok, password: 'short', confirm: 'short' }, users).errors.password, /needs: at least 12 characters, an uppercase letter, a number, a symbol/);
+  assert.match(validateCreate({ ...ok, password: 'zz-new-Pass2026!', confirm: 'zz-new-Pass2026!' }, users).errors.password, /does not contain the username/);
+  assert.match(validateCreate({ ...ok, confirm: 'Zz-Pass-2027!' }, users).errors.confirm, /do not match/);
   assert.match(validateCreate({ ...ok, role: '' }, users).errors.role, /Choose a role/);
   assert.match(validateCreate({ ...ok, role: 'superuser' }, users).errors.role, /Choose a role/);
 });

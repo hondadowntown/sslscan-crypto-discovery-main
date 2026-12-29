@@ -9662,3 +9662,60 @@ button.adg-host:hover { border-color: #818cf8; }
 [data-theme="dark"] .cix-ver .amx-hist-ch del { color: #fca5a5; }
 [data-theme="dark"] .cix-ver .amx-hist-ch ins { color: #86efac; }
 .rrx-risk > .cix-badge { align-self: flex-start; margin-top: 3px; }
+
+/* ---- Sign-in, application choice and password policy (25) ---- */
+.login-card, .login-card label { color: #0f172a; }
+.login-card .muted { color: #475569; }
+.login-pass { position: relative; display: flex; align-items: stretch; }
+.login-pass input { flex: 1 1 auto; min-width: 0; padding-right: 44px; }
+.login-show { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #475569; cursor: pointer; }
+.login-show:hover { background: #eef2ff; color: #1e3a8a; }
+.login-show[aria-pressed="true"] { color: #1e3a8a; }
+.login-show:focus-visible, .apx-app:focus-visible, .apx-link:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+.login-policy { margin: 2px 0 0; font-size: 12px; color: #475569; }
+.apx-card { width: min(760px, 100%); background: #fff; color: #0f172a; border: 1px solid #dbe3ee; border-radius: 14px; padding: 28px 26px 18px; box-shadow: 0 16px 40px rgba(14, 29, 49, 0.18); }
+.apx-card h1 { font-size: 22px; text-align: center; margin: 0 0 4px; color: #0f172a; }
+.apx-card h1:focus { outline: none; }
+.apx-sub { text-align: center; margin: 0 0 18px; color: #475569; }
+.apx-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.apx-app { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; text-align: left; padding: 18px; border: 1px solid #cbd5e1; border-radius: 12px; background: #f8fafc; color: #0f172a; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }
+.apx-app:hover { border-color: #2563eb; box-shadow: 0 8px 22px rgba(37, 99, 235, 0.15); transform: translateY(-1px); }
+.apx-app-main { border-top: 4px solid #1e3a8a; }
+.apx-app-second { border-top: 4px solid #0f766e; }
+.apx-name { font-size: 17px; font-weight: 750; }
+.apx-about { font-size: 13.5px; line-height: 1.45; color: #334155; }
+.apx-url { font-size: 12.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #475569; overflow-wrap: anywhere; }
+.apx-go { margin-top: auto; font-weight: 700; color: #1d4ed8; }
+.apx-foot { text-align: center; margin: 16px 0 0; }
+.apx-link { background: none; border: 0; padding: 4px; color: #1d4ed8; text-decoration: underline; cursor: pointer; font: inherit; }
+@media (max-width: 600px) { .apx-grid { grid-template-columns: 1fr; } .apx-card { padding: 22px 16px 14px; } }
+.pwx { margin-top: 6px; }
+.pwx-meter { display: flex; align-items: center; gap: 4px; }
+.pwx-bar { flex: 1 1 0; height: 6px; border-radius: 3px; background: #e2e8f0; }
+.pwx-on.pwx-fail { background: #dc2626; }
+.pwx-on.pwx-part { background: #d97706; }
+.pwx-on.pwx-pass { background: #16a34a; }
+.pwx-label { flex: none; margin-left: 6px; font-size: 12px; font-weight: 700; min-width: 72px; }
+.pwx-t-fail { color: #b91c1c; } .pwx-t-part { color: #92400e; } .pwx-t-pass { color: #15803d; } .pwx-t-none { color: #475569; }
+.pwx-rules { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 12px; font-size: 12.5px; color: #475569; }
+.pwx-rules .pwx-ok { color: #15803d; }
+[data-theme="dark"] .pwx-bar:not(.pwx-on) { background: #334155; }
+[data-theme="dark"] .pwx-rules { color: #cbd5e1; }
+[data-theme="dark"] .pwx-rules .pwx-ok { color: #86efac; }
+[data-theme="dark"] .pwx-t-fail { color: #fca5a5; } [data-theme="dark"] .pwx-t-part { color: #fcd34d; } [data-theme="dark"] .pwx-t-pass { color: #86efac; } [data-theme="dark"] .pwx-t-none { color: #cbd5e1; }
+[data-theme="dark"] :is(.login-card, .apx-card) :is(h1, h2, label, strong, .apx-name) { color: #0f172a !important; }
+[data-theme="dark"] :is(.login-card, .apx-card) :is(.muted, .apx-sub, .login-policy) { color: #475569 !important; }
+.cpw { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--border, #e2e8f0); }
+.cpw h3 { margin: 0 0 4px; font-size: 16px; }
+.cpw-field input { width: 100%; }
+.cpw-err { display: block; margin-top: 4px; color: #b91c1c; font-size: 12.5px; }
+.cpw-status { margin: 4px 0 0; font-size: 13px; font-weight: 600; }
+.cpw-ok { color: #15803d; } .cpw-error { color: #b91c1c; }
+[data-theme="dark"] .cpw-err, [data-theme="dark"] .cpw-error { color: #fca5a5; } [data-theme="dark"] .cpw-ok { color: #86efac; }
+[data-theme="dark"] .drawer { background: #0f172a; border-color: #273449; color: #e2e8f0; }
+[data-theme="dark"] .drawer code { background: #1e293b; color: #e2e8f0; }
+[data-theme="dark"] .cpw { border-top-color: #273449; }
+[data-theme="dark"] .drawer button:not(.primary) { background: #1e293b; color: #e2e8f0; border: 1px solid #334155; }
+[data-theme="dark"] .drawer button:not(.primary):hover { background: #273449; }
+.sidebar-account { flex: none; padding-top: 4px; }
+.sidebar-account .sidebar-account-btn { width: 100%; }

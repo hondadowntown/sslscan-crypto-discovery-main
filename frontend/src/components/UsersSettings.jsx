@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import PasswordStrength from './PasswordStrength.jsx';
 import { apiFetch } from '../api.js';
 import ConfirmDialog from './ConfirmDialog.jsx';
 import EnterpriseDataTable from './EnterpriseDataTable.jsx';
@@ -152,7 +153,8 @@ export default function UsersSettings({ ctx }) {
                     <input id="usx-pass" type={show ? 'text' : 'password'} autoComplete="new-password" spellCheck={false} value={form.password} aria-invalid={Boolean(err('password'))} aria-describedby={`usx-pass-hint${err('password') ? ' usx-pass-err' : ''}`} onChange={(e) => setForm({ ...form, password: e.target.value })} />
                     <button type="button" className="esx-btn-ghost" aria-pressed={show} aria-controls="usx-pass usx-pass2" onClick={() => setShow((s) => !s)}>{show ? 'Hide' : 'Show'}</button>
                   </div>
-                  <small className="cbx-hint" id="usx-pass-hint">At least {PASSWORD.min} characters. It is sent once to the server, stored only as a hash, and cleared from this page after saving.</small>
+                  <small className="cbx-hint" id="usx-pass-hint">At least {PASSWORD.min} characters with an uppercase and a lowercase letter, a number and a symbol. It is sent once to the server, stored only as a hash, and cleared from this page after saving.</small>
+                  <PasswordStrength password={form.password} username={form.username} id="usx-pass-strength" />
                   {err('password') && <small className="rrx-error" id="usx-pass-err" role="alert">{err('password')}</small>}
                 </div>
                 <div className="esx-field ogx-field">

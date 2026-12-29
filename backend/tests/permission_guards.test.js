@@ -81,29 +81,30 @@ async function call(db, body, role = 'admin') {
 
 test('users: non-admin is refused before any query', async () => {
   const db = fakeDb([]);
-  const r = await call(db, { username: 'zz-new', role: 'analyst', password: 'longenough1' }, 'architect');
+  const r = await call(db, { username: 'zz-new', role: 'analyst', password: 'Strong-Pass-2026!' }, 'architect');
   assert.equal(r.code, 403); assert.equal(db.state.sql.length, 0);
 });
 
 test('users: unknown role refused, nothing written', async () => {
   const db = fakeDb([]);
-  const r = await call(db, { username: 'zz-new', role: 'superuser', password: 'longenough1' });
+  const r = await call(db, { username: 'zz-new', role: 'superuser', password: 'Strong-Pass-2026!' });
   assert.equal(r.code, 400); assert.match(r.out.error, /Unknown role "superuser"\. Use one of: admin, architect, analyst, auditor, executive/);
   assert.equal(db.state.sql.length, 0);
 });
 
 test('users: a new user needs a real password; no default password exists any more', async () => {
   const db = fakeDb([]);
-  for (const password of [undefined, '', 'short', 'x'.repeat(257), 12345678]) {
+  // Prompt 25: a new password meets the policy (12+ characters, upper, lower, number, symbol, not the username).
+  for (const password of [undefined, '', 'short', 'longenough1', 'Longenough12', 'Zz-new-Pass12!', `Aa1!${'x'.repeat(254)}`, 12345678]) {
     const r = await call(db, { username: 'zz-new', role: 'analyst', password });
-    assert.equal(r.code, 400, `password ${String(password).slice(0, 10)}`); assert.match(r.out.error, /password of 8 to 256 characters is required/);
+    assert.equal(r.code, 400, `password ${String(password).slice(0, 10)}`); assert.match(r.out.error, /The password needs/);
   }
   assert.equal(db.state.users.length, 0);
   assert.doesNotMatch(src, /zeno-enterprise-user/);
-  const ok = await call(db, { username: 'zz-new', role: 'Analyst', password: 'longenough1' });
+  const ok = await call(db, { username: 'zz-new', role: 'Analyst', password: 'Strong-Pass-2026!' });
   assert.equal(ok.code, 201); assert.deepEqual(ok.out, { ok: true, username: 'zz-new', role: 'analyst', created: true });
-  assert.equal(db.state.users[0].role, 'analyst'); assert.notEqual(db.state.users[0].password_hash, 'longenough1');
-  assert.equal(db.state.audit[0].action, 'user_created'); assert.doesNotMatch(db.state.audit[0].details, /longenough1/);
+  assert.equal(db.state.users[0].role, 'analyst'); assert.notEqual(db.state.users[0].password_hash, 'Strong-Pass-2026!');
+  assert.equal(db.state.audit[0].action, 'user_created'); assert.doesNotMatch(db.state.audit[0].details, /Strong-Pass-2026!/);
 });
 
 test('users: role change keeps the password, ends open sessions and audits old -> new', async () => {
@@ -131,7 +132,7 @@ test('users: a race on create answers 409, not 500', async () => {
   const orig = db.exec;
   db.exec = async (sql, p) => (/^SELECT id, role/.test(sql) ? [[]] : orig(sql, p));
   db.state.users.push({ id: 9, username: 'zz-race', role: 'analyst', is_active: true });
-  const r = await call(db, { username: 'zz-race', role: 'analyst', password: 'longenough1' });
+  const r = await call(db, { username: 'zz-race', role: 'analyst', password: 'Strong-Pass-2026!' });
   assert.equal(r.code, 409);
 });
 

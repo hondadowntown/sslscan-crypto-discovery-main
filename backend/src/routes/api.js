@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import pool, { hashToken, recordAudit, toMysqlDate, verifyPassword } from '../db.js';
 import { requireAdminAuth } from '../auth.js';
+import { changeOwnPassword } from '../services/passwordChange.js';
 import { requirePermission } from '../services/securityGuard.js';
 import { buildCycloneDxCbom } from '../cbom.js';
 import { loadEnterpriseAnalytics } from '../services/evidenceProcessor.js';
@@ -324,6 +325,16 @@ router.use(enterpriseRouter);
 
 router.post('/auth/verify', (req, res) => {
   res.json({ ok: true, actor: req.actor, role: req.user?.role || 'admin' });
+});
+
+// A signed-in user changes their own password (current password required; new one meets the policy).
+router.post('/auth/change-password', async (req, res) => {
+  try {
+    const r = await changeOwnPassword(pool, req.user, req.tokenHash, req.body || {});
+    res.status(r.code).json(r.body);
+  } catch (err) {
+    sendServerError(res, err);
+  }
 });
 
 router.post('/auth/logout', async (req, res) => {

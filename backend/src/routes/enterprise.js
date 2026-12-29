@@ -4,6 +4,7 @@
  */
 
 import crypto from 'node:crypto';
+import { PASSWORD_POLICY, passwordError } from '../services/passwordPolicy.js';
 import express from 'express';
 import pool, { hashPassword, hashToken, recordAudit, toMysqlDate } from '../db.js';
 import { newRunGroup, parseRequestJson, queueAssetScan } from '../services/scanQueue.js';
@@ -555,9 +556,8 @@ router.post('/enterprise/users', requirePermission('admin'), async (req, res) =>
     const [existing] = await pool.execute('SELECT id, role, is_active FROM users WHERE username = ? LIMIT 1', [username]);
     if (!existing.length) {
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
-      if (password.length < 8 || password.length > 256) {
-        return res.status(400).json({ error: 'A password of 8 to 256 characters is required for a new user.' });
-      }
+      const weak = passwordError(password, username);
+      if (weak) return res.status(400).json({ error: weak, policy: PASSWORD_POLICY });
       try {
         await pool.execute(
           'INSERT INTO users (username, password_hash, role, is_active, created_at) VALUES (?, ?, ?, TRUE, ?)',
