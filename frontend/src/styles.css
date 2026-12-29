@@ -9738,3 +9738,10 @@ button.adg-host:hover { border-color: #818cf8; }
 [data-theme="dark"] .drawer button:not(.primary):hover { background: #273449; }
 .sidebar-account { flex: none; padding-top: 4px; }
 .sidebar-account .sidebar-account-btn { width: 100%; }
+
+/* Run Scan / Import: results from other tools */
+.rsx-page .rsx-import { padding: 14px 16px; display: grid; gap: 10px; justify-items: start; }
+.rsx-page .rsx-import > .esx-head, .rsx-page .rsx-import .rsx-import-table { justify-self: stretch; }
+.rsx-page .rsx-import .rsx-import-table { max-height: 320px; overflow: auto; }
+.rsx-page .rsx-import .rsx-import-replace { display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; }
+.rsx-page .rsx-import .rsx-import-replace input { width: 16px; height: 16px; min-width: 0; min-height: 0; margin: 0; padding: 0; flex: none; }

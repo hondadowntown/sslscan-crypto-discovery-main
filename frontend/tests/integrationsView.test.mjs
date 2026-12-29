@@ -34,22 +34,23 @@ test('setup checks: yes / no / unknown from the server answer', () => {
   assert.match(p.available.find((x) => x.id === 'scanners').checks[0].text, /^Unknown/);
 });
 
-test('CBOM import is API-only with no link, because no screen renders the upload', () => {
+test('files are imported on Run Scan / Import; the older CBOM snapshot call stays API-only', () => {
   const p = pathways(ctx);
   const imp = p.apiOnly.find((x) => x.id === 'cbom-import');
   assert.ok(imp && imp.links.length === 0);
-  assert.ok(!p.available.some((x) => /import/i.test(x.name)));
+  assert.deepEqual(p.available.find((x) => x.id === 'file-import').links.map((l) => l.tab), ['start']);
   assert.deepEqual(rolesWith('write:cbom_ingest'), ['admin', 'architect', 'analyst']);
   const app = read('../src/App.jsx');
   const start = read('../src/pages/StartScansPage.jsx');
   assert.ok(!app.includes('CbomLifecycleView'), 'if the upload view gets a route, move CBOM import to Available');
-  assert.ok(!/cbom\/ingest/.test(start), 'Run Scan has no CBOM upload');
+  assert.match(start, /<ImportResultsPanel /);
+  assert.match(read('../src/components/ImportResultsPanel.jsx'), /\/api\/imports\/preview[\s\S]*\/api\/imports\/commit/);
 });
 
 test('every link goes to a real screen and every route shown exists on the server', () => {
   const app = read('../src/App.jsx');
   for (const l of Object.values(LINKS)) assert.ok(app.includes(`tab === '${l.tab}'`), `${l.tab} is a rendered tab`);
-  const server = read('../../backend/src/routes/api.js') + read('../../backend/src/routes/enterprise.js');
+  const server = read('../../backend/src/routes/api.js') + read('../../backend/src/routes/enterprise.js') + read('../../backend/src/routes/imports.js');
   const p = pathways(ctx);
   const routes = [...p.available, ...p.apiOnly].flatMap((x) => [...x.api.matchAll(/(GET|POST) \/api(\/[^\s·]+)/g)].map((m) => [m[1], m[2].replace('{id}', ':id')]));
   assert.ok(routes.length >= 5);

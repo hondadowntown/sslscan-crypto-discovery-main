@@ -8,6 +8,7 @@ import {
 import { scanStatusLabel } from '../utils/scanStatus.js';
 import { handOff, takeFocus } from '../utils/focusHandoff.js';
 import { decodeTargets, scopesForHosts } from '../utils/handover.js';
+import ImportResultsPanel from '../components/ImportResultsPanel.jsx';
 
 const SYSTEMS = [
   { id: 'linux', label: 'Linux' },
@@ -87,6 +88,7 @@ function guessSystem(type) {
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 export default function StartScansPage({
+  onImported,
   savedScopes,
   scans,
   assets,
@@ -133,6 +135,7 @@ export default function StartScansPage({
     [savedScopes, scans, assets, hasOlderScans],
   );
   const view = views.find((v) => v.scope.id === activeId) || views[0] || null;
+  const [importOpen, setImportOpen] = useState(false);
   const startable = views.filter(canStart);
   const listed = views.filter((v) => scopeMatches(v, scopeQuery, scopeState));
   const stateCounts = useMemo(() => scopeStateCounts(views), [views]);
@@ -309,6 +312,7 @@ export default function StartScansPage({
         </div>
         <div className="esx-bar-right">
           <span id="rsx-start-reason" className="esx-save-reason is-ok">{startReason}</span>
+          <button type="button" className="esx-btn-ghost" aria-expanded={importOpen} onClick={() => setImportOpen((v) => !v)}>Import results</button>
           <button type="button" className="esx-btn-ghost" onClick={() => navigate('new', 'define-scope')}>+ New scope</button>
           <button
             type="button"
@@ -323,6 +327,8 @@ export default function StartScansPage({
           </button>
         </div>
       </div>
+
+      {importOpen && <ImportResultsPanel onImported={onImported} onClose={() => setImportOpen(false)} />}
 
       {validate && vMatch && (
         <section className="esx-card rsx-validate" aria-labelledby="rsx-val-title">

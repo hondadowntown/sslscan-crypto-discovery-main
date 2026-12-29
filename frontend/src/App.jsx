@@ -1599,6 +1599,7 @@ export default function App() {
 
         {tab === 'start' && (
           <StartScansPage
+            onImported={loadAll}
             savedScopes={savedScopes}
             startingScopes={startingScopes}
             onStartScopes={handleStartSavedScopes}

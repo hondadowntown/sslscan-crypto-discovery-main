@@ -8,6 +8,7 @@ import { buildCycloneDxCbom } from '../cbom.js';
 import { loadEnterpriseAnalytics } from '../services/evidenceProcessor.js';
 import { buildEnterpriseReport } from '../services/reportingEngine.js';
 import enterpriseRouter from './enterprise.js';
+import importsRouter from './imports.js';
 import { bundleStatus } from '../services/workerBundle.js';
 import { pickBaseline, scanChanges } from '../services/scanChanges.js';
 import { linkDiff, shapeScenarios, unknownIds, validateScenario } from '../services/riskScenarios.js';
@@ -322,6 +323,7 @@ router.post('/auth/auto-session', async (_req, res) => {
 
 router.use(requireAdminAuth);
 router.use(enterpriseRouter);
+router.use(importsRouter);
 
 router.post('/auth/verify', (req, res) => {
   res.json({ ok: true, actor: req.actor, role: req.user?.role || 'admin' });

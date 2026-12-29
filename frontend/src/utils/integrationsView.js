@@ -46,6 +46,7 @@ export const rolesWith = (perm) => Object.entries(ROLE_PERMS).filter(([, p]) => 
 
 // Real screens only (tab ids from App.jsx navigate()).
 export const LINKS = {
+  run: { tab: 'start', menu: 'disc-run', label: 'Run Scan / Import' },
   setup: { tab: 'setup', menu: 'disc-setup', label: 'Collection Setup' },
   history: { tab: 'history', menu: 'disc-history', label: 'Scan History' },
   reporting: { tab: 'reporting', menu: 'drv-prog', label: 'Progress & Reporting' },
@@ -78,6 +79,14 @@ export function pathways({ workers, workersLoad, scans, scansLoad, hasOlderScans
         links: [LINKS.history, LINKS.reporting],
       },
       {
+        id: 'file-import', name: 'Result file import', dir: 'Into Zeno',
+        how: 'Upload an sslscan or Nmap XML, a testssl.sh JSON or CSV, or a CycloneDX JSON CBOM on Run Scan / Import. You see what the file holds before anything is saved, and imported hosts are marked as imported.',
+        status: { tone: 'on', text: 'On demand: when you upload a file', known: true },
+        checks: [{ label: 'Who may import', state: 'yes', text: `Roles ${rolesWith('write:scans').join(', ')} (checked by the server)` }],
+        api: 'POST /api/imports/preview · POST /api/imports/commit',
+        links: [LINKS.run],
+      },
+      {
         id: 'reports', name: 'Report downloads', dir: 'Out of Zeno',
         how: `Made by the server when you download them from Progress & Reporting: ${reportList().join('; ')}.`,
         status: { tone: 'on', text: 'On demand: made when you download', known: true },
@@ -96,9 +105,9 @@ export function pathways({ workers, workersLoad, scans, scansLoad, hasOlderScans
     ],
     apiOnly: [
       {
-        id: 'cbom-import', name: 'CBOM import (CycloneDX)', dir: 'Into Zeno',
-        how: 'The server accepts a CBOM made by another tool and adds its algorithms, certificates and keys to the inventory. This version has no upload screen, so it can only be sent to the API.',
-        status: { tone: 'off', text: 'No upload screen in this version', known: true },
+        id: 'cbom-import', name: 'CBOM snapshot (CycloneDX)', dir: 'Into Zeno',
+        how: 'This older call stores a CBOM made by another tool as a snapshot. It does not add anything to the inventory; use Result file import for that.',
+        status: { tone: 'off', text: 'Snapshot only, no upload screen', known: true },
         checks: [{ label: 'Who may send it', state: 'yes', text: `Roles ${rolesWith('write:cbom_ingest').join(', ')} (checked by the server)` }],
         api: 'POST /api/cbom/ingest',
         links: [],
