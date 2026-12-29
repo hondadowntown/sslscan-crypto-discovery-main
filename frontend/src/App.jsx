@@ -1451,17 +1451,18 @@ export default function App() {
 
 
           </div>
-          {/* Home: the Executive Dashboard (/overview). A real link, so it can also open in a new tab. */}
+          {/* Home: back to "Choose an application". Choosing ZENO then opens the Executive Dashboard (/overview). */}
           <a
             href="/overview"
             className="app-home-btn"
             aria-label="Home"
             title="Home"
-            aria-current={tab === 'overview' ? 'page' : undefined}
             onClick={(e) => {
               if (e.button > 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
               e.preventDefault();
               navigate('overview', 'ov-exec');
+              clearChoice();
+              setAppChoice(null);
             }}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8" /><path d="M5 10v10h5v-6h4v6h5V10" /></svg>
