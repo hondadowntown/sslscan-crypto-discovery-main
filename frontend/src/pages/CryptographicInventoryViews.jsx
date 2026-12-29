@@ -16,7 +16,7 @@ import {
   KEY_MATERIAL_DEFAULT_COLUMNS, KEY_MATERIAL_FIELDS, PUBLIC_KEY_DEFAULT_COLUMNS, PUBLIC_KEY_FIELDS, ROLE_NOTES, keyMaterialRows, keySummary, publicKeyRows, shortFp,
 } from '../utils/keysView.js';
 import {
-  NODE_COLORS, edgeRows, evidenceState, filterGraph, graphSummary, inferredReason, layoutGraph, nextNode, nodeAttributes, relLabel, typeLabel, viewBoxFor,
+  NODE_COLORS, edgeRows, evidenceState, filterGraph, graphSummary, inferredReason, layoutGraph, nextNode, nodeAttributes, relLabel, typeLabel, viewBoxFor, scopeGraph, scopeOptions, zoomAt,
 } from '../utils/depsView.js';
 import MoreInfo from '../components/MoreInfo.jsx';
 
@@ -820,7 +820,40 @@ export function CryptographicKeysView({ enterpriseData, loading, loadError = fal
 // SECTION 14: Dependencies (PAGE-016): one filter drives a fitted, deterministic graph and an equivalent
 // relationship table; legend, keyboard navigation, selected node/edge detail and migration impact.
 // ============================================================================
-const ZOOM_MAX = 8;
+const ZOOM_MAX = 20;
+
+// One dropdown, several choices: the scopes (applications) to show.
+function ScopeMulti({ options, value, onChange }) {
+  const ref = React.useRef(null);
+  useEffect(() => {
+    const close = (e) => {
+      const el = ref.current;
+      if (!el?.open) return;
+      if (e.type === 'keydown') { if (e.key === 'Escape') { el.open = false; el.querySelector('summary').focus(); } } else if (!el.contains(e.target)) el.open = false;
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', close); };
+  }, []);
+  const chosen = options.filter((o) => value.includes(o.id));
+  const text = !chosen.length ? 'All scopes' : chosen.length === 1 ? chosen[0].label : `${chosen.length} scopes selected`;
+  const toggle = (id) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  return (
+    <div className="ent-field dgx-scope">
+      <span id="dgx-scope-label">Scope</span>
+      <details ref={ref}>
+        <summary aria-labelledby="dgx-scope-label dgx-scope-value"><span id="dgx-scope-value">{text}</span></summary>
+        <div className="dgx-scope-menu" role="group" aria-labelledby="dgx-scope-label">
+          {options.length === 0 && <p className="cbx-hint">No scope in the graph yet.</p>}
+          {options.map((o) => (
+            <label key={o.id}><input type="checkbox" checked={value.includes(o.id)} onChange={() => toggle(o.id)} /> {o.label}</label>
+          ))}
+          {chosen.length > 0 && <button type="button" className="esx-btn-ghost" onClick={() => onChange([])}>Show all scopes</button>}
+        </div>
+      </details>
+    </div>
+  );
+}
 
 function DepDetail({ sel, graph, onSelect, impact }) {
   const nodesById = useMemo(() => new Map((graph.nodes || []).map((n) => [n.id, n])), [graph]);
@@ -891,6 +924,7 @@ export function DependencyGraphView({ enterpriseData, loading = false, loadError
   const graph = enterpriseData?.dependency_graph || { nodes: [], edges: [] };
   const [q, setQ] = useState('');
   const [rel, setRel] = useState('ALL');
+  const [scopeIds, setScopeIds] = useState([]);
   const [ev, setEv] = useState('ALL');
   const [onlySelected, setOnlySelected] = useState(false);
   const [sel, setSel] = useState(null); // { kind: 'node' | 'edge', id }
@@ -903,16 +937,18 @@ export function DependencyGraphView({ enterpriseData, loading = false, loadError
   const selNode = sel?.kind === 'node' ? sel.id : '';
 
   const stats = useMemo(() => graphSummary(graph), [graph]);
-  const filtered = useMemo(() => filterGraph(graph, { q, rel, ev, focus: onlySelected ? selNode : '' }), [graph, q, rel, ev, onlySelected, selNode]);
+  const scopes = useMemo(() => scopeOptions(graph), [graph]);
+  const scoped = useMemo(() => scopeGraph(graph, scopeIds), [graph, scopeIds]);
+  const filtered = useMemo(() => filterGraph(scoped, { q, rel, ev, focus: onlySelected ? selNode : '' }), [scoped, q, rel, ev, onlySelected, selNode]);
   const layout = useMemo(() => layoutGraph(filtered.nodes), [filtered]);
   const rows = useMemo(() => edgeRows(filtered.edges, graph.nodes), [filtered, graph]);
   const relTypes = useMemo(() => [...new Set((graph.edges || []).map((e) => e.relationship))].sort(), [graph]);
   const types = useMemo(() => [...new Set(filtered.nodes.map((n) => n.type))], [filtered]);
   const fit = useMemo(() => ({ scale: 1, cx: layout.width / 2, cy: layout.height / 2 }), [layout]);
   const v = view || fit;
-  const vb = viewBoxFor(layout, v);
+  const vb = viewBoxFor(layout, v, { free: true });
   const ready = !loading && !loadError;
-  const filtering = Boolean(q.trim() || rel !== 'ALL' || ev !== 'ALL' || (onlySelected && selNode));
+  const filtering = Boolean(q.trim() || scopeIds.length || rel !== 'ALL' || ev !== 'ALL' || (onlySelected && selNode));
 
   useEffect(() => { setView(null); }, [layout]); // a new drawing is fitted again
   useEffect(() => { // how large a 12-unit label is on screen, to say when zooming is needed to read it
@@ -934,7 +970,60 @@ export function DependencyGraphView({ enterpriseData, loading = false, loadError
   }, [selNode]);
 
   const zoomBy = (f) => setView({ ...v, scale: Math.min(ZOOM_MAX, Math.max(1, +(v.scale * f).toFixed(2))) });
-  const panBy = (dx, dy) => setView({ ...v, cx: v.cx + dx * vb.w * 0.25, cy: v.cy + dy * vb.h * 0.25 });
+
+  // Mouse: wheel zooms at the pointer (sideways wheel moves), drag moves, double-click fits.
+  // Touch: one finger drags, two fingers zoom.
+  const canvasRef = React.useRef(null);
+  const pointers = React.useRef(new Map());
+  const dragged = React.useRef(false);
+  const toDrawing = (x, y) => {
+    const m = svgRef.current?.getScreenCTM?.();
+    return m ? { x: (x - m.e) / m.a, y: (y - m.f) / m.d, unit: m.a } : null;
+  };
+  const moveBy = (dxPx, dyPx) => {
+    const unit = svgRef.current?.getScreenCTM?.()?.a;
+    if (!unit) return;
+    setView((old) => {
+      const now = old || fit;
+      const box = viewBoxFor(layout, now, { free: true });
+      return { scale: now.scale, cx: box.x + box.w / 2 - dxPx / unit, cy: box.y + box.h / 2 - dyPx / unit };
+    });
+  };
+  const hasDrawing = ready && filtered.nodes.length > 0;
+  useEffect(() => { // not a React onWheel: it must be able to stop the page from scrolling
+    const el = canvasRef.current;
+    if (!el) return undefined;
+    const onWheel = (e) => {
+      e.preventDefault();
+      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { moveBy(-(e.deltaX || e.deltaY), 0); return; }
+      const p = toDrawing(e.clientX, e.clientY);
+      if (p) setView((old) => zoomAt(layout, old || fit, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)), p, ZOOM_MAX));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [hasDrawing, layout, fit]);
+  const onPointerDown = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!pointers.current.size) dragged.current = false;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  };
+  const onPointerMove = (e) => {
+    const last = pointers.current.get(e.pointerId);
+    if (!last) return;
+    const dx = e.clientX - last.x; const dy = e.clientY - last.y;
+    const other = [...pointers.current].find(([id]) => id !== e.pointerId)?.[1];
+    if (!dragged.current && !other && Math.hypot(dx, dy) < 4) return; // still a click
+    if (!dragged.current) { dragged.current = true; canvasRef.current.setPointerCapture?.(e.pointerId); }
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!other) { moveBy(dx, dy); return; }
+    const before = Math.hypot(last.x - other.x, last.y - other.y);
+    const after = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+    const p = toDrawing((e.clientX + other.x) / 2, (e.clientY + other.y) / 2);
+    if (p && before > 0) setView((old) => zoomAt(layout, old || fit, after / before, p, ZOOM_MAX));
+  };
+  const onPointerEnd = (e) => { pointers.current.delete(e.pointerId); };
+  const onClickCapture = (e) => { if (dragged.current) { e.stopPropagation(); dragged.current = false; } }; // a drag does not select
+  const onDoubleClick = (e) => { if (!e.target.closest('.dgx-node, .dgx-e')) setView(null); };
   const neighbours = useMemo(() => {
     if (!sel) return null;
     if (sel.kind === 'edge') { const e = filtered.edges.find((x) => x.id === sel.id); return e ? new Set([e.source, e.target]) : null; }
@@ -959,7 +1048,7 @@ export function DependencyGraphView({ enterpriseData, loading = false, loadError
     else if (e.key === '0') { e.preventDefault(); setView(null); }
     else if (e.key === 'Escape') setSel(null);
   };
-  const clear = () => { setQ(''); setRel('ALL'); setEv('ALL'); setOnlySelected(false); };
+  const clear = () => { setQ(''); setScopeIds([]); setRel('ALL'); setEv('ALL'); setOnlySelected(false); };
   const short = (s) => (String(s).length > 24 ? `${String(s).slice(0, 23)}…` : String(s));
 
   return (
@@ -986,6 +1075,7 @@ export function DependencyGraphView({ enterpriseData, loading = false, loadError
           <label className="ent-field ent-field-search"><span>Search nodes</span>
             <input type="search" className="ent-search-input" placeholder="Name or type, e.g. RSA, TLS 1.3, a host…" value={q} onChange={(e) => setQ(e.target.value)} />
           </label>
+          <ScopeMulti options={scopes} value={scopeIds} onChange={(ids) => { setScopeIds(ids); setSel(null); }} />
           <label className="ent-field"><span>Relationship</span>
             <select className="ent-filter-select" value={rel} onChange={(e) => setRel(e.target.value)}>
               <option value="ALL">All</option>
@@ -1012,13 +1102,8 @@ export function DependencyGraphView({ enterpriseData, loading = false, loadError
             {types.map((t) => <li key={t}><span className="dgx-dot" style={{ background: NODE_COLORS[t] || '#64748b' }} aria-hidden="true" /> {typeLabel(t)}</li>)}
           </ul>
           <div className="dgx-controls" role="group" aria-label="Graph view">
-            <button type="button" className="esx-btn-ghost" onClick={() => zoomBy(1.5)} disabled={v.scale >= ZOOM_MAX} aria-label="Zoom in">+</button>
-            <button type="button" className="esx-btn-ghost" onClick={() => zoomBy(1 / 1.5)} disabled={v.scale <= 1} aria-label="Zoom out">−</button>
-            <button type="button" className="esx-btn-ghost" onClick={() => panBy(-1, 0)} disabled={v.scale <= 1} aria-label="Pan left">←</button>
-            <button type="button" className="esx-btn-ghost" onClick={() => panBy(0, -1)} disabled={v.scale <= 1} aria-label="Pan up">↑</button>
-            <button type="button" className="esx-btn-ghost" onClick={() => panBy(0, 1)} disabled={v.scale <= 1} aria-label="Pan down">↓</button>
-            <button type="button" className="esx-btn-ghost" onClick={() => panBy(1, 0)} disabled={v.scale <= 1} aria-label="Pan right">→</button>
-            <button type="button" className="esx-btn-ghost" onClick={() => setView(null)} disabled={v.scale === 1}>Fit to view</button>
+            <span className="cbx-hint">Scroll to zoom · drag to move · double-click to fit</span>
+            <button type="button" className="esx-btn-ghost" onClick={() => setView(null)} disabled={!view}>Fit to view</button>
             <span className="cbx-hint" aria-live="polite">{Math.round(v.scale * 100)}%</span>
           </div>
         </div>
@@ -1031,7 +1116,7 @@ export function DependencyGraphView({ enterpriseData, loading = false, loadError
                 : <>No node matches the filters. <button type="button" className="esx-btn-ghost" onClick={clear}>Clear filters</button></>}
             </div>
           ) : (
-            <div className="dgx-canvas" role="group" aria-label={`Dependency graph with ${filtered.nodes.length} nodes and ${filtered.edges.length} relationships`} aria-describedby="dgx-keys">
+            <div ref={canvasRef} className="dgx-canvas" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} onClickCapture={onClickCapture} onDoubleClick={onDoubleClick} role="group" aria-label={`Dependency graph with ${filtered.nodes.length} nodes and ${filtered.edges.length} relationships`} aria-describedby="dgx-keys">
               <svg ref={svgRef} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} preserveAspectRatio="xMidYMid meet" role="presentation" style={{ aspectRatio: `${layout.width} / ${layout.height}` }}>
                 {filtered.edges.map((e) => {
                   const s = layout.pos.get(e.source); const t = layout.pos.get(e.target);

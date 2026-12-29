@@ -107,7 +107,10 @@ test('view wiring: legend, labelled controls, keyboard nodes, shared rows, App p
   const view = src.slice(src.indexOf('export function DependencyGraphView'), src.indexOf('// SECTION 15:'));
   assert.ok(view.length > 1000);
   assert.match(view, /aria-label="Legend"/);
-  for (const l of ['Zoom in', 'Zoom out', 'Pan left', 'Pan up', 'Pan down', 'Pan right']) assert.ok(view.includes(`aria-label="${l}"`), l);
+  assert.doesNotMatch(view, /aria-label="(Zoom|Pan) /, 'zoom and pan are by mouse, not buttons');
+  assert.match(view, /addEventListener\('wheel', onWheel, \{ passive: false \}\)/);
+  assert.match(view, /onPointerMove=\{onPointerMove\}/);
+  assert.match(view, /<ScopeMulti options=\{scopes\}/);
   assert.match(view, /Fit to view/);
   assert.match(view, /tabIndex=\{n\.id === focusable \? 0 : -1\}/);
   assert.match(view, /onKeyDown=\{\(e\) => onNodeKey\(e, n\.id\)\}/);
@@ -116,4 +119,31 @@ test('view wiring: legend, labelled controls, keyboard nodes, shared rows, App p
   assert.doesNotMatch(view, /slice\(0, 28\)/);
   const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
   assert.match(app, /<DependencyGraphView enterpriseData=\{enterpriseDashboard\} loading=\{[^}]+\} loadError=\{[^}]+\} \/>/);
+});
+
+test('scope filter: one or more applications keep only what hangs from them (plus issuing CAs)', async () => {
+  const { scopeGraph, scopeOptions, zoomAt, layoutGraph: lay, viewBoxFor: box } = await import('../src/utils/depsView.js');
+  const n = (id, type) => ({ id, type, label: id });
+  const e = (source, target, relationship = 'x') => ({ id: `${source}>${target}`, source, target, relationship });
+  const graph = {
+    nodes: [n('app:1', 'application'), n('app:2', 'application'), n('asset:a', 'asset'), n('asset:b', 'asset'), n('cert:a', 'certificate'), n('ca:x', 'pki_ca'), n('alg', 'algorithm')],
+    edges: [e('app:1', 'asset:a'), e('app:2', 'asset:b'), e('asset:a', 'cert:a'), e('ca:x', 'cert:a', 'issued_certificate'), e('cert:a', 'alg'), e('asset:b', 'alg')],
+  };
+  const ids = (g) => g.nodes.map((x) => x.id).sort();
+  assert.deepEqual(scopeOptions(graph).map((o) => o.id), ['app:1', 'app:2']);
+  assert.deepEqual(ids(scopeGraph(graph, ['app:1'])), ['alg', 'app:1', 'asset:a', 'ca:x', 'cert:a']);
+  assert.deepEqual(ids(scopeGraph(graph, ['app:2'])), ['alg', 'app:2', 'asset:b']);
+  assert.equal(scopeGraph(graph, ['app:1', 'app:2']).edges.length, 6);
+  assert.equal(scopeGraph(graph, []).nodes.length, graph.nodes.length);
+
+  // Zoom keeps the point under the pointer in the same relative place of the view box.
+  const l = lay(graph.nodes);
+  const before = box(l, { scale: 1, cx: l.width / 2, cy: l.height / 2 }, { free: true });
+  const p = { x: l.width / 4, y: l.height / 4 };
+  const z = zoomAt(l, { scale: 1, cx: l.width / 2, cy: l.height / 2 }, 2, p, 20);
+  const after = box(l, z, { free: true });
+  assert.equal(z.scale, 2);
+  assert.ok(Math.abs((p.x - before.x) / before.w - (p.x - after.x) / after.w) < 1e-9);
+  assert.equal(zoomAt(l, z, 1e6, p, 20).scale, 20);
+  assert.equal(zoomAt(l, z, 1e-6, p, 20).scale, 1);
 });

@@ -125,13 +125,45 @@ export function nextNode(layout, id, key) {
   return id;
 }
 
-// Zoomed and panned view box inside the fitted drawing.
-export function viewBoxFor(layout, view) {
+// Scope filter: the applications in the graph, and the part of the graph that belongs to the chosen ones.
+export const scopeOptions = (graph) => (graph?.nodes || []).filter((n) => n.type === 'application')
+  .map((n) => ({ id: n.id, label: n.label })).sort((a, b) => String(a.label).localeCompare(String(b.label)));
+
+// Everything reachable from the chosen applications along the edge direction (application → asset →
+// service → …), plus the CAs that issued the certificates found. No choice means the whole graph.
+export function scopeGraph(graph, appIds = []) {
+  const nodes = graph?.nodes || [];
+  const edges = graph?.edges || [];
+  if (!appIds.length) return { nodes, edges };
+  const out = new Map();
+  for (const e of edges) { if (!out.has(e.source)) out.set(e.source, []); out.get(e.source).push(e.target); }
+  const keep = new Set(appIds);
+  const queue = [...keep];
+  while (queue.length) for (const t of out.get(queue.pop()) || []) if (!keep.has(t)) { keep.add(t); queue.push(t); }
+  for (const e of edges) if (e.relationship === 'issued_certificate' && keep.has(e.target)) keep.add(e.source);
+  return { nodes: nodes.filter((n) => keep.has(n.id)), edges: edges.filter((e) => keep.has(e.source) && keep.has(e.target)) };
+}
+
+// Zoomed and panned view box. `free` (mouse use) lets the centre go anywhere inside the drawing;
+// without it the box itself stays inside the fitted drawing.
+export function viewBoxFor(layout, view, { free = false } = {}) {
   const w = layout.width / view.scale;
   const h = layout.height / view.scale;
-  const cx = Math.min(Math.max(view.cx, w / 2), layout.width - w / 2);
-  const cy = Math.min(Math.max(view.cy, h / 2), layout.height - h / 2);
+  const mx = free ? 0 : w / 2;
+  const my = free ? 0 : h / 2;
+  const cx = Math.min(Math.max(view.cx, mx), layout.width - mx);
+  const cy = Math.min(Math.max(view.cy, my), layout.height - my);
   return { x: cx - w / 2, y: cy - h / 2, w, h };
+}
+
+// Zoom by a factor while the drawing point under the pointer stays where it is.
+export function zoomAt(layout, view, factor, point, max) {
+  const scale = Math.min(max, Math.max(1, view.scale * factor));
+  const k = view.scale / scale;
+  const box = viewBoxFor(layout, view, { free: true });
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  return { scale, cx: point.x + (cx - point.x) * k, cy: point.y + (cy - point.y) * k };
 }
 
 export function edgeRows(edges, nodes) {

@@ -7733,6 +7733,16 @@ i.arx-e-unlisted { background: #d97706; border: 0; }
 .dgx-page .dgx-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 0; padding: 0; font-size: 12.5px; flex: 1 1 320px; }
 .dgx-page .dgx-legend li { display: inline-flex; align-items: center; gap: 6px; }
 .dgx-page .dgx-dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+.dgx-page .dgx-canvas { cursor: grab; touch-action: none; user-select: none; }
+.dgx-page .dgx-canvas:active { cursor: grabbing; }
+.dgx-page .dgx-scope { position: relative; min-width: 220px; }
+.dgx-page .dgx-scope summary { list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; border: 1px solid var(--border, #cbd5e1); border-radius: 8px; background: #fff; color: #0f172a; font-size: 13px; cursor: pointer; }
+.dgx-page .dgx-scope summary::-webkit-details-marker { display: none; }
+.dgx-page .dgx-scope summary::after { content: "▾"; }
+.dgx-page .dgx-scope-menu { position: absolute; z-index: 20; left: 0; min-width: 100%; max-height: 300px; overflow: auto; margin-top: 4px; padding: 8px 10px; display: grid; gap: 6px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #0f172a; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16); }
+.dgx-page .dgx-scope-menu label { display: flex; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap; text-transform: none; letter-spacing: 0; font-weight: 500; color: inherit; justify-content: flex-start; }
+.dgx-page .dgx-scope-menu input[type="checkbox"] { width: 16px; height: 16px; min-width: 0; min-height: 0; margin: 0; padding: 0; flex: none; }
+[data-theme="dark"] .dgx-page .dgx-scope summary, [data-theme="dark"] .dgx-page .dgx-scope-menu { background: #0b1220; border-color: #334155; color: #f1f5f9; }
 .dgx-page .dgx-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .dgx-page .dgx-controls .esx-btn-ghost { min-width: 36px; min-height: 32px; }
 .dgx-page .dgx-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 0 16px 8px; }
