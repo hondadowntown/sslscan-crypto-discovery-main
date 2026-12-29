@@ -556,7 +556,8 @@ export default function App() {
   }, [workers]);
 
   useEffect(() => {
-    if (isAuthenticated || autoLogin !== 'pending') return undefined;
+    // The landing page stays: it signs in only when "Log in" is clicked.
+    if (isAuthenticated || autoLogin !== 'pending' || onLanding) return undefined;
     let cancelled = false;
     apiFetch('/api/auth/auto-session', { method: 'POST' })
       .then((res) => {
@@ -573,7 +574,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, autoLogin]);
+  }, [isAuthenticated, autoLogin, onLanding]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -609,6 +610,25 @@ export default function App() {
     };
   }, [assetFilter, sevMode, isAuthenticated]);
 
+  // "Log in" on the landing page: no password when the server has AUTO_LOGIN=true, then "Choose an
+  // application". A server with it switched off still asks for the password on /login.
+  async function handleLandingLogin() {
+    try {
+      const res = await apiFetch('/api/auth/auto-session', { method: 'POST' });
+      setAdminToken(res.token);
+      clearChoice();
+      setAppChoice(null);
+      setLoginForm({ username: res.actor || 'admin', password: '' });
+      setSessionRole(res.role || null);
+      setIsAuthenticated(true);
+      setAutoLogin('on');
+      goTo('/overview');
+    } catch {
+      setAutoLogin('off');
+      goTo('/login');
+    }
+  }
+
   async function handleLogin(e) {
     e.preventDefault();
     setLoginError('');
@@ -643,9 +663,9 @@ export default function App() {
     clearChoice();
     setAppChoice(null);
     setLoginForm({ username: '', password: '' });
-    // Signing out always returns to the sign-in form, also from the site root (not the landing page).
-    goTo('/login', { replace: true });
-    setOnLanding(false);
+    // Signing out returns to the landing page.
+    goTo('/', { replace: true });
+    setOnLanding(true);
   }
 
   // After a reload only the token is kept: ask the server whose session it is (for the account button).
@@ -1322,12 +1342,12 @@ export default function App() {
     ...Object.values(overview?.exposure || {}).flatMap((v) => [v.classical || 0, v.quantum || 0])
   );
 
-  if (!isAuthenticated && autoLogin === 'pending') {
+  if (!isAuthenticated && autoLogin === 'pending' && !onLanding) {
     return <div className="login-shell" aria-busy="true" />;
   }
 
   if (!isAuthenticated && onLanding) {
-    return <LandingPage />;
+    return <LandingPage onLogin={handleLandingLogin} />;
   }
 
   if (!isAuthenticated) {

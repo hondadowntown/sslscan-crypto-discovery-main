@@ -22,7 +22,7 @@
 #zeno-landing .lp-life-orbit{position:absolute;inset:-2px;border-radius:50%;animation:clockwise 12s linear infinite}#zeno-landing .lp-life-orbit i{position:absolute;width:5px;height:5px;background:#a3f5ff;border-radius:50%;left:calc(50% - 2px);top:-1px;box-shadow:0 0 8px var(--cyan),0 0 20px var(--blue)}
 #zeno-landing .lp-life-arrow{position:absolute;right:-9px;top:50%;color:var(--cyan);font-size:25px;transform:rotate(90deg);line-height:0}
 #zeno-landing .lp-life-center{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:12px}
-#zeno-landing .lp-logo-symbol{position:relative;display:block;width:80px;aspect-ratio:1;overflow:hidden;filter:drop-shadow(0 0 16px #127dff33)}#zeno-landing dialog .lp-dialog-login{margin-top:4px}
+#zeno-landing .lp-logo-symbol{position:relative;display:block;width:80px;aspect-ratio:1;overflow:hidden;filter:drop-shadow(0 0 16px #127dff33)}
 #zeno-landing .lp-logo-symbol img{position:absolute;width:382.5%;max-width:none;height:auto;left:-19.167%;top:-10%}
 #zeno-landing .lp-life-center .lp-micro{font-size:8px;color:#a7bddc;letter-spacing:.15em;white-space:nowrap}
 #zeno-landing .lp-life-node{position:absolute;display:flex;align-items:center;flex-direction:column;gap:7px;transform:translate(-50%,-50%);width:90px;min-height:55px;background:none;padding:4px;z-index:2;color:#91a7c5;border-radius:5px}

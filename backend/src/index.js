@@ -17,11 +17,11 @@ const port = Number(process.env.PORT || 8000);
 app.use(
   cors({
     origin: [
-      'https://zenopqc.com',
-      'https://www.zenopqc.com',
-      // Previous host, kept while the move to zenopqc.com is in progress.
       'https://zeno.vestoncore.com',
       'https://vestoncore.com',
+      // Previous host, still allowed.
+      'https://zenopqc.com',
+      'https://www.zenopqc.com',
       'http://localhost:5173',
       'http://127.0.0.1:5173',
     ],
@@ -60,8 +60,8 @@ app.get(['/', '/zeno', '/zeno/api', '/zeno2', '/zeno2/api', '/ssl', '/ssl/api'],
   res.status(200).json({
     status: 'ok',
     service: 'SSLScan Node.js API',
-    api_base: 'https://zenopqc.com/zeno/api',
-    frontend_url: 'https://zenopqc.com/',
+    api_base: 'https://vestoncore.com/zeno/api',
+    frontend_url: 'https://zeno.vestoncore.com/',
   });
 });
 

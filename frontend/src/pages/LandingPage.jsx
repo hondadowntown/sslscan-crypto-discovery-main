@@ -5,8 +5,8 @@ import { goTo } from '../utils/route.js';
 // Public landing page, shown before sign-in at the site root. Ported from the supplied static
 // landing page (index.html, styles.css, script.js). It is self-contained: no API calls, no
 // analytics, no external requests. Every class and id is prefixed lp- and the styles are scoped
-// to #zeno-landing (landing.css). The only sign-in button is in the product overview dialog; it opens
-// /login (SignInPage).
+// to #zeno-landing (landing.css). "Explore ZENO" hands over to the app (onLogin), which opens
+// "Choose an application".
 
 const STAGES = [
   { name: 'Define', eyebrow: 'ESTABLISH THE CONTEXT', title: ['Start with the', 'whole picture.'], description: 'Connect business services, architecture and cryptographic dependencies. Define the scope, capture the evidence and establish a meaningful baseline.', outcome: 'A shared understanding of what matters.', art: 'ARCHITECTURAL INTELLIGENCE', labels: ['CONTEXT', 'SCOPE', 'EVIDENCE', 'ASSETS', 'FLOWS', 'BASELINE'], hue: 0 },
@@ -195,9 +195,8 @@ function useHeroMotion(rootRef, pausedRef, syncRef, setPaused) {
   }, [rootRef, pausedRef, syncRef, setPaused]);
 }
 
-export default function LandingPage() {
+export default function LandingPage({ onLogin }) {
   const rootRef = useRef(null);
-  const dialogRef = useRef(null);
   const stripRef = useRef(null);
   const tabRefs = useRef([]);
   const reduceMotion = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)').matches : false;
@@ -221,9 +220,8 @@ export default function LandingPage() {
     const map = { ArrowRight: (index + 1) % 5, ArrowLeft: (index + 4) % 5, Home: 0, End: 4 };
     if (event.key in map) { event.preventDefault(); selectStage(map[event.key], true); }
   }
-  function openBrief() { setMenuOpen(false); dialogRef.current?.showModal?.(); }
-  // The only way in from the landing page: the product overview dialog ("Clarity starts with context.").
-  function login() { dialogRef.current?.close(); goTo('/login'); }
+  // "Explore ZENO" is the way in from the landing page.
+  function explore() { setMenuOpen(false); if (onLogin) onLogin(); else goTo('/login'); }
 
   // In-page links scroll here; the app keeps the URL for its own routes.
   function onRootClick(event) {
@@ -264,13 +262,6 @@ export default function LandingPage() {
 
   useHeroMotion(rootRef, pausedRef, syncRef, setPaused);
 
-  function onDialogClick(event) {
-    const d = dialogRef.current;
-    if (event.target !== d) return;
-    const b = d.getBoundingClientRect();
-    if (event.clientX < b.left || event.clientX > b.right || event.clientY < b.top || event.clientY > b.bottom) d.close();
-  }
-
   return (
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
     <div id="zeno-landing" ref={rootRef} className={paused ? 'lp-motion-paused' : ''} onClick={onRootClick}>
@@ -280,11 +271,11 @@ export default function LandingPage() {
         <nav className="lp-desktop-nav" aria-label="Main navigation">
           <a href="#lp-platform">The platform</a><a href="#lp-methodology">5D methodology</a><a href="#lp-capabilities">Capabilities</a>
         </nav>
-        <button type="button" className="lp-button lp-button-small lp-brief-trigger" onClick={openBrief}>Explore ZENO <span aria-hidden="true">↗</span></button>
+        <button type="button" className="lp-button lp-button-small lp-brief-trigger" onClick={explore}>Explore ZENO <span aria-hidden="true">↗</span></button>
         <button type="button" className="lp-menu-toggle" aria-expanded={menuOpen} aria-controls="lp-mobile-nav" aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} onClick={() => setMenuOpen((v) => !v)}><span /><span /></button>
         <nav id="lp-mobile-nav" className="lp-mobile-nav" aria-label="Mobile navigation" hidden={!menuOpen}>
           <a href="#lp-platform">The platform</a><a href="#lp-methodology">5D methodology</a><a href="#lp-capabilities">Capabilities</a>
-          <button type="button" className="lp-brief-trigger" onClick={openBrief}>Explore ZENO ↗</button>
+          <button type="button" className="lp-brief-trigger" onClick={explore}>Explore ZENO ↗</button>
         </nav>
       </header>
       <main id="lp-main">
@@ -377,7 +368,7 @@ export default function LandingPage() {
         <section className="lp-closing lp-section-shell lp-reveal" aria-labelledby="lp-closing-title">
           <p className="lp-micro">THE NEXT PERSPECTIVE STARTS HERE</p>
           <h2 id="lp-closing-title">A clearer view.<br /><span>A confident next step.</span></h2>
-          <button type="button" className="lp-button lp-button-primary lp-brief-trigger" onClick={openBrief}>Explore ZENO <span aria-hidden="true">↗</span></button>
+          <button type="button" className="lp-button lp-button-primary lp-brief-trigger" onClick={explore}>Explore ZENO <span aria-hidden="true">↗</span></button>
           <div className="lp-closing-orbit" aria-hidden="true" />
         </section>
       </main>
@@ -387,21 +378,6 @@ export default function LandingPage() {
         <span className="lp-micro lp-copyright">© 2027 ZENO. All Rights Reserved.</span>
         <a href="#lp-platform" className="lp-back-top lp-micro">BACK TO TOP ↑</a>
       </footer>
-      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions */}
-      <dialog id="lp-product-dialog" ref={dialogRef} aria-labelledby="lp-dialog-title" onClick={onDialogClick}>
-        <button type="button" className="lp-dialog-close" aria-label="Close product overview" onClick={() => dialogRef.current?.close()}>×</button>
-        <p className="lp-micro">ZENO / PRODUCT OVERVIEW</p>
-        <h2 id="lp-dialog-title">Clarity starts<br />with context.</h2>
-        <p>ZENO brings an architecture-led perspective to quantum readiness through its DEFINE, DISCOVER, DIAGNOSE, DESIGN and DRIVE methodology.</p>
-        <div className="lp-dialog-detail">
-          <span className="lp-micro">AVAILABLE TODAY</span>
-          <p>Separate local prototypes for the Architectural Canvas and PQC executive dashboard. Executive demonstrations use synthetic data.</p>
-          <span className="lp-micro">THE DIRECTION</span>
-          <p>A connected 5D lifecycle linking architecture, discovery evidence, contextual risk, treatment and progress.</p>
-        </div>
-        <button type="button" className="lp-button lp-button-primary lp-dialog-login" onClick={login}>Log in <span aria-hidden="true">→</span></button>
-        <p className="lp-dialog-footnote">An initial product showcase. Integrated lifecycle capabilities are product direction.</p>
-      </dialog>
     </div>
   );
 }

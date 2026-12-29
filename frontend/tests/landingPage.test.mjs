@@ -1,4 +1,4 @@
-// Landing page (27): shown signed out at the site root; "Log in" opens the sign-in form. No API calls.
+// Landing page (27): shown signed out at the site root; "Log in" hands over to the app. The page makes no API calls.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -41,13 +41,13 @@ test('27: clean URLs: old "#/" links become paths; only links to app pages are h
   assert.match(read('../vite.config.js'), /assetsDir: 'static'/);
 });
 
-test('27: the landing page renders its sections and the 5D stages, and Log in only in the overview dialog', async () => {
+test('27: the landing page renders its sections and the 5D stages; Explore ZENO is the way in', async () => {
   const html = String(await load());
   assert.match(html, /<div id="zeno-landing"/);
-  // Only the product overview dialog ("Clarity starts with context.") offers Log in.
-  assert.equal((html.match(/>Log in/g) || []).length, 1, 'one Log in button');
-  assert.match(html, /<dialog id="lp-product-dialog"[\s\S]*?class="lp-button lp-button-primary lp-dialog-login"[^>]*>Log in[\s\S]*?<\/dialog>/);
-  assert.doesNotMatch(html.replace(/<dialog[\s\S]*<\/dialog>/, ''), /Log in|Sign in/i, 'nowhere else');
+  // "Explore ZENO" goes straight to the app: no dialog and no Log in button in between.
+  assert.equal((html.match(/>Explore ZENO /g) || []).length, 3);
+  assert.doesNotMatch(html, /<dialog|Log in|Sign in/i);
+  assert.equal((read('../src/pages/LandingPage.jsx').match(/onClick=\{explore\}/g) || []).length, 3);
   for (const id of ['lp-platform', 'lp-methodology', 'lp-capabilities', 'lp-executive-dashboard']) assert.match(html, new RegExp(`id="${id}"`));
   assert.equal((html.match(/role="tab"/g) || []).length, 5);
   assert.equal((html.match(/class="lp-life-node /g) || []).length, 6);
@@ -64,10 +64,12 @@ test('27: the landing page renders its sections and the 5D stages, and Log in on
 
 test('27: wiring — App shows the landing page signed out at the root and the sign-in form inside the landing-style page', () => {
   const app = read('../src/App.jsx');
-  assert.match(app, /if \(!isAuthenticated && onLanding\) \{\s*return <LandingPage \/>;/);
+  assert.match(app, /if \(!isAuthenticated && onLanding\) \{\s*return <LandingPage onLogin=\{handleLandingLogin\} \/>;/);
+  assert.match(app, /async function handleLandingLogin\(\) \{[\s\S]*?\/api\/auth\/auto-session[\s\S]*?setAppChoice\(null\);[\s\S]*?goTo\('\/overview'\);[\s\S]*?catch \{[\s\S]*?goTo\('\/login'\);/, 'Log in opens the chooser; the password form is the fallback');
+  assert.match(app, /autoLogin !== 'pending' \|\| onLanding\) return undefined;/, 'no sign-in just by visiting the landing page');
   assert.match(app, /<SignInPage>[\s\S]*?<form className="form lp-login-form" onSubmit=\{handleLogin\}>/);
   assert.match(app, /setOnLanding\(isLandingPath\(routePath\(\)\)\)/);
-  assert.match(app, /async function handleLogout\(\) \{[\s\S]*?goTo\('\/login', \{ replace: true \}\);\s*setOnLanding\(false\);/, 'sign-out returns to the sign-in form');
+  assert.match(app, /async function handleLogout\(\) \{[\s\S]*?goTo\('\/', \{ replace: true \}\);\s*setOnLanding\(true\);/, 'sign-out returns to the landing page');
   const page = read('../src/pages/LandingPage.jsx');
   assert.doesNotMatch(page, /apiFetch|fetch\(|XMLHttpRequest/, 'no API calls');
   const css = read('../src/landing.css');

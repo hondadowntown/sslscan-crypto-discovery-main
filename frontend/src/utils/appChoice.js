@@ -1,5 +1,5 @@
 // Prompt 25: after sign-in the person chooses an application. The main app is this one
-// (https://zenopqc.com/); the second app is only linked (https://zenopqc.com/app/), it is not part
+// (https://zeno.vestoncore.com/); the second app is only linked (https://zeno.vestoncore.com/app/), it is not part
 // of this code. The choice lasts for the browser tab (sessionStorage) and is cleared at sign-out.
 const env = (typeof import.meta !== 'undefined' && import.meta.env) || {};
 
@@ -22,7 +22,7 @@ export const APPS = [
 ];
 
 /** Where a link goes, shown on the card (host and path, no protocol). */
-export function displayUrl(url, origin = (typeof window !== 'undefined' ? window.location.origin : 'https://zenopqc.com')) {
+export function displayUrl(url, origin = (typeof window !== 'undefined' ? window.location.origin : 'https://zeno.vestoncore.com')) {
   try { const u = new URL(url, origin); return `${u.host}${u.pathname}`; } catch { return String(url); }
 }
 

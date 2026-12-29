@@ -76,7 +76,7 @@ test('wiring: same endpoints, confirmation before governance save, role from sig
   const admin = readFileSync(new URL('../src/pages/AdminConsolePage.jsx', import.meta.url), 'utf8');
   assert.match(admin, /function OrganizationSection\(\{ ctx \}\) \{\n  return <OrganizationSettings ctx=\{ctx\} \/>;/);
   const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  assert.equal((app.match(/setSessionRole\(res\.role \|\| null\)/g) || []).length, 2);
+  assert.equal((app.match(/setSessionRole\(res\.role \|\| null\)/g) || []).length, 3); // password, automatic and landing "Log in"
   assert.equal((app.match(/setIsAuthenticated\(false\);\n\s+setSessionRole\(null\);/g) || []).length, 2);
   assert.match(app, /sessionRole=\{sessionRole\}/);
 });

@@ -52,14 +52,14 @@ The backend never scans anything itself. A test checks this (Section 29 in `back
 | Backend | Node.js 22.12, Express 4.22.3, `mysql2` 3.24.6 (pool of 10), `cors`, `dotenv`. ES modules. No TypeScript, no linter. |
 | Database | MySQL, database `ssl_app`. |
 | Scanner | Python 3.12-slim image. External tools: `sslscan` (apt), `testssl.sh` v3.2.0 (SHA-256 checked), `ssh-audit` 3.3.0, `pqcscan` 0.8.0 (SHA-256 checked), `openssl`, `dnsutils`, `openssh-client`, `sshpass`. Python dependencies are pinned with hashes (`requirements.lock`). |
-| Hosting | Live server: frontend `https://zenopqc.com`, API `https://zenopqc.com/zeno/api` (previously `https://vestoncore.com/zeno/api` on a cPanel/Passenger Node host, `/home/wwwvesto/nodeapp`). Local development: backend on port 8010, Vite on 5173 with a `/api` proxy. |
+| Hosting | Live server: frontend `https://zeno.vestoncore.com`, API `https://vestoncore.com/zeno/api` (cPanel/Passenger Node host, `/home/wwwvesto/nodeapp`; previously `zenopqc.com`). Local development: backend on port 8010, Vite on 5173 with a `/api` proxy. |
 
 ## 4. Backend
 
 ### 4.1 Entry point: `backend/src/index.js`
 
 - `app.js` and `server.js` only import `src/index.js`.
-- CORS allows `zenopqc.com`, `www.zenopqc.com`, the previous hosts `zeno.vestoncore.com` and `vestoncore.com`, and localhost:5173.
+- CORS allows `zeno.vestoncore.com`, `vestoncore.com`, the previous hosts `zenopqc.com` and `www.zenopqc.com`, and localhost:5173.
 - JSON body limit: 15 MB.
 - Security headers are set by hand: HSTS, `nosniff`, `X-Frame-Options: DENY`, `no-referrer`, and a CSP that allows `'unsafe-inline'`.
 - The same routers are mounted under several base paths (`/api`, `/zeno/api`, `/zeno2/api`, `/ssl/api`, and `/`), so the app works behind cPanel sub-paths.
