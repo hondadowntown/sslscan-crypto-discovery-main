@@ -4,6 +4,12 @@ import EngagementSteps from '../components/EngagementSteps.jsx';
 import { POSTURE, fmtDate } from '../utils/scopeView.js';
 import { EVIDENCE, SCOPE_STATE, buildArchitectureView } from '../utils/architectureView.js';
 import { scanStatusLabel } from '../utils/scanStatus.js';
+import { buildArchitectureDiagram } from '../utils/architectureDiagram.js';
+import ArchitectureDiagram from '../components/ArchitectureDiagram.jsx';
+
+// Which right-hand view is open: the architecture diagram or the map with the flows table.
+const MODE_KEY = 'arx_view_mode';
+const readMode = () => { try { return sessionStorage.getItem(MODE_KEY) === 'map' ? 'map' : 'diagram'; } catch { return 'diagram'; } };
 
 function PostureBar({ counts, total }) {
   if (!total) return <div className="arx-bar arx-bar-empty" />;
@@ -76,12 +82,15 @@ export default function ArchitectureDiwsPage({
 }) {
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
+  const [mode, setModeState] = useState(readMode);
+  const setMode = (m) => { setModeState(m); try { sessionStorage.setItem(MODE_KEY, m); } catch { /* private mode */ } };
 
   const views = useMemo(
     () => (savedScopes || []).map((s) => buildArchitectureView(s, scans, assets, { scansTruncated: hasOlderScans })),
     [savedScopes, scans, assets, hasOlderScans],
   );
   const view = views.find((v) => v.scope.id === activeScopeId) || views[0] || null;
+  const diagram = useMemo(() => (view ? buildArchitectureDiagram(view, assets) : null), [view, assets]);
 
   const bar = (
     <div className="esx-bar">
@@ -190,6 +199,61 @@ export default function ArchitectureDiwsPage({
         </section>
 
         <div className="arx-right">
+          <div className="arx-viewswitch" role="group" aria-label="Architecture view">
+            {[['diagram', 'Diagram'], ['map', 'Map & flows']].map(([id, label]) => (
+              <button key={id} type="button" className={`esx-chip ${mode === id ? 'is-on' : ''}`} aria-pressed={mode === id} onClick={() => setMode(id)}>{label}</button>
+            ))}
+          </div>
+
+          {mode === 'diagram' ? (
+          <section className="esx-card arx-diagram-card" aria-labelledby="arx-dg-title">
+            <div className="esx-head arx-map-head">
+              <h3 id="arx-dg-title">{scope.application_name}: discovered architecture</h3>
+              <span className={sevBadge(view.criticality)}>{view.criticality}</span>
+              <span className="arx-chip">Data: {view.classification}</span>
+              <span className="arx-head-note">
+                {latestScan ? (
+                  <>
+                    Latest scan <button type="button" className="arx-link" onClick={() => inspectScan(latestScan.id)}>{latestScan.id}</button>
+                    {' · '}<span className={SCOPE_STATE[state].cls}>{scanStatusLabel(latestScan.status)}</span>
+                  </>
+                ) : state === 'unknown' ? 'Scan not in the loaded list' : 'Not scanned yet'}
+              </span>
+            </div>
+            {summary && (
+              <div className={`arx-status arx-status-${summary.tone}`} role="status">
+                <span>{summary.text}</span>
+                {summary.history && (
+                  <button type="button" className="arx-link" onClick={() => navigate('history', 'disc-history')}>Open Scan History →</button>
+                )}
+              </div>
+            )}
+            <div className="arx-diagram-scroll" tabIndex={0} role="region" aria-labelledby="arx-dg-title">
+              <ArchitectureDiagram
+                model={diagram}
+                appName={scope.application_name}
+                environment={scope.environment}
+                deployment={scope.deployment_model}
+                onInspect={inspectScan}
+                onType={(t) => { setFilter('all'); setQuery(t); setMode('map'); }}
+              />
+            </div>
+            <div className="arx-legend">
+              <span className="arx-legend-title">Key exchange</span>
+              {Object.entries(POSTURE).map(([k, p]) => (
+                <span key={k}><i className={p.cls} />{p.label}</span>
+              ))}
+              <span className="arx-legend-title">Port</span>
+              <span><i className="adg-s-tls" />TLS</span>
+              <span><i className="adg-s-ssh" />SSH</span>
+              <span><i className="adg-s-redir" />HTTP → HTTPS</span>
+              <span><i className="adg-s-http" />Plain HTTP</span>
+              <span><i className="adg-s-failed" />Handshake failed</span>
+              <span><i className="adg-s-open" />Not identified</span>
+            </div>
+          </section>
+          ) : (
+          <>
           {/* Architecture diagram of the selected scope */}
           <section className="esx-card arx-map-card" aria-labelledby="arx-map-title">
             <div className="esx-head arx-map-head">
@@ -393,6 +457,8 @@ export default function ArchitectureDiwsPage({
               </table>
             </div>
           </section>
+          </>
+          )}
         </div>
       </div>
     </div>

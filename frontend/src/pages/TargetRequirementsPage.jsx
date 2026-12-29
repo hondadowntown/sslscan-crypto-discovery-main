@@ -6,6 +6,7 @@ import {
   DOMAINS, FILTER_DEFAULTS, REQUIREMENT_FIELDS, RESULTS, RESULT_ORDER,
   baselineRows, drawerRecord, facetCounts, filterRequirements, requirementRows, requirementSummary, sortRequirements,
 } from '../utils/requirementsView.js';
+import MoreInfo from '../components/MoreInfo.jsx';
 
 // PAGE-020 Target Requirements. Target policy = the stored compliance baselines and their controls
 // (canonical IDs, text, version, approval state). Measured compliance = the server's evaluation of
@@ -99,9 +100,6 @@ export default function TargetRequirementsPage({ onNavigate }) {
     <div className="esx esx-define arx-page cbx-page ivx-page rgx-page trx-page">
       <section className="esx-card cbx-intro" aria-labelledby="trx-sum-title">
         <div className="esx-head"><h2 id="trx-sum-title">Target policy and measured compliance</h2><span className="cbx-hint">From the stored compliance baselines and the server's evaluation</span></div>
-        <p className="cbx-lead">
-          <strong>Target policy</strong> is what each baseline requires, with its source, version and approval state. <strong>Measured compliance</strong> is the server's result from scan evidence, and only for active baselines. A control with no evidence is <em>not assessed</em>, and a control that needs a document is <em>not verified</em>: neither is shown as meeting the target.
-        </p>
         {!ready ? (
           <p className="cbx-hint" role={state.error ? 'alert' : 'status'}>
             {state.error ? errorText : 'Loading requirements…'}
@@ -116,10 +114,15 @@ export default function TargetRequirementsPage({ onNavigate }) {
             <div><dt>No result yet</dt><dd>{sum.notAssessed + sum.notVerified + sum.missing}</dd><small>{sum.notAssessed} not assessed · {sum.notVerified} need a document{sum.missing ? ` · ${sum.missing} no server result` : ''}</small></div>
           </dl>
         )}
+        <MoreInfo id="requirements-summary">
+          <p className="cbx-lead">
+            <strong>Target policy</strong> is what each baseline requires, with its source, version and approval state. <strong>Measured compliance</strong> is the server's result from scan evidence, and only for active baselines. A control with no evidence is <em>not assessed</em>, and a control that needs a document is <em>not verified</em>: neither is shown as meeting the target.
+          </p>
+        </MoreInfo>
       </section>
 
       <section className="esx-card cbx-card" aria-labelledby="trx-base-title">
-        <div className="esx-head"><h2 id="trx-base-title">Baselines: source, version and approval</h2><span className="cbx-hint">Stored in this workspace</span></div>
+        <div className="esx-head"><h2 id="trx-base-title">Baselines: source, version and approval</h2></div>
         {!ready ? <p className="cbx-hint trx-pad">{state.error ? errorText : 'Loading…'}</p> : baselines.length === 0 ? (
           <p className="cbx-hint trx-pad">No compliance baseline is stored yet, so there is no target policy to show.</p>
         ) : (
@@ -184,7 +187,7 @@ export default function TargetRequirementsPage({ onNavigate }) {
           <EnterpriseDataTable
             tableId="target-requirements-v2"
             title={f.domain === 'ALL' ? 'Requirement matrix' : `${f.domain} requirements`}
-            subtitle="Gaps first. The requirement text and ID are as stored; the result column is the server's. Select a row for the detail."
+            subtitle="Gaps first. Text and ID as stored; result from the server."
             rows={rows}
             columns={columns}
             exportColumns={exportColumns}
@@ -202,7 +205,7 @@ export default function TargetRequirementsPage({ onNavigate }) {
 
       <section className="esx-card cbx-card" aria-labelledby="trx-ref-title">
         <div className="esx-head"><h2 id="trx-ref-title">Reference target profile</h2><span className="cbx-hint">Shipped with Zeno · not an approved record</span></div>
-        <p className="cbx-hint trx-pad">Suggested settings for new deployments and migration planning. No approval of this profile is stored in this workspace; the approved policy is the active baselines above.</p>
+        <p className="cbx-hint trx-pad">Suggested settings for new deployments and migration planning. The approved policy is the active baselines above.</p>
         <dl className="trx-ref">
           {REFERENCE_PROFILE.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
         </dl>

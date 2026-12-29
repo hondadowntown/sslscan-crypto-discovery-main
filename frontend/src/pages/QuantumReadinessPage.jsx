@@ -5,8 +5,9 @@ import React, { useMemo, useRef, useState } from 'react';
 import EnterpriseDataTable from '../components/EnterpriseDataTable.jsx';
 import RecordDrawer from '../components/RecordDrawer.jsx';
 import {
-  TABS, applicationRows, areaRows, eligibility, exposureDistribution, lifetimePrerequisite, loadTab, priorityDistribution, saveTab, sourceLine,
+  IMPLEMENTATION_STATUSES, TABS, applicationRows, areaRows, eligibility, exposureDistribution, implementationStatus, lifetimePrerequisite, loadTab, priorityDistribution, readinessSummary, saveTab, sourceLine,
 } from '../utils/pqcReadinessView.js';
+import MoreInfo from '../components/MoreInfo.jsx';
 
 const ss = typeof sessionStorage === 'undefined' ? null : sessionStorage;
 const GATE_MARK = { true: ['✓', 'met'], false: ['✗', 'not met'], null: ['?', 'cannot be checked'] };
@@ -96,6 +97,9 @@ export default function QuantumReadinessPage({ enterpriseData, loading = false, 
   const unknownApps = apps.filter((a) => a.unknown).length;
   const migration = areas.find((a) => a.id === 'migration_execution');
   const p1 = enterpriseData?.kpis?.p1_migration_items?.value;
+  const status = useMemo(() => implementationStatus(enterpriseData), [enterpriseData]);
+  const sum = useMemo(() => readinessSummary(enterpriseData), [enterpriseData]);
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
   const go = (t) => onNavigate?.(t);
   const onTabKey = (e) => {
@@ -133,12 +137,77 @@ export default function QuantumReadinessPage({ enterpriseData, loading = false, 
         <div className="esx-head"><h2 id="pqx-sum-title">Readiness summary</h2><span className="cbx-hint">From the analysed results of all scans</span></div>
         {!ready ? <p className="cbx-hint" role={loadError ? 'alert' : 'status'}>{loadError ? errorText : 'Loading readiness…'}</p> : (
           <>
-            <div className="pqx-score-row">
-              <div className={`pqx-score pqx-tone-${elig.eligible ? (elig.score >= 75 ? 'good' : elig.score >= 45 ? 'mid' : 'low') : 'none'}`}>
-                <span className="pqx-score-k">Overall readiness</span>
-                {elig.eligible ? <strong>{elig.score}<small> / 100</small></strong> : <strong className="pqx-ns">Not scored</strong>}
-                <span className="cbx-hint">{elig.eligible ? `Average of the ${elig.scored} of ${elig.total} areas with enough evidence. Not-scored areas are left out, not counted as 0.` : 'The evidence gates below are not all met, so no overall score is shown. This is not a score of 0.'}</span>
+            <div className="pqx-sum">
+              <div className="pqx-q">
+                <h3 className="pqx-h3">Compatibility posture</h3>
+                <div className={`pqx-score pqx-tone-${elig.eligible ? (elig.score >= 75 ? 'good' : elig.score >= 45 ? 'mid' : 'low') : 'none'}`}>
+                  <span className="pqx-score-k">Overall readiness</span>
+                  {elig.eligible ? <strong>{elig.score}<small> / 100</small></strong> : <strong className="pqx-ns">Not scored</strong>}
+                </div>
+                <p className="cbx-hint">{sum.posture.services ? `Verified quantum-safe on ${sum.posture.safe} of ${plural(sum.posture.services, 'crypto-capable service', 'crypto-capable services')}; hybrid on ${sum.posture.hybrid}.` : 'No crypto-capable services in the results yet.'}</p>
               </div>
+              <div className="pqx-q">
+                <h3 className="pqx-h3">Assessment coverage</h3>
+                <p className="pqx-big">{sum.coverage.assessed ?? '—'}<small>{sum.coverage.assets != null ? ` of ${sum.coverage.assets} assets assessed` : ' assets assessed'}</small></p>
+                <p className="cbx-hint">Crypto coverage {sum.coverage.crypto == null ? 'not recorded' : `${sum.coverage.crypto}%`}.</p>
+                <button type="button" className="esx-btn-ghost" onClick={() => go('analytics')}>Coverage &amp; Evidence</button>
+              </div>
+              <div className="pqx-q">
+                <h3 className="pqx-h3">Significant deficiencies</h3>
+                <p className="pqx-big">{sum.deficiencies.broken + sum.deficiencies.shor}<small> {sum.deficiencies.broken + sum.deficiencies.shor === 1 ? 'implementation' : 'implementations'} to replace</small></p>
+                <p className="cbx-hint">{sum.deficiencies.broken} classically broken, {sum.deficiencies.shor} quantum-vulnerable (Shor){Number.isFinite(sum.deficiencies.p1) ? `; ${sum.deficiencies.p1} P1 immediate` : ''}.</p>
+                <button type="button" className="esx-btn-ghost" onClick={() => go('compatibility')}>Criteria results</button>
+              </div>
+              <div className="pqx-q">
+                <h3 className="pqx-h3">Evidence confidence</h3>
+                <p className={`pqx-big pqx-conf is-${sum.confidence.level.toLowerCase()}`}>{sum.confidence.level}</p>
+                <p className="cbx-hint">{sum.confidence.met} of {sum.confidence.gates} score gates met{sum.confidence.completeness != null ? `; evidence completeness ${sum.confidence.completeness}%` : ''}{sum.confidence.pqcChecks != null ? `; PQC checks ${sum.confidence.pqcChecks}% complete` : ''}.</p>
+              </div>
+            </div>
+
+            <figure className="pqx-dist pqx-impl" aria-labelledby="pqx-impl-cap">
+              <figcaption id="pqx-impl-cap"><strong>Implementation status</strong> <span className="cbx-hint">{plural(status.total, 'crypto-capable service', 'crypto-capable services')}, one status each</span></figcaption>
+              {status.total > 0 && (
+                <div className="pqx-stack" aria-hidden="true">
+                  {status.counts.filter((r) => r.count > 0).map((r) => <span key={r.id} className={`pqx-seg pqx-seg-${r.tone}`} style={{ width: `${(r.count / status.total) * 100}%` }} title={`${r.label}: ${r.count}`} />)}
+                </div>
+              )}
+              <div className="pqx-table-wrap" tabIndex={0} role="region" aria-label="Implementation status table">
+                <table className="pqx-table">
+                  <thead><tr><th scope="col">Status</th><th scope="col" className="num">Services</th><th scope="col" className="num">Share</th><th scope="col">What it means</th></tr></thead>
+                  <tbody>
+                    {status.counts.map((r) => (
+                      <tr key={r.id} className={r.count === 0 ? 'is-zero' : ''}>
+                        <th scope="row"><span className={`pqx-key pqx-seg-${r.tone}`} aria-hidden="true" />{r.label}</th>
+                        <td className="num">{r.count}</td>
+                        <td className="num">{status.total ? `${r.pct}%` : '—'}</td>
+                        <td className="pqx-raw">{r.meaning}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="cbx-hint pqx-note" role="note">Support for a post-quantum algorithm is not quantum safety. Hybrid and PQC capability are not counted as quantum-safe.</p>
+            </figure>
+            {status.total > 0 && (
+              <details className="pqx-drill">
+                <summary>Status of each service ({status.total})</summary>
+                <div className="pqx-table-wrap" tabIndex={0} role="region" aria-label="Status of each service">
+                  <table className="pqx-table pqx-svc">
+                    <thead><tr><th scope="col">Service</th><th scope="col">Status</th><th scope="col">Evidence</th></tr></thead>
+                    <tbody>
+                      {status.rows.map((r) => (
+                        <tr key={r.id}><th scope="row"><code>{r.endpoint}</code>{r.protocol ? <span className="cbx-hint"> {r.protocol}</span> : null}</th><td>{r.status_label}</td><td className="pqx-raw">{r.reason}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            )}
+
+            <details className="pqx-drill">
+              <summary>How the score is calculated</summary>
+              <p className="cbx-hint">{elig.eligible ? `Average of the ${elig.scored} of ${elig.total} areas with enough evidence. Not-scored areas are left out, not counted as 0.` : 'The evidence gates below are not all met, so no overall score is shown. This is not a score of 0.'}</p>
               <div className="pqx-gates">
                 <h3 className="pqx-h3">Score eligibility</h3>
                 <ul>
@@ -152,32 +221,34 @@ export default function QuantumReadinessPage({ enterpriseData, loading = false, 
                 </ul>
                 {elig.reasons.length > 0 && <p className="cbx-hint" role="note">Server reasons: {elig.reasons.join(' ')}</p>}
               </div>
-            </div>
-            <div className="pqx-prereq">
-              <div>
-                <h3 className="pqx-h3">Data lifetime (needed for long-term data protection)</h3>
-                <p>
-                  {life.state === 'none' ? 'No assets yet.' : `Set on ${life.withLifetime} of ${life.total} assets.`}{' '}
-                  {life.state === 'unknown' && `Until it is set, harvest-now-decrypt-later exposure cannot be scored (Mosca: lifetime + migration time > ${life.horizon ?? '—'}-year quantum horizon).`}
-                  {life.state === 'partial' && `${life.total - life.withLifetime} assets are not scored for long-term data protection.`}
-                  {life.state === 'scored' && `${life.exposed} ${life.exposed === 1 ? 'asset breaches' : 'assets breach'} the ${life.horizon ?? '—'}-year horizon.`}
-                </p>
-                {life.state !== 'scored' && life.state !== 'none' && <button type="button" className="esx-btn-ghost" onClick={() => go('priorities')}>Set data lifetime in Business Priorities</button>}
+              <div className="pqx-prereq">
+                <div>
+                  <h3 className="pqx-h3">Data lifetime (needed for long-term data protection)</h3>
+                  <p>
+                    {life.state === 'none' ? 'No assets yet.' : `Set on ${life.withLifetime} of ${life.total} assets.`}{' '}
+                    {life.state === 'unknown' && `Until it is set, harvest-now-decrypt-later exposure cannot be scored (Mosca: lifetime + migration time > ${life.horizon ?? '—'}-year quantum horizon).`}
+                    {life.state === 'partial' && `${life.total - life.withLifetime} assets are not scored for long-term data protection.`}
+                    {life.state === 'scored' && `${life.exposed} ${life.exposed === 1 ? 'asset breaches' : 'assets breach'} the ${life.horizon ?? '—'}-year horizon.`}
+                  </p>
+                  {life.state !== 'scored' && life.state !== 'none' && <button type="button" className="esx-btn-ghost" onClick={() => go('priorities')}>Set data lifetime in Business Priorities</button>}
+                </div>
+                <div>
+                  <h3 className="pqx-h3">PQC capability checks</h3>
+                  {funnel ? (
+                    <p>{funnel.completed} completed of {funnel.requested} requested ({funnel.attempted} attempted, {funnel.unsupported} not supported by the service, {funnel.unknown} with an unknown result).{elig.pqcProbeCompletion != null && ` Completion ${elig.pqcProbeCompletion}%.`}</p>
+                  ) : <p className="cbx-hint">No PQC check data in the results.</p>}
+                </div>
               </div>
-              <div>
-                <h3 className="pqx-h3">PQC capability checks</h3>
-                {funnel ? (
-                  <p>{funnel.completed} completed of {funnel.requested} requested ({funnel.attempted} attempted, {funnel.unsupported} not supported by the service, {funnel.unknown} with an unknown result).{elig.pqcProbeCompletion != null && ` Completion ${elig.pqcProbeCompletion}%.`}</p>
-                ) : <p className="cbx-hint">No PQC check data in the results.</p>}
-              </div>
-            </div>
-            <dl className="pqx-source" aria-label="Data sources and score version">
-              <div><dt>Methodology</dt><dd>{src.version || 'Not recorded'}</dd></div>
-              <div><dt>Rules version</dt><dd>{src.ruleset || 'Not recorded'}</dd></div>
-              <div><dt>Latest evidence</dt><dd>{src.evidenceAt || 'None yet'}</dd></div>
-              <div><dt>Date basis</dt><dd>{src.basis === 'observation' ? 'Observation date' : src.basis === 'report' ? `Report date (${src.reportAt || '—'})` : 'Not recorded'}</dd></div>
-              <div><dt>Sources</dt><dd>TLS/SSH scans, certificates, PQC checks, application settings, risk register</dd></div>
-            </dl>
+            </details>
+            <MoreInfo id="readiness-sources" summary="Methodology and data sources" className="pqx-source-more">
+              <dl className="pqx-source" aria-label="Data sources and score version">
+                <div><dt>Methodology</dt><dd>{src.version || 'Not recorded'}</dd></div>
+                <div><dt>Rules version</dt><dd>{src.ruleset || 'Not recorded'}</dd></div>
+                <div><dt>Latest evidence</dt><dd>{src.evidenceAt || 'None yet'}</dd></div>
+                <div><dt>Date basis</dt><dd>{src.basis === 'observation' ? 'Observation date' : src.basis === 'report' ? `Report date (${src.reportAt || '—'})` : 'Not recorded'}</dd></div>
+                <div><dt>Sources</dt><dd>TLS/SSH scans, certificates, PQC checks, application settings, risk register</dd></div>
+              </dl>
+            </MoreInfo>
           </>
         )}
       </section>
@@ -196,7 +267,7 @@ export default function QuantumReadinessPage({ enterpriseData, loading = false, 
         </div>
 
         <div role="tabpanel" id="pqx-panel-overview" aria-labelledby="pqx-tab-overview" className="ivx-panel" hidden={tab !== 'overview'}>
-          <p className="cbx-hint pqx-purpose">Each area is scored from 0 to 100 only when there is enough evidence. Worst first; areas that are not scored come last with the reason.</p>
+          <p className="cbx-hint pqx-purpose">Each area is scored 0–100 only with enough evidence. Worst first; unscored areas come last, with the reason.</p>
           {!ready ? <p className="cbx-hint">{loadError ? errorText : 'Loading…'}</p> : areas.length === 0 ? <p className="arx-empty" role="status">No readiness areas in the results yet. They appear after a scan finishes and its evidence is processed.</p> : (
             <ul className="pqx-areas">
               {areas.map((a) => (

@@ -21,13 +21,14 @@ const AUDIT = [
   { id: 1, created_at: at(6), actor: 'zz-admin', action: 'user_login', subject: 'zz-admin', details: 'Signed in.' },
 ];
 
-test('the API facts the page states: newest first, at most 1000, no paging or date filter, UTC times', () => {
+test('the API facts the page states: newest first, at most 1000, no paging or date filter, UTC times; optional subject filter (prompt 21)', () => {
   const api = read('../../backend/src/routes/api.js');
-  const route = api.slice(api.indexOf("router.get('/audit'"), api.indexOf("router.get('/audit'") + 500);
+  const route = api.slice(api.indexOf("router.get('/audit'"), api.indexOf("router.get('/audit'") + 900);
   assert.match(route, /Math\.min\(1000,/);
   assert.match(route, /SELECT \* FROM audit_logs ORDER BY id DESC LIMIT \?/);
   const body = route.slice(0, route.indexOf('res.json(rows)'));
-  assert.deepEqual([...new Set([...body.matchAll(/req\.query\.([a-z_]+)/gi)].map((m) => m[1]))], ['limit'], 'limit is the only query parameter');
+  assert.deepEqual([...new Set([...body.matchAll(/req\.query\.([a-z_]+)/gi)].map((m) => m[1]))], ['limit', 'subject'], 'limit, and since prompt 21 an optional subject filter; no paging or dates');
+  assert.match(route, /WHERE subject IN \(\?\) ORDER BY id DESC LIMIT \?/);
   assert.equal(AUDIT_LIMIT, 1000);
   assert.match(read('../../backend/src/db.js'), /timezone: 'Z'/);
   // Every signed-in role can read it today: the read:audit permission is defined but not enforced here.

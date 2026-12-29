@@ -30,7 +30,7 @@ const data = {
   ],
 };
 
-test('states: checked, plaintext, unknown and no open ports are never mixed up', () => {
+test('states: checked, plaintext, unknown, not assessed and no open ports are never mixed up', () => {
   const hosts = buildHosts(data);
   const by = Object.fromEntries(hosts.map((h) => [h.ip, h]));
   assert.equal(hosts.length, 8, 'subnet record is not a host; duplicate host records merge');
@@ -45,7 +45,7 @@ test('states: checked, plaintext, unknown and no open ports are never mixed up',
   assert.equal(by['192.0.2.12'].cause_label, 'Connection failed');
   assert.equal(by['192.0.2.13'].state, 'assessed');
   assert.equal(by['192.0.2.13'].pqc, true);
-  assert.equal(by['192.0.2.14'].state, 'unknown', 'never scanned is unknown, not "no encryption"');
+  assert.equal(by['192.0.2.14'].state, 'not_assessed', 'never scanned is not assessed: neither "no encryption" nor "unknown"');
   assert.equal(by['192.0.2.14'].cause_code, 'not_scanned');
   assert.equal(by['192.0.2.14'].last_assessed_text, 'Never');
   assert.equal(by['192.0.2.15'].state, 'no_ports', 'scanned with nothing open');
@@ -55,7 +55,7 @@ test('states: checked, plaintext, unknown and no open ports are never mixed up',
   assert.equal(by['192.0.2.17'].state, 'unknown');
   assert.match(by['192.0.2.17'].cause_label, /Unrecognised status “weird_new_status”/);
   const c = stateCounts(hosts);
-  assert.deepEqual(c, { assessed: 2, plaintext: 1, unknown: 4, no_ports: 1 });
+  assert.deepEqual(c, { assessed: 2, plaintext: 1, unknown: 3, not_assessed: 1, no_ports: 1 });
   assert.equal(Object.values(c).reduce((a, b) => a + b, 0), hosts.length, 'states add up to the host total');
 });
 

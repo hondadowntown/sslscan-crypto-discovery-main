@@ -30,6 +30,7 @@ import CryptoInventoryPage, { INVENTORY_DEFAULT_UI, InventorySubnav } from './pa
 import AnalyticsPage from './pages/AnalyticsPage.jsx';
 import ScannerSetupPage from './pages/ScannerSetupPage.jsx';
 import RiskRegisterPage from './pages/RiskRegisterPage.jsx';
+import CompatibilityPage from './pages/CompatibilityPage.jsx';
 import QuantumReadinessPage from './pages/QuantumReadinessPage.jsx';
 import TargetRequirementsPage from './pages/TargetRequirementsPage.jsx';
 import MigrationRoadmapPage from './pages/MigrationRoadmapPage.jsx';
@@ -52,6 +53,14 @@ import Sidebar from './components/Sidebar.jsx';
 import { encryptForScanner } from './utils/scannerCrypto.js';
 import ScanInspectDrawer from './components/ScanInspectDrawer.jsx';
 import { DocumentationView, MethodologyView, SupportView } from './pages/HelpPages.jsx';
+import { usesUxStandard } from './utils/uxStandard.js';
+import { ScopeContextBar, ScopeContextProvider } from './components/ScopeContext.jsx';
+import { isContextPage } from './utils/scopeContext.js';
+import { nextStepFor } from './utils/nextStep.js';
+import NextStep from './components/NextStep.jsx';
+import AppChooser from './components/AppChooser.jsx';
+import ChangePassword from './components/ChangePassword.jsx';
+import { clearChoice, readChoice, saveChoice } from './utils/appChoice.js';
 
 const NAV_DEFINE = [
   { id: 'new', label: 'Engagement & Scope' },
@@ -70,6 +79,7 @@ const NAV_DISCOVER = [
 
 const NAV_DIAGNOSE = [
   { id: 'readiness', label: 'PQC Readiness' },
+  { id: 'compatibility', label: 'Compatibility Assessment' },
   { id: 'register', label: 'Quantum Risk Register' },
 ];
 
@@ -260,15 +270,16 @@ export default function App() {
       readiness_assessment: ['readiness', 'diag-pqc'],
       compliance: ['requirements', 'des-req'],
       risk_register: ['register', 'diag-risk'],
+      compatibility_assessment: ['compatibility', 'diag-compat'],
       migration_roadmap: ['roadmap', 'des-road'],
       remediation: ['treatment', 'drv-act'],
       reports_exports: ['reporting', 'drv-prog'],
       roles_permissions: ['roles', 'admin-roles'],
-      crypto_register: ['crypto_register', 'ci-register'],
-      algorithm_inventory: ['algorithm_inventory', 'ci-algorithms'],
-      certificate_inventory: ['certificate_inventory', 'ci-certs'],
-      cryptographic_keys: ['cryptographic_keys', 'ci-keys'],
-      dependencies: ['dependencies', 'ci-deps'],
+      crypto_register: ['crypto_register', 'disc-inv'],
+      algorithm_inventory: ['algorithm_inventory', 'disc-inv'],
+      certificate_inventory: ['certificate_inventory', 'disc-inv'],
+      cryptographic_keys: ['cryptographic_keys', 'disc-inv'],
+      dependencies: ['dependencies', 'disc-inv'],
       applications: ['new', 'define-scope'],
       environments: ['architecture', 'define-arch'],
       cloud_resources: ['architecture', 'define-arch'],
@@ -290,10 +301,12 @@ export default function App() {
     show(m.text);
   }, []);
   const [showAccountDrawer, setShowAccountDrawer] = useState(false);
-  const [adminTokenInput, setAdminTokenInput] = useState(getAdminToken());
   const [isAuthenticated, setIsAuthenticated] = useState(Boolean(getAdminToken()));
-  const [loginForm, setLoginForm] = useState({ username: 'admin', password: '' });
+  const [loginForm, setLoginForm] = useState({ username: '', password: '' });
   const [loginError, setLoginError] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  // Prompt 25: the application chosen after sign-in, for this browser tab ('main' opens this app).
+  const [appChoice, setAppChoice] = useState(() => readChoice());
   // 'pending' while asking the backend for an automatic session, 'on' if it gave one, 'off' if not.
   const [autoLogin, setAutoLogin] = useState(getAdminToken() ? 'off' : 'pending');
   // Role the server returned at sign-in (login or auto-session); null after a page reload. A cue only: the server checks every request.
@@ -460,7 +473,6 @@ export default function App() {
   useEffect(() => {
     const onUnauth = () => {
       setAdminToken('');
-      setAdminTokenInput('');
       setIsAuthenticated(false);
       setSessionRole(null);
       setAutoLogin('pending'); // try an automatic session again before showing the login form
@@ -547,7 +559,6 @@ export default function App() {
       .then((res) => {
         if (cancelled) return;
         setAdminToken(res.token);
-        setAdminTokenInput(res.token);
         setLoginForm({ username: res.actor || 'admin', password: '' });
         setSessionRole(res.role || null);
         setIsAuthenticated(true);
@@ -604,7 +615,9 @@ export default function App() {
         body: JSON.stringify(loginForm),
       });
       setAdminToken(res.token);
-      setAdminTokenInput(res.token);
+      clearChoice();
+      setAppChoice(null); // a new sign-in asks which application to open
+      setShowPassword(false);
       setIsAuthenticated(true);
       setSessionRole(res.role || null);
       setLoginForm({ username: res.actor || 'admin', password: '' });
@@ -620,10 +633,27 @@ export default function App() {
       // Ignore logout network errors; still clear local session
     }
     setAdminToken('');
-    setAdminTokenInput('');
     setIsAuthenticated(false);
     setSessionRole(null);
     setShowAccountDrawer(false);
+    clearChoice();
+    setAppChoice(null);
+    setLoginForm({ username: '', password: '' });
+  }
+
+  // After a reload only the token is kept: ask the server whose session it is (for the account button).
+  useEffect(() => {
+    if (!isAuthenticated || loginForm.username) return undefined;
+    let live = true;
+    apiFetch('/api/auth/verify', { method: 'POST', body: '{}' })
+      .then((r) => { if (live && r?.actor) { setLoginForm((x) => ({ ...x, username: r.actor })); if (r.role) setSessionRole(r.role); } })
+      .catch(() => { /* a 401 signs out through zeno:unauthorized */ });
+    return () => { live = false; };
+  }, [isAuthenticated, loginForm.username]);
+
+  function chooseApp(app) {
+    if (app.id === 'main') { saveChoice('main'); setAppChoice('main'); return; }
+    window.location.assign(app.url); // the second application is a separate site path
   }
 
   function handleEditScope(savedScope) {
@@ -1296,7 +1326,7 @@ export default function App() {
           <img src="/zeno-logo.png" alt="ZENO Post Quantum Clarity" className="login-logo" />
           <h1 style={{ fontSize: 22, textAlign: 'center', marginBottom: 4 }}>Sign in</h1>
           <p className="muted" style={{ textAlign: 'center', marginBottom: 16 }}>
-            Enter your administrator credentials to manage scans and risks.
+            Sign in with your username and password, then choose an application.
           </p>
           {loginError && (
             <div id="message" className="error">{loginError}</div>
@@ -1307,20 +1337,36 @@ export default function App() {
               <input
                 type="text"
                 required
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                maxLength={128}
                 value={loginForm.username}
                 onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })}
               />
             </label>
             <label className="wide">
               Password
-              <input
-                type="password"
-                required
-                placeholder="Enter password"
-                value={loginForm.password}
-                onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
-              />
+              <span className="login-pass">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  maxLength={256}
+                  placeholder="Enter password"
+                  value={loginForm.password}
+                  onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
+                />
+                <button type="button" className="login-show" aria-pressed={showPassword} aria-label={showPassword ? 'Hide password' : 'Show password'} title={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword((v) => !v)}>
+                  {showPassword ? (
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2" /><path d="M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /><path d="M2 2l20 20" /></svg>
+                  ) : (
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+                  )}
+                </button>
+              </span>
             </label>
+           
             <div className="wide" style={{ marginTop: 6 }}>
               <button type="submit" className="primary" style={{ width: '100%' }}>Sign in</button>
             </div>
@@ -1328,6 +1374,10 @@ export default function App() {
         </div>
       </div>
     );
+  }
+
+  if (appChoice !== 'main') {
+    return <AppChooser actor={loginForm.username} onChoose={chooseApp} onSignOut={handleLogout} />;
   }
 
   return (
@@ -1344,12 +1394,15 @@ export default function App() {
           setMobileNavOpen(false);
         }}
         onOpenAdmin={() => setShowAccountDrawer(true)}
+        onChangePassword={() => { setMobileNavOpen(false); setShowAccountDrawer(true); setTimeout(() => document.getElementById('cpw-current')?.focus(), 50); }}
+        onSignOut={() => { setMobileNavOpen(false); handleLogout(); }}
       />
       {mobileNavOpen && (
         <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} aria-hidden="true" />
       )}
 
-      <main>
+      <ScopeContextProvider active={isContextPage(currentTab)}>
+      <main className={usesUxStandard(currentTab) ? 'ux-std' : undefined}>
         <div className="app-topbar">
           <button
             type="button"
@@ -1400,6 +1453,7 @@ export default function App() {
           </div>
 
         </div>
+        <ScopeContextBar />
 
         {tab === 'overview' && (
           <ExecutiveDashboardNewView
@@ -1574,10 +1628,14 @@ export default function App() {
           <AnalyticsPage
             enterpriseData={enterpriseDashboard}
             scans={scans}
+            risks={risks}
+            assets={assets}
+            impactReady={risksLoad === 'ok' && assetsLoad === 'ok'}
             inspectScan={inspectScan}
             loading={!enterpriseDashboard && dashboardLoad === 'loading'}
             loadError={!enterpriseDashboard && dashboardLoad === 'error'}
             via={activeMenuKey === 'diag-gaps' ? 'gaps' : ''}
+            onNavigate={navigate}
           />
         )}
 
@@ -1590,8 +1648,18 @@ export default function App() {
           />
         )}
 
+        {tab === 'compatibility' && (
+          <CompatibilityPage
+            enterpriseData={enterpriseDashboard}
+            risks={risks}
+            assets={assets}
+            loading={(!enterpriseDashboard && dashboardLoad === 'loading') || risksLoad === 'loading'}
+            loadError={(!enterpriseDashboard && dashboardLoad === 'error') || risksLoad === 'error'}
+            onNavigate={navigate}
+          />
+        )}
         {tab === 'register' && (
-          <RiskRegisterPage risks={risks} loading={risksLoad === 'loading'} loadError={risksLoad === 'error'} updateTreatment={updateTreatment} onNavigate={navigate} />
+          <RiskRegisterPage risks={risks} assets={assets} loading={risksLoad === 'loading'} loadError={risksLoad === 'error'} updateTreatment={updateTreatment} onNavigate={navigate} />
         )}
 
         {tab === 'treatment' && (
@@ -1603,6 +1671,7 @@ export default function App() {
             navigate={navigate}
             ui={actionsUi}
             setUi={setActionsUi}
+            assets={assets}
           />
         )}
 
@@ -1655,6 +1724,7 @@ export default function App() {
             loadError={risksLoad === 'error'}
             updateTreatment={updateTreatment}
             onNavigate={navigate}
+            assets={assets}
           />
         )}
 
@@ -1684,7 +1754,7 @@ export default function App() {
             workersLoad={workersLoad}
             theme={theme}
             setTheme={setTheme}
-            username={loginForm.username}
+            username={loginForm.username || 'admin'}
             sessionRole={sessionRole}
             setMessage={setMessage}
             navigate={navigate}
@@ -1713,7 +1783,15 @@ export default function App() {
         {tab === 'dependencies' && (
           <DependencyGraphView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard && dashboardLoad === 'loading'} loadError={!enterpriseDashboard && dashboardLoad === 'error'} />
         )}
+
+        {/* The next activity in the 5D methodology (not on the page of one scan). */}
+        {usesUxStandard(currentTab) && !(tab === 'history' && inspectId) && (() => {
+          const step = nextStepFor(tab);
+          const target = step && ALL_TABS.find((t) => t.id === step.to);
+          return <NextStep step={step} targetLabel={target?.label} onNavigate={navigate} />;
+        })()}
       </main>
+      </ScopeContextProvider>
 
       {selectedScan && (
         <ScanInspectDrawer
@@ -1728,49 +1806,11 @@ export default function App() {
         <div className="drawer-backdrop" onClick={() => setShowAccountDrawer(false)}>
           <div className="drawer" onClick={(e) => e.stopPropagation()}>
             <div className="dialog-top">
-              <h2>Risk Account & Settings</h2>
+              <h2>Account</h2>
               <button onClick={() => setShowAccountDrawer(false)}>Close</button>
             </div>
-            <p className="muted">
-              Enter the Admin Bearer token configured in <code>backend/.env</code> (<code>ADMIN_TOKEN</code>) to authorize risk treatments and overrides.
-            </p>
-            <div className="form">
-              <label className="wide">
-                Admin Bearer Token
-                <input
-                  type="password"
-                  value={adminTokenInput}
-                  onChange={(e) => setAdminTokenInput(e.target.value)}
-                />
-              </label>
-              <div className="inline wide">
-                <button
-                  className="primary"
-                  onClick={async () => {
-                    const token = adminTokenInput.trim();
-                    setAdminToken(token);
-                    try {
-                      await apiFetch('/api/auth/verify', { method: 'POST', body: '{}' });
-                      setShowAccountDrawer(false);
-                      setMessage({ type: 'ok', text: 'Signed in: Bearer token verified.' });
-                    } catch (err) {
-                      setMessage({ type: 'error', text: err.message });
-                    }
-                  }}
-                >
-                  Sign in / Save
-                </button>
-                <button
-                  onClick={() => {
-                    setAdminToken('');
-                    setAdminTokenInput('');
-                    setShowAccountDrawer(false);
-                  }}
-                >
-                  Sign out
-                </button>
-              </div>
-            </div>
+           
+            <ChangePassword username={loginForm.username} setMessage={setMessage} />
           </div>
         </div>
       )}

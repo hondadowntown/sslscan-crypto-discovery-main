@@ -149,7 +149,7 @@ export function priorityDistribution(implementations) {
 
 // The backend's application readiness states and what evidence each one rests on.
 export const APP_STATES = {
-  'Verified Hybrid/PQC': { tone: 'good', meaning: 'Assessed; every observed implementation is safe and hybrid or PQC key exchange was seen.', next: 'Keep scanning to confirm; check certificates and signatures for PQC plans.' },
+  'Verified Hybrid/PQC': { tone: 'good', meaning: 'Assessed; no quantum-vulnerable implementation was observed and hybrid or PQC key exchange was seen. Not proof of quantum safety: see Implementation status.', next: 'Keep scanning to confirm; check certificates and signatures for PQC plans.' },
   'Transitioning (Partial Hybrid)': { tone: 'mid', meaning: 'Hybrid or PQC key exchange was seen, but quantum-vulnerable implementations remain.', next: 'Migrate the remaining vulnerable implementations (see Migration roadmap).' },
   'Classical Adequate (No PQC)': { tone: 'mid', meaning: 'No vulnerable implementation was found, but no hybrid or PQC key exchange either.', next: 'Plan hybrid key exchange (ML-KEM) on its TLS services.' },
   'Quantum Vulnerable': { tone: 'low', meaning: 'Quantum-vulnerable implementations were found and no hybrid or PQC key exchange.', next: 'Start with its P1 / P2 items in the roadmap and risk register.' },
@@ -189,4 +189,77 @@ export function loadTab(storage) {
 }
 export function saveTab(storage, tab) {
   try { storage?.setItem(TAB_KEY, tab); } catch { /* storage unavailable */ }
+}
+
+// ---- Implementation status (prompt 14) ------------------------------------------------------
+// One status per crypto-capable service, from evidence the scans recorded. Support for a PQC
+// algorithm is not counted as quantum safety: only key exchange without a classical fallback
+// AND a post-quantum certificate key AND no quantum-vulnerable implementation is "verified".
+export const IMPLEMENTATION_STATUSES = [
+  { id: 'verified_safe', label: 'Verified quantum-safe', tone: 'pqc2', meaning: 'PQC or hybrid key exchange with no classical fallback, a post-quantum certificate key, and no quantum-vulnerable implementation recorded.' },
+  { id: 'hybrid', label: 'Hybrid implementation', tone: 'pqc', meaning: 'Hybrid (classical + PQC) key exchange is enabled, but classical fallback or classical signatures remain. Not counted as quantum-safe.' },
+  { id: 'capability', label: 'PQC capability', tone: 'mid', meaning: 'A PQC algorithm is supported (key exchange group or certificate key), but not in a hybrid or PQC-only setup. Support alone does not show quantum safety.' },
+  { id: 'conventional', label: 'Conventional implementation', tone: 'low', meaning: 'Only classical key exchange was observed.' },
+  { id: 'unknown', label: 'Unknown', tone: 'none', meaning: 'The service was not read, the check is not supported, or key exchange groups were not listed. Missing evidence is not proof either way.' },
+];
+const STATUS_BY_ID = Object.fromEntries(IMPLEMENTATION_STATUSES.map((s) => [s.id, s]));
+const CRYPTO_CAPABLE = new Set(['confirmed_tls', 'confirmed_ssh', 'failed_handshake', 'unsupported_protocol']);
+const KEX_CLAIMS = new Set(['advertised_group', 'advertised_kex']);
+
+/** Status of one service from its PQC evidence rows and implementation records. */
+export function serviceStatus(svc, items = [], impls = []) {
+  if (svc?.crypto_status !== 'confirmed_tls' && svc?.crypto_status !== 'confirmed_ssh') return { status: 'unknown', reason: 'Service not read (handshake failed or check not supported).' };
+  const verified = items.filter((i) => /^verified/i.test(String(i.verification_status || '')));
+  const kex = verified.filter((i) => KEX_CLAIMS.has(i.claim_type) && (i.family_bucket === 'Hybrids' || i.family_bucket === 'ML-KEM'));
+  const hybridKex = kex.filter((i) => i.family_bucket === 'Hybrids');
+  const noFallback = kex.length > 0 && kex.every((i) => /only/i.test(String(i.fallback_behavior || '')));
+  const cert = verified.filter((i) => i.claim_type === 'present_in_certificate');
+  const shor = impls.some((i) => /shor/i.test(String(i.quantum_classification || '')));
+  if (kex.length && noFallback && cert.length && !shor) return { status: 'verified_safe', reason: 'PQC/hybrid key exchange only, PQC certificate key, no Shor-vulnerable implementation.' };
+  if (hybridKex.length || (!kex.length && svc.pqc_status === 'hybrid_advertised_or_negotiated')) {
+    const why = [noFallback ? null : 'classical fallback enabled', cert.length ? null : 'classical certificate key', shor ? 'Shor-vulnerable implementation recorded' : null].filter(Boolean);
+    return { status: 'hybrid', reason: `Hybrid key exchange enabled${why.length ? `; ${why.join(', ')}` : ''}.` };
+  }
+  if (kex.length || cert.length || svc.pqc_status === 'pure_pqc') return { status: 'capability', reason: kex.length ? 'PQC key exchange group supported alongside classical key exchange.' : 'PQC certificate key without PQC key exchange.' };
+  if (svc.pqc_status === 'classical_only_observed') return { status: 'conventional', reason: 'Only classical key exchange observed.' };
+  return { status: 'unknown', reason: items.some((i) => i.claim_type === 'unknown_not_enumerated') ? 'Key exchange groups were not listed by the scan.' : 'No PQC evidence recorded for this service.' };
+}
+
+/** Crypto-capable services by implementation status, with counts that add up to the total. */
+export function implementationStatus(data) {
+  const services = (Array.isArray(data?.services) ? data.services : []).filter((s) => CRYPTO_CAPABLE.has(s?.crypto_status));
+  const items = Array.isArray(data?.pqc_discovery?.items) ? data.pqc_discovery.items : [];
+  const impls = Array.isArray(data?.crypto_register?.implementations) ? data.crypto_register.implementations : [];
+  const byEndpoint = (list) => { const m = new Map(); for (const x of list) { const k = x?.endpoint; if (!k) continue; if (!m.has(k)) m.set(k, []); m.get(k).push(x); } return m; };
+  const itemsAt = byEndpoint(items);
+  const implsAt = byEndpoint(impls);
+  const rows = services.map((s) => {
+    const r = serviceStatus(s, itemsAt.get(s.endpoint) || [], implsAt.get(s.endpoint) || []);
+    return { id: s.id || s.endpoint, endpoint: s.endpoint, protocol: s.detected_protocol || '', ...r, status_label: STATUS_BY_ID[r.status].label };
+  });
+  const total = rows.length;
+  const counts = IMPLEMENTATION_STATUSES.map((st) => {
+    const count = rows.filter((r) => r.status === st.id).length;
+    return { ...st, count, pct: total ? Math.round((count / total) * 1000) / 10 : 0 };
+  });
+  return { total, counts, rows };
+}
+
+/** The four questions of the summary: posture, coverage, deficiencies, evidence confidence. */
+export function readinessSummary(data) {
+  const elig = eligibility(data);
+  const status = implementationStatus(data);
+  const exposure = exposureDistribution(data?.crypto_register?.implementations);
+  const num = (x) => (Number.isFinite(x) ? x : Number.isFinite(x?.value) ? x.value : null);
+  const g = (id) => exposure.groups.find((x) => x.id === id)?.count || 0;
+  const met = elig.gates.filter((x) => x.met === true).length;
+  const unchecked = elig.gates.filter((x) => x.met === null).length;
+  const assetTotal = Array.isArray(data?.assets) ? data.assets.length : null;
+  const at = (id) => status.counts.find((c) => c.id === id).count;
+  return {
+    posture: { eligible: elig.eligible, score: elig.score, safe: at('verified_safe'), hybrid: at('hybrid'), capability: at('capability'), conventional: at('conventional'), unknown: at('unknown'), services: status.total },
+    coverage: { assessed: num(data?.kpis?.assessed_assets), assets: assetTotal, crypto: num(data?.kpis?.effective_crypto_coverage_pct) },
+    deficiencies: { broken: g('broken'), shor: g('shor'), grover: g('grover_weak'), p1: num(data?.kpis?.p1_migration_items) },
+    confidence: { met, gates: elig.gates.length, unchecked, completeness: elig.evidenceCompleteness, pqcChecks: elig.pqcProbeCompletion, level: met === elig.gates.length && elig.gates.length > 0 ? 'Sufficient' : met === 0 ? 'Insufficient' : 'Partial' },
+  };
 }

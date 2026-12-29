@@ -2,8 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ASSET_TYPE_PROFILES, DEVICE_OS_OPTIONS, isScannerOnline } from '../utils/uiHelpers.js';
 import { POSTURE, fmtDate } from '../utils/scopeView.js';
 import { EVIDENCE, SCOPE_STATE, buildArchitectureView } from '../utils/architectureView.js';
-import { baseScanFor, canStart, emptyHostsText, scanWarnings, startReview } from '../utils/runScanView.js';
+import {
+  baseScanFor, canStart, emptyHostsText, scanWarnings, scopeHeadline, scopeMatches, scopeStateCounts, scopeStateKey, startReview,
+} from '../utils/runScanView.js';
 import { scanStatusLabel } from '../utils/scanStatus.js';
+import { handOff, takeFocus } from '../utils/focusHandoff.js';
+import { decodeTargets, scopesForHosts } from '../utils/handover.js';
 
 const SYSTEMS = [
   { id: 'linux', label: 'Linux' },
@@ -111,10 +115,18 @@ export default function StartScansPage({
   const [hostQuery, setHostQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [typeSaving, setTypeSaving] = useState(false);
+  const [scopeQuery, setScopeQuery] = useState('');
+  const [scopeState, setScopeState] = useState('');
+  const [detailHost, setDetailHost] = useState(''); // host shown in the details panel
+  const detailRef = useRef(null);
+  const detailFrom = useRef(null);
   const reviewRef = useRef(null);
   const panelRef = useRef(null);
   const bulkRef = useRef(null);
   const memory = useRef(new Map()); // per scope: host selection, search and type filter
+  // Prompt 23: a validation scan handed over from a DRIVE activity: its hosts, never started from here.
+  const [validate, setValidate] = useState(() => decodeTargets(takeFocus('validate') || 'null'));
+  const validateApplied = useRef(false);
 
   const views = useMemo(
     () => (savedScopes || []).map((s) => buildArchitectureView(s, scans, assets, { scansTruncated: hasOlderScans })),
@@ -122,7 +134,18 @@ export default function StartScansPage({
   );
   const view = views.find((v) => v.scope.id === activeId) || views[0] || null;
   const startable = views.filter(canStart);
+  const listed = views.filter((v) => scopeMatches(v, scopeQuery, scopeState));
+  const stateCounts = useMemo(() => scopeStateCounts(views), [views]);
+  const head = scopeHeadline(view);
   const review = useMemo(() => startReview(views, selectedIds, workers, isScannerOnline), [views, selectedIds, workers]);
+  const vMatch = useMemo(() => (validate ? scopesForHosts(views, validate.hosts, canStart) : null), [validate, views]);
+  useEffect(() => {
+    if (!vMatch || validateApplied.current || !views.length) return;
+    validateApplied.current = true;
+    if (vMatch.scopes.length) setActiveId(vMatch.scopes[0].id);
+    const ids = vMatch.scopes.filter((x) => x.startable).map((x) => x.id);
+    if (ids.length) setSelectedIds(ids); // selected only: Review & start still asks before anything is queued
+  }, [vMatch, views.length]);
 
   // Switching scopes keeps each scope's own host selection, search and filter.
   const shownId = view?.scope.id || '';
@@ -133,12 +156,14 @@ export default function StartScansPage({
     const m = memory.current.get(shownId) || { picked: [], hostQuery: '', typeFilter: '' };
     setPicked(m.picked); setHostQuery(m.hostQuery); setTypeFilter(m.typeFilter);
     setPanelOpen(false);
+    setDetailHost('');
     lastId.current = shownId;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownId]);
 
   useEffect(() => { if (reviewOpen) reviewRef.current?.focus(); }, [reviewOpen]);
   useEffect(() => { if (panelOpen) panelRef.current?.focus(); }, [panelOpen]);
+  useEffect(() => { if (detailHost) detailRef.current?.focus(); }, [detailHost]);
   useEffect(() => { if (!review.scopes.length) setReviewOpen(false); setAck(false); }, [review.scopes.length, review.pending.length]);
 
   // Logins kept in config/credentials.json on a scanner (names only; the secret stays on the scanner).
@@ -196,6 +221,7 @@ export default function StartScansPage({
 
   const openPanel = (list) => {
     const first = list[0];
+    setDetailHost('');
     setPicked(list.map((h) => h.host));
     setLogin((l) => ({ ...EMPTY_LOGIN, system: first ? guessSystem(first.type) : l.system, scannerLogin: scannerLogins[0] || '' }));
     setPanelOpen(true);
@@ -205,6 +231,14 @@ export default function StartScansPage({
     ? p.filter((x) => !shownHosts.some((h) => h.host === x))
     : [...new Set([...p, ...shownHosts.map((h) => h.host)])]));
   const closePanel = () => { setPanelOpen(false); setLogin(EMPTY_LOGIN); setTimeout(() => bulkRef.current?.focus(), 0); };
+  // Host details: technical attributes and evidence of one host, beside the list (opens from the row).
+  const openDetails = (h, from) => {
+    if (panelOpen) { setPanelOpen(false); setLogin(EMPTY_LOGIN); }
+    detailFrom.current = from || null;
+    setDetailHost(h.host);
+  };
+  const closeDetails = () => { setDetailHost(''); const el = detailFrom.current; setTimeout(() => el?.focus?.(), 0); };
+  const detail = detailHost ? hosts.find((h) => h.host === detailHost) || null : null;
   const set = (patch) => setLogin((l) => ({ ...l, ...patch }));
   const chosenSaved = savedLogins.find((l) => l.id === login.savedLoginId) || null;
   const pickSaved = (id) => {
@@ -265,10 +299,10 @@ export default function StartScansPage({
       ? `Tick a scope marked Not scanned (${startable.length} available) to start it.`
       : `${plural(selectedIds.length, 'scope')} selected. Review before anything starts.`;
 
-  const tag = (v) => (canStart(v) ? SCOPE_STATE.none : SCOPE_STATE[v.state] || SCOPE_STATE.ok);
+  const tag = (v) => SCOPE_STATE[scopeStateKey(v)];
 
   return (
-    <div className="esx esx-define arx-page csx-page rsx-page" onKeyDown={(e) => { if (e.key === 'Escape') { if (panelOpen) closePanel(); else if (reviewOpen) setReviewOpen(false); } }}>
+    <div className="esx esx-define arx-page csx-page rsx-page" onKeyDown={(e) => { if (e.key === 'Escape') { if (panelOpen) closePanel(); else if (detail) closeDetails(); else if (reviewOpen) setReviewOpen(false); } }}>
       <div className="esx-bar">
         <div className="csx-title">
           <span>Start the first scan of a saved scope. After it, add a read-only login to hosts and scan them again to read their configuration too.</span>
@@ -289,6 +323,26 @@ export default function StartScansPage({
           </button>
         </div>
       </div>
+
+      {validate && vMatch && (
+        <section className="esx-card rsx-validate" aria-labelledby="rsx-val-title">
+          <div className="esx-head"><h3 id="rsx-val-title">Validation scan for {validate.label}</h3>
+            <button type="button" className="arx-link esx-head-action" onClick={() => setValidate(null)}>Dismiss</button></div>
+          <p className="cbx-hint">Handed over from DRIVE: {plural(validate.hosts.length, 'host')} to scan again so the fixes can be validated ({validate.hosts.join(', ') || 'no host recorded'}). Nothing is queued from here until you review and start it.</p>
+          {vMatch.scopes.length > 0 && (
+            <ul className="rsx-val-list">
+              {vMatch.scopes.map((x) => (
+                <li key={x.id}>
+                  <button type="button" className="arx-link" onClick={() => setActiveId(x.id)}>{x.name}</button> covers {x.hosts.join(', ')}.{' '}
+                  {x.startable ? <span>Selected: use Review &amp; start.</span> : <span>Already scanned: re-scan {x.hosts.length === 1 ? 'it' : 'them'} from Scan History{' '}{x.hosts.map((h, k) => <React.Fragment key={h}>{k ? ', ' : ''}<button type="button" className="arx-link" onClick={() => { handOff('history-host', h); navigate('history', 'disc-history'); }}>{h}</button></React.Fragment>)}.</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {vMatch.uncovered.length > 0 && <p className="cbx-hint">Not in any saved scope: {vMatch.uncovered.join(', ')}. <button type="button" className="arx-link" onClick={() => navigate('new', 'define-scope')}>Create a scope</button> to scan {vMatch.uncovered.length === 1 ? 'it' : 'them'}.</p>}
+          {validate.activity && <p><button type="button" className="arx-link" onClick={() => { handOff('activity', validate.activity); navigate('treatment'); }}>Back to the activity in DRIVE</button></p>}
+        </section>
+      )}
 
       {reviewOpen && review.scopes.length > 0 && (
         <section id="rsx-review" className="esx-card rsx-review" aria-labelledby="rsx-review-title">
@@ -348,6 +402,20 @@ export default function StartScansPage({
               </button>
             )}
           </div>
+          {views.length > 0 && (
+            <div className="rsx-rail-tools">
+              <label className="arx-sr" htmlFor="rsx-scope-search">Search scopes</label>
+              <input id="rsx-scope-search" className="arx-search" type="search" placeholder="Search name, environment, address…" value={scopeQuery} onChange={(e) => setScopeQuery(e.target.value)} />
+              <label className="arx-sr" htmlFor="rsx-scope-state">Filter scopes by status</label>
+              <select id="rsx-scope-state" className="rsx-filter" value={scopeState} onChange={(e) => setScopeState(e.target.value)}>
+                <option value="">All statuses ({views.length})</option>
+                {stateCounts.map((c) => <option key={c.key} value={c.key}>{SCOPE_STATE[c.key].label} ({c.count})</option>)}
+              </select>
+              {(scopeQuery || scopeState) && (
+                <small className="rsx-hint" role="status">{listed.length} of {plural(views.length, 'scope')} shown</small>
+              )}
+            </div>
+          )}
           {views.length === 0 ? (
             <div className="csx-body">
               <div className="csx-empty" role={scopesLoad === 'error' ? 'alert' : 'status'}>
@@ -357,11 +425,11 @@ export default function StartScansPage({
               </div>
             </div>
           ) : (
-            <ul className="arx-scopes">
-              {views.map((v) => {
+            <ul className="arx-scopes rsx-scopes">
+              {listed.length === 0 && <li className="csx-empty">No scope matches the search or status.</li>}
+              {listed.map((v) => {
                 const t = tag(v);
                 const startOk = canStart(v);
-                const extra = v.hosts.length - v.evidenceCounts.latest;
                 return (
                   <li key={v.scope.id} className="rsx-rail-item">
                     {startOk && (
@@ -385,15 +453,9 @@ export default function StartScansPage({
                       </span>
                       <span className="arx-scope-meta">
                         {v.scope.environment} · {plural(v.items.length, 'target')}
+                        {startOk ? '' : ` · ${plural(v.hosts.length, 'host')}`}
                         {v.latestScan ? ` · ${fmtDate(v.latestScan.created_at)}` : ''}
                       </span>
-                      {!startOk && (
-                        <span className="arx-scope-nums">
-                          <span>{plural(v.hosts.length, 'host')}</span>
-                          <span>{plural(v.scans.length, 'scan')}{v.state === 'unknown' ? ' loaded' : ''}</span>
-                          {extra > 0 && <span className="arx-c-ev">{extra} not from latest scan</span>}
-                        </span>
-                      )}
                     </button>
                   </li>
                 );
@@ -404,10 +466,11 @@ export default function StartScansPage({
 
         {/* Main workspace */}
         {view ? (
-          <div className={`rsx-main ${panelOpen && targets.length ? 'has-panel' : ''}`}>
+          <div className={`rsx-main ${(panelOpen && targets.length) || detail ? 'has-panel' : ''}`}>
             <section className="esx-card rsx-work" aria-labelledby="rsx-work-title">
               <div className="esx-head">
                 <h3 id="rsx-work-title">{view.scope.application_name}</h3>
+                <span className={`${tag(view).cls} rsx-state`}>{tag(view).label}</span>
                 <span className="arx-chip">{view.scope.environment}</span>
                 <span className="arx-chip">{view.scope.deployment_model}</span>
                 <div className="esx-head-action rsx-head-btns">
@@ -421,15 +484,34 @@ export default function StartScansPage({
                 </div>
               </div>
 
-              <div className="rsx-targets">
-                <span className="csx-sub">Targets</span>
-                {view.zones.flatMap((z) => z.targets).map((t, i) => (
-                  <span className="rsx-target" key={`${t.address}-${i}`}>
-                    <code>{t.address}</code> {t.type}
-                    <em className={t.scan ? 'arx-c-ok' : 'arx-c-muted'}>{t.scan ? `${scanStatusLabel(t.scan.status)} · ${t.scan.id}` : view.state === 'unknown' ? 'scan not loaded' : 'not scanned'}</em>
-                  </span>
-                ))}
-              </div>
+              <dl className="rsx-glance" aria-label="Selected scope">
+                <div><dt>Status</dt><dd>{tag(view).label}</dd></div>
+                <div>
+                  <dt>Last scan</dt>
+                  <dd>{head.latestScan ? <>{fmtDate(head.latestScan.at)} · <button type="button" className="arx-link" onClick={() => inspectScan(head.latestScan.id)}>{head.latestScan.id}</button></> : 'None yet'}</dd>
+                </div>
+                <div><dt>Targets</dt><dd>{head.targets}{head.scans ? ` · ${head.targetsScanned} scanned` : ''}</dd></div>
+                <div>
+                  <dt>Hosts, by evidence</dt>
+                  <dd>
+                    {head.hosts === 0 ? '0' : head.evidence.map((e) => (
+                      <span key={e.kind} className={`arx-ev ${EVIDENCE[e.kind].cls}`} title={EVIDENCE[e.kind].label}>{e.count} · {EVIDENCE[e.kind].short}</span>
+                    ))}
+                  </dd>
+                </div>
+              </dl>
+
+              <details key={`t-${view.scope.id}`} className="esx-details rsx-targets-d" open={canStart(view) || undefined}>
+                <summary>Targets ({head.targets})</summary>
+                <div className="rsx-targets">
+                  {view.zones.flatMap((z) => z.targets).map((t, i) => (
+                    <span className="rsx-target" key={`${t.address}-${i}`}>
+                      <code>{t.address}</code> {t.type}
+                      <em className={t.scan ? 'arx-c-ok' : 'arx-c-muted'}>{t.scan ? `${scanStatusLabel(t.scan.status)} · ${t.scan.id}` : view.state === 'unknown' ? 'scan not loaded' : 'not scanned'}</em>
+                    </span>
+                  ))}
+                </div>
+              </details>
 
               {pending.length > 0 && (
                 <div className="rsx-pending" role="status">
@@ -533,7 +615,7 @@ export default function StartScansPage({
                               <td className="rsx-check">
                                 <input type="checkbox" checked={picked.includes(h.host)} onChange={() => togglePick(h)} aria-label={`Select ${h.host}`} />
                               </td>
-                              <td><button type="button" className="rsx-host" aria-label={`Open the scan results of ${h.host}`} onClick={() => inspectScan(h.scanId)}>{h.host}</button><small className="rsx-name">{[h.name, h.ports.length ? `ports ${h.ports.join(', ')}` : ''].filter(Boolean).join(' · ')}</small></td>
+                              <td><button type="button" className="rsx-host" aria-label={`Open the scan results of ${h.host}`} onClick={() => inspectScan(h.scanId)}>{h.host}</button>{h.name && <small className="rsx-name">{h.name}</small>}</td>
                               <td>
                                 {onSetHostType ? (
                                   <select className="rsx-type-sel" value={h.manualType || ''} disabled={typeSaving} aria-label={`Type of ${h.host}`} title={h.type}
@@ -542,16 +624,13 @@ export default function StartScansPage({
                                     {HOST_TYPES.filter((t) => t !== (h.detectedType || h.type)).map((t) => <option key={t} value={t}>{t}</option>)}
                                   </select>
                                 ) : h.type}
-                                {h.manualType && <small className="rsx-type-note" title="Set by a person; later scans keep it">set by you · scan found {h.detectedType}</small>}
+                                {h.manualType && <small className="rsx-type-note" title={`Set by a person; later scans keep it. The scan found ${h.detectedType}.`}>set by you</small>}
                               </td>
                               <td><span className={`arx-pill ${POSTURE[h.posture].cls}`}>{h.posture === 'pqc' ? h.groups[0] : POSTURE[h.posture].label}</span></td>
                               <td>
                                 {ev ? (
-                                  <span title={`${ev.label}${h.evidence.app ? ` (${h.evidence.app})` : ''}`}>
-                                    <span className={`arx-ev ${ev.cls}`}>{ev.short}</span>
-                                    <small className="rsx-name">{h.evidence.scanId}</small>
-                                  </span>
-                                ) : <small className="rsx-name">Target · {h.scanId}</small>}
+                                  <span className={`arx-ev ${ev.cls}`} title={`${ev.label}${h.evidence.app ? ` (${h.evidence.app})` : ''} · ${h.evidence.scanId}`}>{ev.short}</span>
+                                ) : <small className="rsx-name">Target</small>}
                               </td>
                               <td className="rsx-actions">
                                 {h.login?.state === 'ok' && <span className="rsx-login ok" title={h.login.summary}>✓ Used</span>}
@@ -559,6 +638,9 @@ export default function StartScansPage({
                                 {(!h.login || h.login.state === 'none') && <span className="rsx-login">No login</span>}
                                 <button type="button" className="rsx-add" aria-label={`${h.login?.state === 'ok' ? 'Scan again' : h.login?.state === 'failed' ? 'Fix login' : 'Add login'} for ${h.host}`} onClick={() => openPanel([h])}>
                                   {h.login?.state === 'ok' ? 'Scan again' : h.login?.state === 'failed' ? 'Fix login' : '+ Add login'}
+                                </button>
+                                <button type="button" className="arx-link rsx-details-btn" aria-label={`Details of ${h.host}`} aria-expanded={detailHost === h.host} onClick={(e) => (detailHost === h.host ? closeDetails() : openDetails(h, e.currentTarget))}>
+                                  Details
                                 </button>
                               </td>
                             </tr>
@@ -734,6 +816,42 @@ export default function StartScansPage({
                   {sending ? 'Sending…' : targets.length === 1 ? `Scan ${targets[0].host} again with this login →` : `Scan ${targets.length} hosts again with this login →`}
                 </button>
                 <small className="rsx-hint">All network checks run again, plus the login checks. The earlier scan is kept.</small>
+                </div>
+              </aside>
+            )}
+
+            {/* Host details: technical attributes and evidence, kept out of the table */}
+            {detail && !(panelOpen && targets.length) && (
+              <aside className="esx-card rsx-drawer rsx-detail" aria-labelledby="rsx-detail-title">
+                <div className="esx-head">
+                  <h3 id="rsx-detail-title" tabIndex={-1} ref={detailRef}>{detail.host}</h3>
+                  <button type="button" className="arx-link esx-head-action" onClick={closeDetails}>Close</button>
+                </div>
+                <div className="csx-body">
+                  <dl className="rsx-facts">
+                    {detail.name && <><dt>Name</dt><dd>{detail.name}</dd></>}
+                    <dt>Open ports</dt><dd>{detail.ports?.length ? detail.ports.join(', ') : 'None recorded'}</dd>
+                    <dt>Type</dt>
+                    <dd>{detail.type || 'Unknown'}{detail.manualType ? ` (set by you; the scan found ${detail.detectedType || 'another type'})` : ''}</dd>
+                    <dt>Key exchange</dt>
+                    <dd>{POSTURE[detail.posture]?.label || detail.posture}{detail.groups?.length ? ` · ${detail.groups.join(', ')}` : ''}</dd>
+                    <dt>Evidence</dt>
+                    <dd>
+                      {detail.evidence ? (
+                        <>
+                          <span className={`arx-ev ${EVIDENCE[detail.evidence.kind].cls}`}>{EVIDENCE[detail.evidence.kind].short}</span>{' '}
+                          {EVIDENCE[detail.evidence.kind].label}{detail.evidence.app ? ` (${detail.evidence.app})` : ''}
+                        </>
+                      ) : 'A target of this scope; the scan found no service on it.'}
+                    </dd>
+                    <dt>Scan</dt>
+                    <dd><button type="button" className="arx-link" onClick={() => inspectScan(detail.scanId)}>{detail.evidence?.scanId || detail.scanId}</button></dd>
+                    <dt>Login</dt>
+                    <dd>{detail.login?.state === 'ok' ? 'Used' : detail.login?.state === 'failed' ? 'Failed' : 'No login'}{detail.login?.summary ? ` · ${detail.login.summary}` : ''}</dd>
+                  </dl>
+                  <button type="button" className="esx-btn-primary" onClick={() => openPanel([detail])}>
+                    {detail.login?.state === 'ok' ? 'Scan again with a login' : detail.login?.state === 'failed' ? 'Fix the login' : 'Add a login'}
+                  </button>
                 </div>
               </aside>
             )}

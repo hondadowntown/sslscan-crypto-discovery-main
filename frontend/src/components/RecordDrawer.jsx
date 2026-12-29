@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { detailGroups } from '../utils/registerView.js';
+import { ScopeContextBar } from './ScopeContext.jsx';
 
 // Row details for a register record: every field, grouped and labelled, plus the raw record as the
 // API sent it. A dialog: focus moves in, Tab stays inside, Escape closes, focus returns to the opener.
@@ -55,6 +56,7 @@ export default function RecordDrawer({ row, fields, title, kicker, onClose, chil
             {kicker && <span className="cbx-kicker">{kicker}</span>}
             <h2 id="rgx-drawer-title" tabIndex={-1}>{title}</h2>
             <small className="cbx-hint">{total} fields, {filled} with a value</small>
+            <ScopeContextBar compact />
           </div>
           <button type="button" className="esx-btn-ghost" onClick={onClose} aria-label="Close details">Close</button>
         </div>

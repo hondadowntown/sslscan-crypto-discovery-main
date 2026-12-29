@@ -5,6 +5,7 @@
 // The API offers two operations only: GET /api/enterprise/users and POST /api/enterprise/users, which
 // creates a user, or for an existing username changes the role and re-enables the account (the
 // password is ignored). There is no password reset, disable or delete.
+import { PASSWORD_POLICY, passwordError } from './passwordPolicy.js';
 
 export const ROLES = [
   { id: 'admin', name: 'Admin', about: 'Everything, including users, scanners and settings.' },
@@ -69,7 +70,7 @@ export function userRows(users) {
 }
 
 export const USERNAME = { min: 3, max: 128 }; // users.username VARCHAR(128)
-export const PASSWORD = { min: 8, max: 256 };
+export const PASSWORD = PASSWORD_POLICY; // prompt 25: 12+ characters, upper, lower, number, symbol
 
 const sameName = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase(); // MySQL default collation ignores case
 
@@ -82,9 +83,8 @@ export function validateCreate(f, users = []) {
   else if (t.length > USERNAME.max) e.username = `Use at most ${USERNAME.max} characters (now ${t.length}).`;
   else if (users.some((u) => sameName(u.username, t))) e.username = `${t} already exists. To change its role, use Change role in the list; this form only creates new accounts.`;
   const p = String(f.password || '');
-  if (!p) e.password = 'Enter a password.';
-  else if (p.length < PASSWORD.min) e.password = `Use at least ${PASSWORD.min} characters (now ${p.length}).`;
-  else if (p.length > PASSWORD.max) e.password = `Use at most ${PASSWORD.max} characters.`;
+  const weak = passwordError(p, t);
+  if (weak) e.password = weak;
   if (p && f.confirm !== p) e.confirm = 'The two passwords do not match.';
   if (!ROLE_IDS.includes(f.role)) e.role = 'Choose a role.';
   return { errors: e, valid: Object.keys(e).length === 0 };

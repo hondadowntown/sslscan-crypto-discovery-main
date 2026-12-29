@@ -72,3 +72,46 @@ export function baseScanFor(view, host) {
   if (own) return own.id;
   return view?.latestDone?.id || view?.latestScan?.id;
 }
+
+// Scope list (prompt 07): the state each scope shows, the same as its status tag.
+// A scope that can still start counts as Not scanned; otherwise the view's own state.
+export const SCOPE_STATE_ORDER = ['none', 'running', 'failed', 'stopped', 'empty', 'unknown', 'ok'];
+export function scopeStateKey(view) {
+  if (canStart(view)) return 'none';
+  return SCOPE_STATE_ORDER.includes(view?.state) ? view.state : 'ok';
+}
+
+// One search over what identifies a scope: name, environment, deployment model and target addresses.
+export function scopeMatches(view, query = '', state = '') {
+  if (state && scopeStateKey(view) !== state) return false;
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return true;
+  const s = view.scope || {};
+  const addresses = (view.zones || []).flatMap((z) => z.targets || []).map((t) => t.address);
+  return [s.application_name, s.environment, s.deployment_model, ...addresses]
+    .some((v) => String(v ?? '').toLowerCase().includes(q));
+}
+
+// The states present in the list, with counts, in a fixed order: the state filter offers only these.
+export function scopeStateCounts(views) {
+  const counts = new Map();
+  for (const v of views || []) { const k = scopeStateKey(v); counts.set(k, (counts.get(k) || 0) + 1); }
+  return SCOPE_STATE_ORDER.filter((k) => counts.has(k)).map((k) => ({ key: k, count: counts.get(k) }));
+}
+
+// The selected scope at a glance. Hosts are split by where their evidence comes from, so hosts
+// collected by this scope are never counted together with hosts inherited from another scope's scan.
+export function scopeHeadline(view) {
+  if (!view) return null;
+  const targets = (view.zones || []).flatMap((z) => z.targets || []);
+  const ev = view.evidenceCounts || {};
+  return {
+    state: scopeStateKey(view),
+    latestScan: view.latestScan ? { id: view.latestScan.id, at: view.latestScan.created_at || null } : null,
+    scans: (view.scans || []).length,
+    targets: targets.length,
+    targetsScanned: targets.filter((t) => t.scan).length,
+    hosts: (view.hosts || []).length,
+    evidence: ['latest', 'earlier', 'other', 'unlisted'].map((k) => ({ kind: k, count: ev[k] || 0 })).filter((e) => e.count > 0),
+  };
+}

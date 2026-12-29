@@ -6,17 +6,41 @@
 //   plain     = the service answered without encryption (confirmed_plaintext, identified_service)
 //   unchecked = anything else: the encryption state is unknown.
 // A host state follows from its ports. A host with no open port is "no open ports" only if it was
-// scanned; a host that was never scanned is unknown, never "no encryption".
+// scanned; a host that was never scanned is "not assessed", never "no encryption" and never "unknown".
 import { portBucket } from './portPopulation.js';
 import { formatEvidenceUtc } from './uiHelpers.js';
+import { FRESHNESS, THRESHOLD_DAYS } from './refreshView.js';
 
 export const HOST_STATES = {
-  assessed: { label: 'Encryption checked', short: 'Checked', meaning: 'TLS or SSH was read on at least one port. Other ports on the host may still be plaintext or unchecked; they are listed.' },
-  plaintext: { label: 'Plaintext only', short: 'Plaintext only', meaning: 'Every open port answered without encryption. The state is known: traffic to this host is not encrypted.' },
-  unknown: { label: 'Not assessed (unknown)', short: 'Not assessed', meaning: 'The encryption state is unknown: the host was not scanned, the scan failed, or no open port could be checked.' },
-  no_ports: { label: 'No open ports found', short: 'No open ports', meaning: 'The host was scanned and no open TCP port answered, so there was nothing to check.' },
+  assessed: { label: 'Encryption checked', short: 'Checked', result: 'verified', meaning: 'TLS or SSH was read on at least one port. Other ports on the host may still be plaintext or unchecked; they are listed.' },
+  plaintext: { label: 'Plaintext only', short: 'Plaintext only', result: 'verified', meaning: 'Every open port answered without encryption. The state is known: traffic to this host is not encrypted.' },
+  unknown: { label: 'Unknown result', short: 'Unknown', result: 'unknown', meaning: 'The host was scanned, but its encryption could not be determined: the scan failed, a handshake failed, or an open port could not be identified or read.' },
+  not_assessed: { label: 'Not assessed', short: 'Not assessed', result: 'not_assessed', meaning: 'No scan result is recorded for this host yet, so nothing is known about its encryption.' },
+  no_ports: { label: 'No open ports found', short: 'No open ports', result: 'not_applicable', meaning: 'The host was scanned and no open TCP port answered, so there was nothing to check.' },
 };
-export const STATE_ORDER = ['assessed', 'plaintext', 'unknown', 'no_ports'];
+export const STATE_ORDER = ['assessed', 'plaintext', 'unknown', 'not_assessed', 'no_ports'];
+
+// Four kinds of result, never merged: a verified result (encrypted or plaintext, read by a scan),
+// an unknown one (scanned, not determined), none yet (not assessed), and nothing to check.
+export const RESULT_CLASSES = {
+  verified: { label: 'Verified', meaning: 'A scan read the result: TLS or SSH, or plaintext confirmed.', states: ['assessed', 'plaintext'] },
+  unknown: { label: 'Unknown', meaning: 'Scanned, but the result could not be determined.', states: ['unknown'] },
+  not_assessed: { label: 'Not assessed', meaning: 'Never scanned, so there is no result.', states: ['not_assessed'] },
+  not_applicable: { label: 'Not applicable', meaning: 'Scanned; no open port answered, so there was nothing to check.', states: ['no_ports'] },
+};
+export const RESULT_ORDER = ['verified', 'unknown', 'not_assessed', 'not_applicable'];
+
+const DAY = 86400000;
+/** Age of a host's last successful scan, on the same thresholds as Inventory Refresh. */
+export function evidenceAge(lastAssessed, now = Date.now()) {
+  if (!lastAssessed) return 'never';
+  const t = Date.parse(lastAssessed);
+  if (!Number.isFinite(t)) return 'unknown';
+  const days = Math.max(0, now - t) / DAY;
+  return days <= THRESHOLD_DAYS.fresh ? 'fresh' : days <= THRESHOLD_DAYS.aging ? 'aging' : 'stale';
+}
+export const AGE_ORDER = ['fresh', 'aging', 'stale', 'never', 'unknown'];
+export const ageLabel = (k) => FRESHNESS[k]?.label || k;
 
 // Canonical cause codes: the backend's service crypto_status values, plus three host-level codes.
 export const CAUSES = {
@@ -88,7 +112,7 @@ export function portEvidence(svc) {
  * Hosts from the analysed enterprise data. `diagnose(checkedServices)` returns the diagnostic
  * flags for the checked ports (the page passes the shared TLS/SSH checks); tests may pass none.
  */
-export function buildHosts(enterpriseData, diagnose = () => []) {
+export function buildHosts(enterpriseData, diagnose = () => [], now = Date.now()) {
   const assets = Array.isArray(enterpriseData?.assets) ? enterpriseData.assets : [];
   const services = Array.isArray(enterpriseData?.services) ? enterpriseData.services : [];
   const assetById = new Map(assets.map((a) => [a.id, a]));
@@ -136,6 +160,8 @@ export function buildHosts(enterpriseData, diagnose = () => []) {
       cause = worst ? worst.cause : causeFor(checked[0].crypto_status);
     } else if (h.scanError) {
       state = 'unknown'; cause = causeFor('scan_error'); reason = h.scanError; raw = h.scanError;
+    } else if (!h.lastAssessed && !plain.length && unchecked.every((p) => p.code === 'not_assessed')) {
+      state = 'not_assessed'; cause = causeFor('not_scanned'); reason = 'No scan result is recorded for this host.';
     } else if (unchecked.length) {
       state = 'unknown';
       const rank = (p) => { const i = UNKNOWN_PRIORITY.indexOf(p.code); return i < 0 ? UNKNOWN_PRIORITY.length : i; };
@@ -147,7 +173,7 @@ export function buildHosts(enterpriseData, diagnose = () => []) {
     } else if (h.lastAssessed) {
       state = 'no_ports'; cause = causeFor('no_open_ports'); reason = 'Scanned; no open TCP port answered.';
     } else {
-      state = 'unknown'; cause = causeFor('not_scanned'); reason = 'No scan result is recorded for this host.';
+      state = 'not_assessed'; cause = causeFor('not_scanned'); reason = 'No scan result is recorded for this host.';
     }
     if (!raw) raw = ports.filter((p) => p.raw).map((p) => `${p.port}: ${p.raw}`).join('\n');
 
@@ -158,6 +184,7 @@ export function buildHosts(enterpriseData, diagnose = () => []) {
       application: [...h.applications].join(', ') || 'Unassigned',
       state,
       state_label: HOST_STATES[state].label,
+      result_label: RESULT_CLASSES[HOST_STATES[state].result].label,
       cause_code: cause.code,
       cause_label: cause.label,
       next_step: state === 'assessed' && !plain.length && !unchecked.length && flags.length ? 'Fix the diagnostics listed, then scan again to confirm.' : cause.next,
@@ -172,6 +199,8 @@ export function buildHosts(enterpriseData, diagnose = () => []) {
       diag_flags: flags,
       last_assessed: h.lastAssessed,
       last_assessed_text: formatEvidenceUtc(h.lastAssessed) || 'Never',
+      evidence_age: evidenceAge(h.lastAssessed, now),
+      evidence_age_label: ageLabel(evidenceAge(h.lastAssessed, now)),
       scan_id: h.scanId,
       ports,
     });
@@ -185,14 +214,45 @@ export function stateCounts(hosts) {
   return c;
 }
 
-export function filterHosts(hosts, { state = 'ALL', q = '' } = {}) {
+export function filterHosts(hosts, { state = 'ALL', q = '', age = 'ALL' } = {}) {
   const needle = q.trim().toLowerCase();
   return hosts.filter((h) => {
     if (state !== 'ALL' && h.state !== state) return false;
+    if (age !== 'ALL' && h.evidence_age !== age) return false;
     if (!needle) return true;
     return [h.ip, h.name, h.application, h.state_label, h.cause_label, h.reason, h.raw_evidence, h.protocols.join(' '), h.open_ports.join(' '), h.diag_flags.join(' ')]
       .join(' ').toLowerCase().includes(needle);
   });
+}
+
+const pct = (n, d) => (d > 0 ? Math.round((n / d) * 100) : null);
+
+/**
+ * The four coverage measures, each with its own denominator (never one blended score):
+ * - asset: hosts with a scan result, of every known host.
+ * - crypto: ports where TLS or SSH was read, of ports that use or should use encryption
+ *   (read + could not check). Plaintext ports are left out: their state is known. Same rule as
+ *   the Assessment Coverage dashboard (coverageView.coverageMath).
+ * - completeness: open ports with a definite result (TLS/SSH read or plaintext confirmed), of all open ports.
+ * - freshness: hosts whose last successful scan is within THRESHOLD_DAYS.fresh, of hosts with a scan time.
+ */
+export function coverageMetrics(hosts) {
+  const ports = hosts.flatMap((h) => h.ports);
+  const n = (b) => ports.filter((p) => p.bucket === b).length;
+  const checked = n('checked'); const plain = n('plain'); const unchecked = n('unchecked');
+  const scanned = hosts.filter((h) => h.state !== 'not_assessed').length;
+  const ages = Object.fromEntries(AGE_ORDER.map((k) => [k, hosts.filter((h) => h.evidence_age === k).length]));
+  const dated = ages.fresh + ages.aging + ages.stale;
+  const results = Object.fromEntries(RESULT_ORDER.map((k) => [k, hosts.filter((h) => RESULT_CLASSES[k].states.includes(h.state)).length]));
+  return {
+    hosts: hosts.length,
+    asset: { n: scanned, d: hosts.length, pct: pct(scanned, hosts.length), missing: hosts.length - scanned },
+    crypto: { n: checked, d: checked + unchecked, pct: pct(checked, checked + unchecked), plain, unchecked },
+    completeness: { n: checked + plain, d: ports.length, pct: pct(checked + plain, ports.length), unknown: unchecked },
+    freshness: { n: ages.fresh, d: dated, pct: pct(ages.fresh, dated), ...ages },
+    results,
+    unchecked_hosts: hosts.filter((h) => h.unchecked_ports.length).length,
+  };
 }
 
 /** Protocol adoption among checked hosts: each bar is a share of the same denominator. */
@@ -213,6 +273,7 @@ export const HOST_FIELDS = [
   { key: 'name', label: 'Name', group: 'Host' },
   { key: 'application', label: 'Application', group: 'Host' },
   { key: 'state_label', label: 'Coverage state', group: 'Coverage' },
+  { key: 'result_label', label: 'Result type', group: 'Coverage' },
   { key: 'state_meaning', label: 'What this state means', group: 'Coverage' },
   { key: 'cause_label', label: 'Main reason', group: 'Coverage' },
   { key: 'cause_code', label: 'Cause code', group: 'Coverage' },
@@ -225,10 +286,11 @@ export const HOST_FIELDS = [
   { key: 'protocols', label: 'Protocols read', group: 'Ports', format: (v) => (v.length ? v.join(', ') : 'None'), formatEmpty: true },
   { key: 'diag_flags', label: 'Diagnostics', group: 'Ports', format: (v) => (v.length ? v.join('; ') : 'None'), formatEmpty: true },
   { key: 'last_assessed_text', label: 'Last assessed', group: 'Evidence' },
+  { key: 'evidence_age_label', label: 'Evidence age', group: 'Evidence' },
   { key: 'scan_id', label: 'Latest scan ID', group: 'Evidence' },
   { key: 'raw_evidence', label: 'Raw evidence text', group: 'Evidence' },
 ];
 export function drawerRecord(host) {
-  const { ports, last_assessed, state, pqc, ...rest } = host;
+  const { ports, last_assessed, state, pqc, evidence_age, ...rest } = host;
   return { ...rest, state_meaning: HOST_STATES[state]?.meaning || '' };
 }

@@ -6,6 +6,7 @@ import { scanStatusLabel } from '../utils/scanStatus.js';
 import {
   BUNDLE_EXPORT_COLUMNS, EXPORTS, STAGE_STATUS, bundleRows, closureOf, hostCounts, scanCounts, stageFacts, summaryText,
 } from '../utils/reportingView.js';
+import MoreInfo from '../components/MoreInfo.jsx';
 
 // PAGE-025 Progress & Reporting. No composite score: each stage lists counts from the loaded data
 // with the rule that produced them. Exports say what they contain, their format, and when the
@@ -92,9 +93,6 @@ export default function ProgressReportingPage({
         <div className="esx-head"><h2 id="prx-sum-title">Program progress</h2>
           <span className="cbx-hint" role="status">{loading ? 'Loading data…' : `Data loaded ${fmt(loadedAt)}`}</span>
         </div>
-        <p className="cbx-lead">
-          Scope: every saved scope, asset, scan and risk finding in this Zeno instance, with no filter. Zeno does not calculate an overall progress score; each stage below lists what the data shows and how it is counted.
-        </p>
         {failed.length > 0 && <p className="rrx-error vpx-pad" role="alert">Could not load {failed.join(', ')}. Figures that depend on them are not shown.</p>}
         {loading ? <p className="cbx-hint" role="status">Loading assets, scans, scopes and risk findings…</p> : (
           <dl className="cbx-stats">
@@ -104,10 +102,15 @@ export default function ProgressReportingPage({
             <div><dt>Hosts in scan results</dt><dd>{assetsLoad === 'error' ? '—' : hosts.hosts}</dd><small>{assetsLoad === 'error' ? 'not loaded' : `${hosts.never} asset${hosts.never === 1 ? '' : 's'} never scanned`}</small></div>
           </dl>
         )}
-        <p className="cbx-hint vpx-pad">
-          <strong>Resolved</strong> is the state a person set in the risk register; <strong>verified</strong> means the latest scan of that asset no longer finds the risk. Only the stored state "Resolved" counts; other stored values are listed as "other".
-          {' '}A <strong>scan</strong> is one target; a <strong>run</strong> is one start and can hold several scans, as on Scan History.
-        </p>
+        <MoreInfo id="progress-summary">
+          <p className="cbx-lead">
+            Scope: every saved scope, asset, scan and risk finding in this Zeno instance, with no filter. Zeno does not calculate an overall progress score; each stage below lists what the data shows and how it is counted.
+          </p>
+          <p className="cbx-hint">
+            <strong>Resolved</strong> is the state a person set in the risk register; <strong>verified</strong> means the latest scan of that asset no longer finds the risk. Only the stored state "Resolved" counts; other stored values are listed as "other".
+            {' '}A <strong>scan</strong> is one target; a <strong>run</strong> is one start and can hold several scans, as on Scan History.
+          </p>
+        </MoreInfo>
       </section>
 
       <section className="esx-card cbx-card ivx-card" aria-labelledby="prx-st-title">
@@ -122,18 +125,23 @@ export default function ProgressReportingPage({
                   <Pill tone={STAGE_STATUS[s.status].tone}>{STAGE_STATUS[s.status].label}</Pill>
                 </div>
                 <ul>{s.facts.map((f) => <li key={f}>{f}</li>)}</ul>
-                <p className="cbx-hint">{s.rule}</p>
                 {navigate && <button type="button" className="rrx-link" onClick={() => navigate(s.tab)}>Open {s.link}</button>}
               </li>
             ))}
           </ol>
+        )}
+        {!loading && (
+          <MoreInfo id="progress-stage-rules" summary="How each stage is counted">
+            <ul className="prx-rules">{facts.map((s) => <li key={s.id}><strong>{s.label}:</strong> {s.rule}</li>)}</ul>
+          </MoreInfo>
         )}
       </section>
 
       <section className="esx-card cbx-card ivx-card" aria-labelledby="prx-ex-title">
         <div className="esx-head"><h2 id="prx-ex-title">Report exports</h2><span className="cbx-hint">{EXPORTS.length} files · downloads only read data</span></div>
         <ul className="prx-exports">
-          {EXPORTS.map((e) => {
+          {/* The executive progress summary, this screen's main deliverable, comes first. */}
+          {[...EXPORTS].sort((a, b) => (b.id === 'summary') - (a.id === 'summary')).map((e) => {
             const st = dl[e.id] || {};
             return (
               <li key={e.id} className="prx-export" aria-labelledby={`prx-ex-${e.id}`}>
@@ -141,11 +149,15 @@ export default function ProgressReportingPage({
                 <dl className="rrx-dlg-dl">
                   <div><dt>Format</dt><dd>{e.format}</dd></div>
                   <div><dt>Contains</dt><dd>{loading ? 'Loading…' : e.selection(ctx)}</dd></div>
-                  <div><dt>Generated</dt><dd>{e.made}</dd></div>
-                  <div><dt>File name</dt><dd><code>{e.file}</code></dd></div>
                 </dl>
+                <MoreInfo id={`export-${e.id}`} summary="File details" className="prx-export-more">
+                  <dl className="rrx-dlg-dl">
+                    <div><dt>Generated</dt><dd>{e.made}</dd></div>
+                    <div><dt>File name</dt><dd><code>{e.file}</code></dd></div>
+                  </dl>
+                </MoreInfo>
                 <div className="prx-export-foot">
-                  <button type="button" className="ent-btn-secondary" disabled={st.busy || (e.id === 'summary' && loading)} onClick={() => doExport(e)} aria-label={`Download ${e.title}, ${e.format}`} aria-describedby={`prx-ex-st-${e.id}`}>
+                  <button type="button" className={e.id === 'summary' ? 'esx-btn-primary' : 'ent-btn-secondary'} disabled={st.busy || (e.id === 'summary' && loading)} onClick={() => doExport(e)} aria-label={`Download ${e.title}, ${e.format}`} aria-describedby={`prx-ex-st-${e.id}`}>
                     {st.busy ? 'Downloading…' : `Download ${e.format.split(' · ').pop()}`}
                   </button>
                   <span id={`prx-ex-st-${e.id}`} role="status" className="cbx-hint">
@@ -166,7 +178,7 @@ export default function ProgressReportingPage({
         <EnterpriseDataTable
           tableId="reporting-bundles-v2"
           title="Completed scans"
-          subtitle="Each scan's CBOM is the one its collector stored, or built from its result when none was stored. Opening a scan only shows it."
+          subtitle="CBOM as stored by the collector, or built from the result when none was stored."
           rows={bundles}
           columns={bundleColumns}
           exportColumns={BUNDLE_EXPORT_COLUMNS}

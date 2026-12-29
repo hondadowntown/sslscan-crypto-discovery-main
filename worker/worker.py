@@ -188,8 +188,13 @@ def _merge_full_and_short_certs(certs: list[dict]) -> list[dict]:
     the certificate isn't counted twice."""
     full = [c for c in certs if str(c.get("type") or "").lower() == "full"]
     short = [c for c in certs if str(c.get("type") or "").lower() == "short"]
-    if not full or not short or len(full) != len(short):
+    if not full or not short:
         return certs
+    if len(full) != len(short):
+        # --show-certificates prints the whole chain as "full" records but only the leaf as "short".
+        if len(short) != 1:
+            return certs
+        short = short + [{}] * (len(full) - 1)
     merged = []
     for f, s in zip(full, short):
         m = dict(f)
@@ -269,6 +274,9 @@ def parse_scan_xml(xml_path: Path, scan_id: str) -> dict:
             "not_valid_after": cert.findtext("not-valid-after"),
         })
     certificates = _merge_full_and_short_certs(certificates)
+    # Position in the chain the server sent: 0 = the server's own (leaf) certificate.
+    for pos, cert in enumerate(c for c in certificates if str(c.get("type") or "").lower() == "full"):
+        cert["chain_position"] = pos
 
     hybrid_names = ("MLKEM", "KYBER", "BIKE", "HQC", "FRODO", "NTRU")
     for group in groups:
@@ -707,6 +715,8 @@ def run_docker_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
 
     timeout = int(request.get("timeout", 10))
     connect_timeout = min(timeout, 5)
+    # RDP speaks X.224 before TLS; sslscan sends that preamble with --rdp.
+    rdp = bool(request.get("rdp")) or int(request.get("port") or 0) in RDP_PORTS
     local_bin = shutil.which("sslscan")
     if local_bin:
         args = [
@@ -714,7 +724,9 @@ def run_docker_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
             "--no-colour", f"--timeout={timeout}", f"--connect-timeout={connect_timeout}",
         ]
         if request.get("certificate", True):
-            args.append("--show-certificate")
+            args.append("--show-certificates")
+        if rdp:
+            args.append("--rdp")
         if request.get("groups", True):
             args.append("--all-groups")
         if request.get("signatures", True):
@@ -733,7 +745,9 @@ def run_docker_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
             "--no-colour", f"--timeout={timeout}", f"--connect-timeout={connect_timeout}",
         ]
         if request.get("certificate", True):
-            args.append("--show-certificate")
+            args.append("--show-certificates")
+        if rdp:
+            args.append("--rdp")
         if request.get("groups", True):
             args.append("--all-groups")
         if request.get("signatures", True):
@@ -782,14 +796,18 @@ def run_docker_scan(scan_id: str, request: dict) -> tuple[dict, str, int, float]
 
     raw_xml = xml_path.read_text(encoding="utf-8", errors="replace")
     parsed = parse_scan_xml(xml_path, scan_id)
-    # The raw openssl probes speak TLS from the first byte; a STARTTLS port would answer in plain text.
-    if request.get("groups", True) and not request.get("starttls"):
+    # The raw openssl probes speak TLS from the first byte; a STARTTLS or RDP port would not answer them.
+    if request.get("groups", True) and not request.get("starttls") and not rdp:
         _augment_pqc_groups_openssl(parsed, str(request["host"]), int(request["port"]), min(timeout, 5))
-    if not request.get("starttls"):
+    if not request.get("starttls") and not rdp:
         _recover_tls13_openssl(parsed, str(request["host"]), int(request["port"]), min(timeout, 5),
                                want_certificate=bool(request.get("certificate", True)))
     for cert in parsed.get("certificates") or []:
         _refine_certificate_key(cert)
+    if rdp:
+        parsed["preamble"] = "rdp"
+    if request.get("certificate", True) and request.get("chain_check", True):
+        check_certificate_chain(parsed)
     parsed["crypto_summary"] = build_crypto_summary(parsed)
     return parsed, raw_xml, completed.returncode, duration
 
@@ -879,6 +897,206 @@ def _refine_certificate_key(cert: dict) -> None:
     if not cert.get("signature_algorithm"):
         sig = re.search(r"Signature Algorithm:\s*(\S+)", text)
         cert["signature_algorithm"] = sig.group(1) if sig else ""
+
+
+RDP_PROTOCOLS = {0: "Standard RDP Security", 1: "TLS", 2: "CredSSP (NLA) over TLS", 4: "RDSTLS", 8: "CredSSP (NLA) over TLS, early user authorization"}
+RDP_FAILURES = {1: "the server requires TLS", 2: "the server does not allow TLS", 3: "the server has no certificate for TLS",
+                4: "inconsistent flags", 5: "the server requires CredSSP (NLA)", 6: "the server requires TLS with a client certificate"}
+
+
+def probe_rdp_security(host: str, port: int, timeout: float = 5.0) -> dict:
+    """Ask an RDP server which security layer it picks (X.224 Connection Request with an RDP negotiation
+    request offering TLS, CredSSP and CredSSP-EX). No login: the connection is closed after the answer."""
+    req = bytes([3, 0, 0, 19, 14, 0xE0, 0, 0, 0, 0, 0, 1, 0, 8, 0, 0x0B, 0, 0, 0])
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(req)
+            data = b""
+            while len(data) < 4 or len(data) < int.from_bytes(data[2:4], "big"):
+                chunk = sock.recv(256)
+                if not chunk:
+                    break
+                data += chunk
+                if len(data) > 512:
+                    break
+    except (OSError, socket.timeout) as exc:
+        return {"status": "error", "summary": f"negotiation failed: {str(exc)[:120]}"}
+    if len(data) < 11 or data[0] != 3 or data[5] & 0xF0 != 0xD0:
+        return {"status": "error", "summary": "the port did not answer like an RDP server"}
+    neg = data[11:19]
+    if len(neg) < 8:
+        # A server too old for RDP negotiation only offers Standard RDP Security.
+        return {"status": "no_tls", "selected": RDP_PROTOCOLS[0],
+                "summary": "only Standard RDP Security is offered (no TLS; RC4-based legacy encryption)"}
+    kind, value = neg[0], int.from_bytes(neg[4:8], "little")
+    if kind == 2:
+        name = RDP_PROTOCOLS.get(value, f"protocol 0x{value:x}")
+        if value == 0:
+            return {"status": "no_tls", "selected": name,
+                    "summary": "only Standard RDP Security is offered (no TLS; RC4-based legacy encryption)"}
+        return {"status": "tls", "selected": name, "nla": value in (2, 8),
+                "summary": f"the server picks {name}" + ("" if value in (2, 8) else "; Network Level Authentication is not required")}
+    if kind == 3:
+        reason = RDP_FAILURES.get(value, f"failure code {value}")
+        if value == 2:
+            return {"status": "no_tls", "selected": RDP_PROTOCOLS[0], "summary": f"{reason}: only Standard RDP Security (RC4-based legacy encryption)"}
+        return {"status": "error", "summary": f"negotiation refused: {reason}"}
+    return {"status": "error", "summary": f"unexpected negotiation answer (type {kind})"}
+
+
+SYSTEM_CA_FILE = "/etc/ssl/certs/ca-certificates.crt"
+_CHAIN_CACHE: dict = {}
+_CHAIN_CACHE_LOCK = threading.Lock()
+
+
+def _openssl(args: list[str], stdin: str | None = None, timeout: int = 10) -> tuple[int, str]:
+    openssl_bin = shutil.which("openssl")
+    if not openssl_bin:
+        return 127, "openssl not found"
+    try:
+        proc = subprocess.run([openssl_bin, *args], input=stdin, capture_output=True, text=True, errors="replace", timeout=timeout)
+        return proc.returncode, f"{proc.stdout}\n{proc.stderr}"
+    except subprocess.TimeoutExpired:
+        return 124, "timed out"
+    except Exception as exc:  # pragma: no cover - defensive
+        return 1, str(exc)
+
+
+def _fetch_http(url: str, limit: int = 10 * 1024 * 1024, timeout: float = 8.0) -> bytes:
+    if not re.match(r"^http://", url, re.IGNORECASE):
+        raise ValueError("only http:// CRL locations are fetched")
+    req = urllib.request.Request(url, headers={"User-Agent": "zeno-scanner-revocation-check"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        body = resp.read(limit + 1)
+    if len(body) > limit:
+        raise ValueError("CRL larger than 10 MB")
+    return body
+
+
+def check_certificate_chain(parsed: dict, timeout: int = 8) -> None:
+    """Check the chain the server sent and the leaf's revocation status, without any login:
+    - chain: `openssl verify` against the system trust store, using the intermediates the server sent;
+    - OCSP: ask the responder named in the leaf (AIA), signed answer checked against the chain;
+    - CRL: download the list named in the leaf (CDP), check its signature and look for the leaf serial.
+    The result is stored on the leaf certificate and as parsed["chain_check"]. One check per chain per worker run."""
+    certs = [c for c in parsed.get("certificates") or [] if c.get("pem")]
+    if not certs:
+        return
+    certs.sort(key=lambda c: c.get("chain_position", 0))
+    leaf, chain = certs[0], certs[1:]
+    # Same leaf on another server may come with a different chain, so the chain is part of the key.
+    key = hashlib.sha256("".join(c["pem"] for c in certs).encode()).hexdigest()
+    with _CHAIN_CACHE_LOCK:
+        cached = _CHAIN_CACHE.get(key)
+    if cached is None:
+        cached = _chain_check_uncached(leaf, chain, timeout)
+        with _CHAIN_CACHE_LOCK:
+            _CHAIN_CACHE[key] = cached
+    leaf["chain_check"] = cached
+    parsed["chain_check"] = cached
+
+
+def _chain_check_uncached(leaf: dict, chain: list[dict], timeout: int) -> dict:
+    import tempfile
+    out: dict = {"chain_length": 1 + len(chain), "checked_at": now_iso()}
+    with tempfile.TemporaryDirectory(prefix="zq-chain-") as tmp:
+        leaf_f, chain_f, iss_f = os.path.join(tmp, "leaf.pem"), os.path.join(tmp, "chain.pem"), os.path.join(tmp, "issuer.pem")
+        bundle_f = os.path.join(tmp, "bundle.pem")
+        Path(leaf_f).write_text(leaf["pem"].strip() + "\n")
+        Path(chain_f).write_text("".join(c["pem"].strip() + "\n" for c in chain))
+
+        # Chain: trusted by the system store?
+        args = ["verify", "-CAfile", SYSTEM_CA_FILE]
+        if chain:
+            args += ["-untrusted", chain_f]
+        rc, text = _openssl(args + [leaf_f], timeout=timeout)
+        if rc == 0 and re.search(r":\s*OK\s*$", text.strip().splitlines()[0] if text.strip() else ""):
+            out["trusted"] = True
+        else:
+            out["trusted"] = False
+            m = re.search(r"error \d+ at \d+ depth lookup:\s*(.+)", text)
+            out["verify_error"] = (m.group(1).strip() if m else text.strip().splitlines()[-1] if text.strip() else "verify failed")[:160]
+
+        # The issuer of the leaf: the next certificate the server sent whose subject matches.
+        issuer = next((c for c in chain if (c.get("subject") or "").strip() == (leaf.get("issuer") or "").strip()), chain[0] if chain else None)
+        if issuer:
+            Path(iss_f).write_text(issuer["pem"].strip() + "\n")
+        sys_ca = Path(SYSTEM_CA_FILE).read_text(errors="replace") if Path(SYSTEM_CA_FILE).exists() else ""
+        Path(bundle_f).write_text(sys_ca + "".join(c["pem"].strip() + "\n" for c in chain))
+
+        _, serial_txt = _openssl(["x509", "-noout", "-serial", "-in", leaf_f])
+        serial = (re.search(r"serial=([0-9A-Fa-f]+)", serial_txt) or [None, ""])[1].upper().lstrip("0")
+
+        # OCSP
+        _, ocsp_txt = _openssl(["x509", "-noout", "-ocsp_uri", "-in", leaf_f])
+        ocsp_url = next((l.strip() for l in ocsp_txt.splitlines() if l.strip().lower().startswith("http")), None)
+        if not ocsp_url:
+            out["ocsp"] = {"status": "not_listed"}
+        elif not issuer:
+            out["ocsp"] = {"status": "not_checked", "url": ocsp_url, "error": "the server did not send the issuing certificate"}
+        else:
+            base = ["ocsp", "-issuer", iss_f, "-cert", leaf_f, "-url", ocsp_url, "-no_nonce", "-timeout", str(timeout)]
+            rc, text = _openssl(base + ["-CAfile", bundle_f, "-partial_chain"], timeout=timeout + 4)
+            verified = rc == 0 and "Response verify OK" in text
+            if not verified:
+                rc, text = _openssl(base + ["-noverify"], timeout=timeout + 4)
+            m = re.search(r"leaf\.pem:\s*(good|revoked|unknown)", text)
+            if m:
+                out["ocsp"] = {"status": m.group(1), "url": ocsp_url, "response_verified": verified}
+                r = re.search(r"Revocation Time:\s*(.+)", text)
+                if r:
+                    out["ocsp"]["revoked_at"] = r.group(1).strip()
+            else:
+                last = [l for l in text.strip().splitlines() if l.strip()]
+                out["ocsp"] = {"status": "error", "url": ocsp_url, "error": (last[-1] if last else "no answer")[:160]}
+
+        # CRL
+        _, cdp_txt = _openssl(["x509", "-noout", "-ext", "crlDistributionPoints", "-in", leaf_f])
+        crl_url = next(iter(re.findall(r"URI:(http://\S+)", cdp_txt, re.IGNORECASE)), None)
+        if not crl_url:
+            out["crl"] = {"status": "not_listed"}
+        else:
+            try:
+                body = _fetch_http(crl_url, timeout=float(timeout))
+                crl_f = os.path.join(tmp, "list.crl")
+                Path(crl_f).write_bytes(body)
+                form = "PEM" if body.lstrip().startswith(b"-----BEGIN") else "DER"
+                rc, text = _openssl(["crl", "-inform", form, "-in", crl_f, "-noout", "-text"], timeout=timeout)
+                if rc != 0:
+                    out["crl"] = {"status": "error", "url": crl_url, "error": "the CRL could not be read"}
+                else:
+                    sig_ok = False
+                    if issuer:
+                        rc2, t2 = _openssl(["crl", "-inform", form, "-in", crl_f, "-noout", "-CAfile", iss_f], timeout=timeout)
+                        sig_ok = rc2 == 0 and "verify OK" in t2
+                    listed = {s.upper().lstrip("0") for s in re.findall(r"Serial Number:\s*([0-9A-Fa-f]+)", text)}
+                    nxt = re.search(r"Next Update:\s*(.+)", text)
+                    stale = False
+                    if nxt:
+                        try:
+                            stale = datetime.strptime(nxt.group(1).strip(), "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc) < datetime.now(timezone.utc)
+                        except ValueError:
+                            pass
+                    out["crl"] = {"status": "revoked" if serial and serial in listed else "good", "url": crl_url,
+                                  "signature_verified": sig_ok, "stale": stale, "entries": len(listed)}
+            except Exception as exc:
+                out["crl"] = {"status": "error", "url": crl_url, "error": str(exc)[:160]}
+
+    out["revocation"] = revocation_summary(out.get("ocsp", {}), out.get("crl", {}))
+    return out
+
+
+def revocation_summary(ocsp: dict, crl: dict) -> str:
+    """One status from the OCSP and CRL results. "good" needs a signed answer we could check;
+    an unverified "good" stays "unknown". Any source saying revoked wins."""
+    if "revoked" in (ocsp.get("status"), crl.get("status")):
+        return "revoked"
+    if (ocsp.get("status") == "good" and ocsp.get("response_verified")) or (crl.get("status") == "good" and crl.get("signature_verified")):
+        return "good"
+    if ocsp.get("status") == crl.get("status") == "not_listed":
+        return "not_listed"
+    return "unknown"
 
 
 OPENSSL_STARTTLS = {"smtp": "smtp", "pop3": "pop3", "imap": "imap", "ftp": "ftp", "xmpp": "xmpp",
@@ -1204,6 +1422,7 @@ NON_TLS_SKIP_PORTS = {80, 22, 21, 445, 139, 135, 53, 1723, 5672, 9092, 1883, 554
 STARTTLS_PORTS = {25: "smtp", 587: "smtp", 110: "pop3", 143: "imap", 389: "ldap", 3268: "ldap",
                   21: "ftp", 3306: "mysql", 5432: "psql", 5222: "xmpp"}
 SSH_PORTS = {22, 2222}
+RDP_PORTS = {3389}
 HTTP_PLAIN_PORTS = {80}
 HTTP_ALT_PORTS = {8080, 8000, 8008, 8010, 8888, 9000, 9090}
 SSH_PQC_KEX_MARKERS = ("mlkem", "sntrup", "kyber")
@@ -1426,6 +1645,16 @@ def collect_port_evidence(acc: dict, host: str, port: int, request: dict, scan_k
             log_worker(worker_id, "HTTP_PROBE_DONE", f"{host}:{port} cleartext HTTP ({banner.get('status_line')}, server={banner.get('server')})")
         return
 
+    rdp = port in RDP_PORTS
+    if rdp:
+        neg = probe_rdp_security(host, port)
+        acc.setdefault("rdp", {})[str(port)] = neg
+        log_worker(worker_id, "RDP_NEGOTIATION", f"{host}:{port} -> {neg.get('summary')}")
+        if neg.get("status") == "no_tls":
+            acc["findings"].append({"severity": "high", "message": f"RDP on port {port}: {neg.get('summary')}"})
+            acc.setdefault("port_probes", {})[str(port)] = {"status": "failed_handshake", "error": f"RDP: {neg.get('summary')}"[:240]}
+            return
+
     starttls = STARTTLS_PORTS.get(port)
     if port in NON_TLS_SKIP_PORTS and not starttls:
         log_worker(worker_id, "TLS_SCAN_SKIP", f"Skipping TLS scan on non-TLS port {host}:{port}")
@@ -1444,7 +1673,8 @@ def collect_port_evidence(acc: dict, host: str, port: int, request: dict, scan_k
         try:
             p_parsed, p_xml, _rc, p_dur = run_docker_scan(
                 scan_key,
-                {**request, "host": host, "port": port, "timeout": min(int(request.get("timeout") or 5), 5)},
+                {**request, "host": host, "port": port, "timeout": min(int(request.get("timeout") or 5), 5),
+                 **({"rdp": True} if rdp else {})},
             )
             scan_error = ""
             break
@@ -1481,6 +1711,8 @@ def collect_port_evidence(acc: dict, host: str, port: int, request: dict, scan_k
             acc.setdefault("tls_weaknesses", {})[str(port)] = p_parsed["tls_weaknesses"][str(port)]
         acc["per_port"][str(port)] = {
             **({"starttls": starttls} if starttls else {}),
+            **({"preamble": "rdp"} if rdp else {}),
+            **({"chain_check": p_parsed["chain_check"]} if p_parsed.get("chain_check") else {}),
             "protocols": p_parsed.get("protocols") or [],
             "ciphers": p_parsed.get("ciphers") or [],
             "groups": p_parsed.get("groups") or [],
@@ -1514,6 +1746,7 @@ def port_evidence_fields(acc: dict) -> dict:
         "port_probes": acc.get("port_probes", {}),
         "starttls": acc.get("starttls", {}),
         "tls_weaknesses": acc.get("tls_weaknesses", {}),
+        "rdp": acc.get("rdp", {}),
     }
 
 
@@ -4468,7 +4701,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="SSLScan Local Docker Python Worker")
     parser.add_argument(
         "--api-url",
-        default=os.environ.get("SSLSCAN_API_URL", "https://vestoncore.com/zeno2/api"),
+        default=os.environ.get("SSLSCAN_API_URL", "https://zenopqc.com/zeno/api"),
         help="Deployed Node.js API base URL",
     )
     parser.add_argument(

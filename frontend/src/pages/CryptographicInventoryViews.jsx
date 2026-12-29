@@ -10,7 +10,7 @@ import {
   ALGORITHM_DEFAULT_COLUMNS, ALGORITHM_FIELDS, EVIDENCE_TYPE_LABELS, algorithmStats, countByGroup, evidenceFor, filterAlgorithms, groupsOf, rowsInGroup, valueOptions, zeroGroupNote,
 } from '../utils/algorithmView.js';
 import {
-  BASIS, CERT_DEFAULT_COLUMNS, CERT_FIELDS, DATE_STATES, basisChanges, certRows, certSummary, chainOf, dateState, daysText, invalidDateReason, trustOf, utcDate,
+  BASIS, CERT_DEFAULT_COLUMNS, CERT_FIELDS, DATE_STATES, basisChanges, certRows, certSummary, chainOf, dateState, daysText, invalidDateReason, revocationDetail, revocationOf, trustOf, utcDate,
 } from '../utils/certificateView.js';
 import {
   KEY_MATERIAL_DEFAULT_COLUMNS, KEY_MATERIAL_FIELDS, PUBLIC_KEY_DEFAULT_COLUMNS, PUBLIC_KEY_FIELDS, ROLE_NOTES, keyMaterialRows, keySummary, publicKeyRows, shortFp,
@@ -18,6 +18,7 @@ import {
 import {
   NODE_COLORS, edgeRows, evidenceState, filterGraph, graphSummary, inferredReason, layoutGraph, nextNode, nodeAttributes, relLabel, typeLabel, viewBoxFor,
 } from '../utils/depsView.js';
+import MoreInfo from '../components/MoreInfo.jsx';
 
 // ============================================================================
 // Cryptographic Asset Register (PAGE-012): one summary, four views, task columns first,
@@ -123,11 +124,7 @@ export function CryptoRegisterView({ enterpriseData, loading, loadError = false 
   return (
     <div className="esx esx-define arx-page cbx-page ivx-page rgx-page">
       <section className="esx-card cbx-intro" aria-labelledby="rgx-sum-title">
-        <div className="esx-head"><h2 id="rgx-sum-title">Register summary</h2><span className="cbx-hint">From the evidence register of all scans</span></div>
-        <p className="cbx-lead">
-          An <strong>implementation</strong> is one algorithm used on one endpoint, as seen in the latest scan of the asset.
-          {stats.fields > 0 && <> Each implementation record has {stats.fields} fields: the table starts with {IMPLEMENTATION_DEFAULT_COLUMNS.length} of them, Columns adds any other, and Details lists all of them.</>}
-        </p>
+        <div className="esx-head"><h2 id="rgx-sum-title">Register summary</h2></div>
         {loading || loadError ? <p className="cbx-hint" role={loadError ? 'alert' : 'status'}>{loadError ? errorText : 'Loading the evidence register…'}</p> : (
           <>
             <dl className="cbx-stats">
@@ -136,13 +133,19 @@ export function CryptoRegisterView({ enterpriseData, loading, loadError = false 
               <div><dt>Algorithm summaries</dt><dd>{stats.algorithms}</dd><small>Grouped by function group</small></div>
               <div><dt>Affected assets</dt><dd>{stats.assets}</dd><small>Hosts with observed cryptography</small></div>
             </dl>
-            {stats.sameAsImplementations && stats.rows > 0 && (
-              <p className="cbx-hint rgx-note">
-                Endpoint observations: the API returns the same {stats.rows} records as the implementation list (one observation per implementation, from its latest scan; earlier observations are not kept), so they are not repeated as a separate view. Each implementation&apos;s observation ID and time are in its Details.
-              </p>
-            )}
           </>
         )}
+        <MoreInfo id="register-summary">
+          <p className="cbx-lead">
+            An <strong>implementation</strong> is one algorithm used on one endpoint, as seen in the latest scan of the asset.
+            {stats.fields > 0 && <> Each implementation record has {stats.fields} fields: the table starts with {IMPLEMENTATION_DEFAULT_COLUMNS.length} of them, Columns adds any other, and Details lists all of them.</>}
+          </p>
+          {stats.sameAsImplementations && stats.rows > 0 && (
+            <p className="cbx-hint">
+              Endpoint observations: the API returns the same {stats.rows} records as the implementation list (one observation per implementation, from its latest scan; earlier observations are not kept), so they are not repeated as a separate view. Each implementation&apos;s observation ID and time are in its Details.
+            </p>
+          )}
+        </MoreInfo>
       </section>
 
       <section className="esx-card cbx-card ivx-card" aria-label="Register views">
@@ -174,7 +177,7 @@ export function CryptoRegisterView({ enterpriseData, loading, loadError = false 
               key={subView}
               tableId={`crypto-reg-${subView}-v2`}
               title={subView === 'implementations' ? 'Implementations' : 'Endpoint observations'}
-              subtitle="One row per algorithm on an endpoint. Asset and endpoint stay in view while the table scrolls sideways."
+              subtitle="One row per algorithm on an endpoint."
               rows={subView === 'implementations' ? (reg.implementations || []) : (reg.endpoint_observations || [])}
               columns={implCols}
               filters={[
@@ -346,10 +349,7 @@ export function AlgorithmInventoryView({ enterpriseData, loading, loadError = fa
   return (
     <div className="esx esx-define arx-page cbx-page ivx-page rgx-page alx-page">
       <section className="esx-card cbx-intro" aria-labelledby="alx-sum-title">
-        <div className="esx-head"><h2 id="alx-sum-title">Algorithm summary</h2><span className="cbx-hint">From the evidence register of all scans</span></div>
-        <p className="cbx-lead">
-          Each row is one <strong>algorithm entry</strong>: an algorithm with one parameter set, in one function group. Counts on this page are entries, not implementations; open Details to see the implementation records behind an entry.
-        </p>
+        <div className="esx-head"><h2 id="alx-sum-title">Algorithm summary</h2></div>
         {!ready ? <p className="cbx-hint" role={loadError ? 'alert' : 'status'}>{loadError ? errorText : 'Loading the algorithm inventory…'}</p> : (
           <>
             <dl className="cbx-stats">
@@ -358,16 +358,21 @@ export function AlgorithmInventoryView({ enterpriseData, loading, loadError = fa
               <div><dt>Implementations behind them</dt><dd>{stats.observations}</dd><small>Records in the asset register</small></div>
               <div><dt>Groups with entries</dt><dd>{groups.length - stats.emptyGroups.length} of {groups.length}</dd><small>{stats.emptyGroups.length ? `Empty: ${stats.emptyGroups.join(', ')}` : 'None empty'}</small></div>
             </dl>
-            {stats.multiGroup.length > 0 && (
-              <p className="cbx-hint rgx-note">
-                Used for more than one job, so listed in more than one group (one entry per use): {stats.multiGroup.map((m) => `${m.name} (${m.groups.join(', ')})`).join('; ')}.
-              </p>
-            )}
             {stats.groupSum !== stats.entries && (
               <p className="cbx-hint rgx-note" role="note">The group lists hold {stats.groupSum} entries but All holds {stats.entries}; the API data does not add up.</p>
             )}
           </>
         )}
+        <MoreInfo id="algorithm-summary">
+          <p className="cbx-lead">
+            Each row is one <strong>algorithm entry</strong>: an algorithm with one parameter set, in one function group. Counts on this page are entries, not implementations; open Details to see the implementation records behind an entry.
+          </p>
+          {ready && stats.multiGroup.length > 0 && (
+            <p className="cbx-hint">
+              Used for more than one job, so listed in more than one group (one entry per use): {stats.multiGroup.map((m) => `${m.name} (${m.groups.join(', ')})`).join('; ')}.
+            </p>
+          )}
+        </MoreInfo>
       </section>
 
       <section className="esx-card cbx-card ivx-card" aria-label="Algorithms by function group">
@@ -439,7 +444,7 @@ export function AlgorithmInventoryView({ enterpriseData, loading, loadError = fa
             <EnterpriseDataTable
               tableId="alg-inventory-v2"
               title={label(group)}
-              subtitle={group === 'ALL' ? 'Every algorithm entry; the Purpose column says which job it does.' : `Algorithm entries classified as ${group}.`}
+              subtitle={group === 'ALL' ? undefined : `Algorithm entries classified as ${group}.`}
               rows={rows}
               columns={cols}
               searchable={false}
@@ -483,7 +488,14 @@ function certColumns() {
     not_valid_after_iso: { render: (r) => utcDate(r.not_valid_after_iso) || r.raw_not_valid_after || '—', exportValue: (r) => r.not_valid_after_iso || '' },
     not_valid_before_iso: { render: (r) => utcDate(r.not_valid_before_iso) || r.raw_not_valid_before || '—', exportValue: (r) => r.not_valid_before_iso || '' },
     date_basis_iso: { render: (r) => utcDate(r.date_basis_iso) },
-    trust_label: { label: 'Trust', render: (r) => <SemanticBadge status={trustOf(r).tone} title={trustOf(r).note}>{r.trust_label}</SemanticBadge> },
+    trust_label: {
+      label: 'Trust',
+      render: (r) => (<><SemanticBadge status={trustOf(r).tone} title={trustOf(r).note}>{r.trust_label}</SemanticBadge>{r.chain_verify_error && <small className="rgx-sub">{r.chain_verify_error}</small>}</>),
+    },
+    revocation_label: {
+      label: 'Revocation',
+      render: (r) => <SemanticBadge status={revocationOf(r).tone} title={revocationDetail(r) || revocationOf(r).note}>{r.revocation_label}</SemanticBadge>,
+    },
     quantum_status: { render: (r) => <SemanticBadge status={r.quantum_status}>{r.quantum_status}</SemanticBadge> },
     classical_status: { render: (r) => <SemanticBadge status={r.classical_status}>{r.classical_status}</SemanticBadge> },
     der_sha256: { render: (r) => (r.der_sha256 ? <code title={r.der_sha256}>{r.der_sha256.slice(0, 16)}…</code> : '—') },
@@ -576,7 +588,13 @@ export function CertificateInventoryView({ enterpriseData, loading, loadError = 
             <div><dt>Certificates</dt><dd>{stats.total}</dd><small>{stats.verified} with a verified DER fingerprint</small></div>
             <div><dt>Expired or invalid dates</dt><dd>{(d.expired || 0) + (d.invalid_dates || 0)}</dd><small>{d.expired || 0} expired · {d.invalid_dates || 0} invalid dates{d.not_yet_valid ? ` · ${d.not_yet_valid} not yet valid` : ''}</small></div>
             <div><dt>Expiring soon</dt><dd>{d.expiring || 0}</dd><small>{d.in_validity || 0} within validity · {d.dates_unknown || 0} dates unknown</small></div>
-            <div><dt>Self-signed</dt><dd>{stats.trust.self_signed || 0}</dd><small>{stats.trust.ca_issued_observed || 0} CA-issued (chain not validated) · {stats.trust.unverified_chain || 0} unknown{reusedKeys ? ` · ${reusedKeys} public key reused` : ''}</small></div>
+            <div><dt>Self-signed</dt><dd>{stats.trust.self_signed || 0}</dd><small>{[
+              stats.trust.trusted_chain ? `${stats.trust.trusted_chain} trusted chain` : '',
+              stats.trust.untrusted_chain ? `${stats.trust.untrusted_chain} not trusted` : '',
+              `${stats.trust.ca_issued_observed || 0} CA-issued (chain not validated)`,
+              `${stats.trust.unverified_chain || 0} unknown`,
+              reusedKeys ? `${reusedKeys} public key reused` : '',
+            ].filter(Boolean).join(' · ')}</small></div>
           </dl>
         )}
       </section>
@@ -611,7 +629,7 @@ export function CertificateInventoryView({ enterpriseData, loading, loadError = 
           <EnterpriseDataTable
             tableId="cert-inventory-v2"
             title="Certificates"
-            subtitle="Date status and days left use the basis above. Your search, filters, sorting and page stay when you switch basis."
+            subtitle="Date status and days left use the basis above."
             rows={rows}
             columns={cols}
             loading={loading}
@@ -621,6 +639,7 @@ export function CertificateInventoryView({ enterpriseData, loading, loadError = 
             filters={[
               { key: 'date_state', label: 'Date status' },
               { key: 'trust_label', label: 'Trust' },
+              { key: 'revocation_label', label: 'Revocation' },
               { key: 'key_label', label: 'Public key' },
             ]}
             onRowClick={(r) => setSelectedId(r.id)}
@@ -636,7 +655,8 @@ export function CertificateInventoryView({ enterpriseData, loading, loadError = 
             <h3 id="cex-why-title">How the date status was set</h3>
             <p className="cbx-hint">
               {dateState(selected) === 'invalid_dates' ? invalidDateReason(selected) : dateState(selected) === 'dates_unknown' ? 'No usable end date was captured, so validity cannot be judged.' : `${daysText(selected)} (${utcDate(selected.date_basis_iso)}).`}
-              {' '}Trust: {trustOf(selected).note}
+              {' '}Trust: {trustOf(selected).note}{selected.chain_verify_error ? ` (${selected.chain_verify_error})` : ''}
+              {' '}Revocation: {revocationOf(selected).note}{revocationDetail(selected) ? ` ${revocationDetail(selected)}.` : ''}
             </p>
           </section>
           <CertificateChain cert={selected} />
@@ -709,9 +729,6 @@ export function CryptographicKeysView({ enterpriseData, loading, loadError = fal
     <div className="esx esx-define arx-page cbx-page ivx-page rgx-page kex-page">
       <section className="esx-card cbx-intro" aria-labelledby="kex-sum-title">
         <div className="esx-head"><h2 id="kex-sum-title">Key summary</h2><span className="cbx-hint">Public key information only</span></div>
-        <p className="cbx-lead">
-          Two catalogs: <strong>certificate public keys</strong> are identified by their SPKI SHA-256 fingerprint, so the same key on several endpoints or certificates shows as reuse. <strong>Observed key material</strong> lists the key types seen in handshakes; no fingerprint is captured for those, so they cannot show reuse. The API sends no private keys or credentials, and this page shows only public fingerprints, algorithms and sizes.
-        </p>
         {!ready ? <p className="cbx-hint" role={loadError ? 'alert' : 'status'}>{loadError ? errorText : 'Loading the key catalogs…'}</p> : (
           <dl className="cbx-stats">
             <div><dt>Certificate public keys</dt><dd>{stats.keys}</dd><small>From {stats.certificates} certificates{stats.withoutFingerprint ? `; ${stats.withoutFingerprint} without a fingerprint are not listed` : ''}</small></div>
@@ -720,6 +737,11 @@ export function CryptographicKeysView({ enterpriseData, loading, loadError = fal
             <div><dt>Evidence confidence</dt><dd>{material.length ? `${Math.round(Math.min(...material.map((m) => m.confidence ?? 1)) * 100)}–${Math.round(Math.max(...material.map((m) => m.confidence ?? 0)) * 100)}%` : '—'}</dd><small>Set by evidence type: 95% negotiated or in a certificate, 85% offered</small></div>
           </dl>
         )}
+        <MoreInfo id="keys-summary">
+          <p className="cbx-lead">
+            Two catalogs: <strong>certificate public keys</strong> are identified by their SPKI SHA-256 fingerprint, so the same key on several endpoints or certificates shows as reuse. <strong>Observed key material</strong> lists the key types seen in handshakes; no fingerprint is captured for those, so they cannot show reuse. The API sends no private keys or credentials, and this page shows only public fingerprints, algorithms and sizes.
+          </p>
+        </MoreInfo>
       </section>
 
       <section className="esx-card cbx-card ivx-card" aria-label="Key catalogs">
@@ -736,7 +758,7 @@ export function CryptographicKeysView({ enterpriseData, loading, loadError = fal
         {/* Both catalogs stay mounted, so each keeps its own search, filters, sort and page. */}
         <div role="tabpanel" id="kex-panel-public" aria-labelledby="kex-tab-public" className="ivx-panel rgx-panel" hidden={tab !== 'public'}>
               <p className="cbx-hint kex-purpose">
-                <strong>Purpose:</strong> find public keys shared by several endpoints or certificates (a key copied between servers widens the impact of one compromise). Reuse means the same SPKI SHA-256 on more than one endpoint or certificate. Search, filters and export below apply to this catalog only.
+                <strong>Purpose:</strong> find reused public keys (the same SPKI SHA-256 on more than one endpoint or certificate). Search, filters and export apply to this catalog only.
               </p>
               <EnterpriseDataTable
                 tableId="spki-key-clusters-v2"
@@ -754,7 +776,7 @@ export function CryptographicKeysView({ enterpriseData, loading, loadError = fal
         </div>
         <div role="tabpanel" id="kex-panel-material" aria-labelledby="kex-tab-material" className="ivx-panel rgx-panel" hidden={tab !== 'material'}>
               <p className="cbx-hint kex-purpose">
-                <strong>Purpose:</strong> see which key exchange methods, RSA key transport and host keys each endpoint uses, and how sure the evidence is. Rows are key types, not individual keys: no fingerprint is captured, so reuse cannot be judged here. Search, filters and export below apply to this catalog only.
+                <strong>Purpose:</strong> key exchange, RSA key transport and host keys per endpoint. Rows are key types with no fingerprint, so reuse cannot be judged here. Search, filters and export apply to this catalog only.
               </p>
               <EnterpriseDataTable
                 tableId="key-material-observations-v2"
@@ -802,7 +824,7 @@ const ZOOM_MAX = 8;
 
 function DepDetail({ sel, graph, onSelect, impact }) {
   const nodesById = useMemo(() => new Map((graph.nodes || []).map((n) => [n.id, n])), [graph]);
-  if (!sel) return <p className="cbx-hint">Select a node or a relationship in the graph or the table to see its evidence.</p>;
+  if (!sel) return <p className="cbx-hint">Select a node or relationship to see its evidence.</p>;
   if (sel.kind === 'edge') {
     const e = (graph.edges || []).find((x) => x.id === sel.id);
     if (!e) return <p className="cbx-hint">This relationship is no longer in the data.</p>;
@@ -944,9 +966,6 @@ export function DependencyGraphView({ enterpriseData, loading = false, loadError
     <div className="esx esx-define arx-page cbx-page ivx-page rgx-page dgx-page">
       <section className="esx-card cbx-intro" aria-labelledby="dgx-sum-title">
         <div className="esx-head"><h2 id="dgx-sum-title">Dependency summary</h2><span className="cbx-hint">How applications, assets, services, certificates and algorithms connect</span></div>
-        <p className="cbx-lead">
-          Each relationship is <strong>confirmed</strong> by direct scan evidence or <strong>inferred</strong> (for example, an asset linked to an application only because it is in the application&apos;s subnet). Inferred relationships are dashed and labelled, never drawn like confirmed ones. There is no numeric score: the evidence text of each relationship is in its details.
-        </p>
         {!ready ? <p className="cbx-hint" role={loadError ? 'alert' : 'status'}>{loadError ? 'The dependency graph could not be loaded. Reload the page to try again.' : 'Loading the dependency graph…'}</p> : (
           <dl className="cbx-stats">
             <div><dt>Nodes</dt><dd>{stats.nodes}</dd><small>{!stats.nodes ? 'None yet' : stats.isolated ? `${stats.isolated} without any relationship` : 'All have relationships'}</small></div>
@@ -955,6 +974,11 @@ export function DependencyGraphView({ enterpriseData, loading = false, loadError
             <div><dt>Inferred</dt><dd>{stats.inferred}</dd><small>{Object.entries(stats.inferredBy).map(([k, n]) => `${n} ${relLabel(k)}`).join(' · ') || 'None'}</small></div>
           </dl>
         )}
+        <MoreInfo id="dependency-summary">
+          <p className="cbx-lead">
+            Each relationship is <strong>confirmed</strong> by direct scan evidence or <strong>inferred</strong> (for example, an asset linked to an application only because it is in the application&apos;s subnet). Inferred relationships are dashed and labelled, never drawn like confirmed ones. There is no numeric score: the evidence text of each relationship is in its details.
+          </p>
+        </MoreInfo>
       </section>
 
       <section className="esx-card cbx-card dgx-card" aria-labelledby="dgx-graph-title">
@@ -1059,7 +1083,9 @@ export function DependencyGraphView({ enterpriseData, loading = false, loadError
             {sel && <button type="button" className="esx-btn-ghost dgx-clear" onClick={() => setSel(null)}>Clear selection</button>}
           </aside>
         </div>
-        <p id="dgx-keys" className="cbx-hint dgx-keys">Keyboard: Tab to the graph, arrow keys to move between nodes (up/down in a column, left/right to the next column), Enter to select, + and − to zoom, 0 to fit, Escape to clear. Every relationship drawn is also in the table below.</p>
+        <MoreInfo id="dependency-keys" summary="Keyboard shortcuts" className="dgx-keys-more">
+          <p id="dgx-keys" className="cbx-hint dgx-keys">Tab to the graph, arrow keys to move between nodes (up/down in a column, left/right to the next column), Enter to select, + and − to zoom, 0 to fit, Escape to clear. Every relationship drawn is also in the table below.</p>
+        </MoreInfo>
       </section>
 
       <section className="esx-card cbx-card ivx-card" aria-label="Relationships">
@@ -1067,7 +1093,7 @@ export function DependencyGraphView({ enterpriseData, loading = false, loadError
           <EnterpriseDataTable
             tableId="dependency-relationships"
             title="Relationships"
-            subtitle="The same relationships as the graph, with the same filters. Select a row to show it in the graph."
+            subtitle="Same filters as the graph; a selected row is highlighted there."
             rows={rows}
             columns={[
               { key: 'from_label', label: 'From', sticky: true, render: (r) => (<><strong>{r.from_label}</strong><small className="rgx-sub">{r.from_type}</small></>) },

@@ -73,9 +73,14 @@ test('fields cover every key of the backend certificate record, grouped; details
   const body = src.match(/certificatesMap\.set\(cid\.canonicalId, \{\n([\s\S]*?)\n {10}\}\);/);
   assert.ok(body, 'certificate record found');
   const keys = [...body[1].matchAll(/^\s+([a-z_0-9]+):/gm)].map((m) => m[1]);
+  // Chain / revocation keys are spread in from chainCheckFields(); read them from its empty result.
+  assert.match(body[1], /\.\.\.chainCheckFields\(chainCheck\),/);
+  const empty = src.match(/export function chainCheckFields\(check\) \{\n\s+if \(!check\) \{\n\s+return \{ ([^}]+) \};/);
+  assert.ok(empty, 'chainCheckFields found');
+  keys.push(...[...empty[1].matchAll(/([a-z_]+): null/g)].map((m) => m[1]));
   // The server adds counts and key reuse when it builds the response.
   const extra = ['associated_assets_count', 'associated_services_count', 'associated_endpoints_count', 'associated_applications_count', 'public_key_reused', 'public_key_reuse_endpoints'];
-  const derived = ['date_state', 'trust_label', 'key_label', 'identity_label'];
+  const derived = ['date_state', 'trust_label', 'revocation_label', 'key_label', 'identity_label'];
   assert.deepEqual(CERT_FIELDS.map((f) => f.key).filter((k) => !derived.includes(k)).sort(), [...keys, ...extra].sort());
   assert.deepEqual([...new Set(CERT_FIELDS.map((f) => f.group))], ['Identity', 'Trust and chain', 'Validity', 'Key', 'Where it is used']);
   for (const k of CERT_DEFAULT_COLUMNS) assert.ok(CERT_FIELDS.some((f) => f.key === k), k);
@@ -99,4 +104,21 @@ test('wiring: labelled basis radios with adjacent explanation, shown basis from 
   assert.match(c, /<CertificateChain cert=\{selected\} \/>/);
   const app = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
   assert.match(app, /<CertificateInventoryView enterpriseData=\{enterpriseDashboard\} loading=\{!enterpriseDashboard && dashboardLoad === 'loading'\} loadError=\{!enterpriseDashboard && dashboardLoad === 'error'\} \/>/);
+});
+
+test('chain and revocation: labels from the scanner check, never invented', async () => {
+  const { revocationOf, revocationDetail, trustOf: trust } = await import('../src/utils/certificateView.js');
+  assert.equal(revocationOf(cert()).label, 'Not checked');
+  assert.equal(revocationDetail(cert()), '');
+  const revoked = cert({
+    trust_status: 'untrusted_chain', revocation_status: 'revoked', chain_verify_error: 'unable to get local issuer certificate',
+    chain_check: { ocsp: { status: 'not_checked', error: 'the server did not send the issuing certificate' }, crl: { status: 'revoked', signature_verified: false } },
+  });
+  assert.equal(revocationOf(revoked).label, 'Revoked');
+  assert.equal(trust(revoked).label, 'Not trusted');
+  assert.equal(revocationDetail(revoked), 'OCSP: not checked (the server did not send the issuing certificate) · CRL: revoked (signature not verified)');
+  const good = cert({ trust_status: 'trusted_chain', revocation_status: 'good', chain_check: { ocsp: { status: 'good', response_verified: true }, crl: { status: 'not_listed' } } });
+  assert.equal(trust(good).label, 'Trusted chain');
+  assert.equal(revocationDetail(good), 'OCSP: not revoked (signed answer) · CRL: not listed in the certificate');
+  assert.equal(certRows([good])[0].revocation_label, 'Not revoked');
 });

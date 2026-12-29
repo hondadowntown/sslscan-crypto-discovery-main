@@ -97,19 +97,9 @@ const SIDEBAR_GROUPS = [
       { key: 'disc-run', tab: 'start', label: 'Run Scan / Import', icon: 'upload' },
       { key: 'disc-history', tab: 'history', label: 'Scan History', icon: 'clock' },
       { key: 'disc-cbom', tab: 'assets', label: 'CBOM Library', icon: 'layers' },
-      {
-        key: 'disc-inv',
-        tab: 'inventory',
-        label: 'Cryptographic Inventory',
-        icon: 'key',
-        children: [
-          { key: 'ci-register', tab: 'crypto_register', label: 'Cryptographic Asset Register', icon: 'key' },
-          { key: 'ci-algorithms', tab: 'algorithm_inventory', label: 'Algorithm Inventory', icon: 'flask' },
-          { key: 'ci-certs', tab: 'certificate_inventory', label: 'Certificate Inventory', icon: 'shield-check' },
-          { key: 'ci-keys', tab: 'cryptographic_keys', label: 'Cryptographic Keys', icon: 'key' },
-          { key: 'ci-deps', tab: 'dependencies', label: 'Dependencies', icon: 'network' },
-        ],
-      },
+      // One menu item for the whole inventory; its six views are switched by the links at the top of
+      // each inventory page (InventorySubnav), so there is one way to move between them.
+      { key: 'disc-inv', tab: 'inventory', label: 'Cryptographic Inventory', icon: 'key', tabs: ['inventory', 'crypto_register', 'algorithm_inventory', 'certificate_inventory', 'cryptographic_keys', 'dependencies'] },
       { key: 'disc-cov', tab: 'analytics', label: 'Coverage & Evidence', icon: 'shield-check' },
     ],
   },
@@ -119,6 +109,7 @@ const SIDEBAR_GROUPS = [
     icon: 'pulse',
     items: [
       { key: 'diag-pqc', tab: 'readiness', label: 'PQC Readiness', icon: 'shield-check' },
+      { key: 'diag-compat', tab: 'compatibility', label: 'Compatibility Assessment', icon: 'bars' },
       { key: 'diag-risk', tab: 'register', label: 'Quantum Risk Register', icon: 'file' },
       { key: 'diag-gaps', tab: 'analytics', label: 'Coverage Gaps', icon: 'alert' },
     ],
@@ -177,7 +168,7 @@ const SIDEBAR_GROUPS = [
 ];
 
 function itemMatches(item, tab, activeKey) {
-  const selfMatch = activeKey ? item.key === activeKey : item.tab === tab;
+  const selfMatch = activeKey ? item.key === activeKey : (item.tab === tab || Boolean(item.tabs?.includes(tab)));
   if (selfMatch) return true;
   if (Array.isArray(item.children)) {
     return item.children.some((c) => (activeKey ? c.key === activeKey : c.tab === tab));
@@ -195,10 +186,10 @@ export function resolveActiveKey(tab, activeKey) {
   const items = allItems();
   const clicked = activeKey && items.find((it) => it.key === activeKey);
   if (clicked && clicked.tab === tab) return activeKey;
-  return items.find((it) => it.tab === tab && !it.children)?.key || '';
+  return items.find((it) => it.tab === tab && !it.children)?.key || items.find((it) => it.tabs?.includes(tab))?.key || '';
 }
 
-export default function Sidebar({ tab, activeKey: clickedKey, onSelect }) {
+export default function Sidebar({ tab, activeKey: clickedKey, onSelect, onChangePassword, onSignOut }) {
   const activeKey = resolveActiveKey(tab, clickedKey);
   const [openGroups, setOpenGroups] = useState(() => {
     const init = {};
@@ -207,7 +198,7 @@ export default function Sidebar({ tab, activeKey: clickedKey, onSelect }) {
     });
     return init;
   });
-  const [openSubMenus, setOpenSubMenus] = useState({ 'disc-inv': false });
+  const [openSubMenus, setOpenSubMenus] = useState({});
 
   // Automatically open the group (and nested submenu) containing the currently active tab
   useEffect(() => {
@@ -346,6 +337,28 @@ export default function Sidebar({ tab, activeKey: clickedKey, onSelect }) {
           );
         })}
       </div>
+      {/* Prompt 25: account actions at the bottom of the menu. */}
+      {(onChangePassword || onSignOut) && (
+        <nav className="sidebar-account" aria-label="Account">
+          <hr className="sidebar-divider" />
+          {onChangePassword && (
+            <button type="button" className="nav-stage-head sidebar-account-btn" aria-haspopup="dialog" onClick={onChangePassword}>
+              <span className="nav-stage-label">
+                <svg className="nav-stage-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+                <span>Change password</span>
+              </span>
+            </button>
+          )}
+          {onSignOut && (
+            <button type="button" className="nav-stage-head sidebar-account-btn sidebar-signout" onClick={onSignOut}>
+              <span className="nav-stage-label">
+                <svg className="nav-stage-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /><path d="M10 17l-5-5 5-5" /><path d="M5 12h11" /></svg>
+                <span>Sign out</span>
+              </span>
+            </button>
+          )}
+        </nav>
+      )}
     </aside>
   );
 }

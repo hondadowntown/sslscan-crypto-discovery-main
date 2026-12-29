@@ -254,7 +254,7 @@ export function signOffSteps({ snapshots, scans }) {
       evidence: scans === null ? 'Scans could not be loaded.' : lastScan ? `${done.length} completed scan${done.length === 1 ? '' : 's'}; newest ${lastScan.id} (${lastScan.host || 'host not recorded'}), finished` : 'No completed scan yet.',
       at: lastScan?.completed_at || null, link: 'history' },
     { id: 'signoff', title: 'Step 3 · Audit sign-off', action: 'Record the decision with the gate results and the CBOM it was based on.',
-      evidence: 'Zeno does not record sign-offs. Keep the decision outside Zeno with the exported gate CSV; scan and treatment changes are in the audit log.',
+      evidence: 'Zeno does not record sign-offs. Keep the decision with the exported gate CSV; scan and treatment changes are in the audit log.',
       at: null, link: 'audit_logs' },
   ];
 }
