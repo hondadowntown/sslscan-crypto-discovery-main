@@ -20,7 +20,9 @@ import {
 } from './dashboardShared.jsx';
 import { requestCoverageList } from '../utils/portPopulation.js';
 import ExecutiveOverview from '../components/ExecutiveOverview.jsx';
+import { TickBar } from './dashVisuals.jsx';
 import '../stitch-dashboards.css';
+import '../live-dashboards.css';
 
 const ROW_LIMIT = 10;
 
@@ -173,7 +175,7 @@ export default function ExecutiveDashboardNewView({
   const noData = encrypted + pop.ports.length === 0;
 
   return (
-    <div className="z-dash">
+    <div className="z-dash zl">
       <PageHeader
         subtitle={
           <>
@@ -197,6 +199,7 @@ export default function ExecutiveDashboardNewView({
           label="Hosts scanned"
           value={hostsScanned}
           unit={`/ ${hostsTotal} hosts`}
+          of={hostsTotal}
           foot={`${pop.ports.length} open ports on scanned hosts`}
           onClick={() => onNavigate?.('assessment_coverage')}
         />
@@ -204,6 +207,7 @@ export default function ExecutiveDashboardNewView({
           label="Encrypted services"
           value={encrypted}
           unit={`/ ${pop.ports.length} open ports`}
+          of={pop.ports.length}
           foot={`${tlsRows.length} TLS · ${sshRows.length} SSH · ${pop.plain.length} without encryption`}
           onClick={() => onNavigate?.('assessment_coverage')}
         />
@@ -211,6 +215,7 @@ export default function ExecutiveDashboardNewView({
           label="Failed security checks"
           value={counts.fail}
           unit={`/ ${encrypted} encrypted services`}
+          of={encrypted}
           tone={counts.fail > 0 ? 'error' : 'success'}
           foot={counts.fail > 0 ? 'Old protocols or weak ciphers enabled' : 'No outdated protocols or ciphers'}
           onClick={() => showTls('failed')}
@@ -219,6 +224,7 @@ export default function ExecutiveDashboardNewView({
           label="Quantum-safe services"
           value={tlsRows.filter((r) => hasPqc(r.svc)).length + sshRows.filter((r) => hasPqc(r.svc)).length}
           unit={`/ ${encrypted} encrypted services`}
+          of={encrypted}
           foot="Offer hybrid or pure ML-KEM key exchange"
           onClick={() => onNavigate?.('quantum_readiness')}
         />
@@ -264,11 +270,8 @@ export default function ExecutiveDashboardNewView({
                 return (
                   <li key={p.label} className="zd-bar-row">
                     <span className="zd-bar-label">{p.label}</span>
-                    <div className="zd-meter" aria-hidden="true">
-                      <div
-                        className={`zd-meter-fill zd-meter-${tone}`}
-                        style={{ width: `${(p.count / tlsRows.length) * 100}%` }}
-                      />
+                    <div className="zd-meter zd-meter-ticks" aria-hidden="true">
+                      <TickBar value={(p.count / tlsRows.length) * 100} tone={{ error: 'bad', muted: 'none', success: 'good' }[tone]} ticks={36} />
                     </div>
                     <span className={`zd-bar-val ${p.deprecated && p.count > 0 ? 'zd-tone-error' : ''}`}>
                       {p.count}

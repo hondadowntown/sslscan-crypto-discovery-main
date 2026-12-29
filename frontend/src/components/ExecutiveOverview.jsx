@@ -1,5 +1,6 @@
 import React from 'react';
-import { overviewModel, ringDash, BANDS_NOTE, openAreaScores } from '../utils/executiveOverviewView.js';
+import { overviewModel, BANDS_NOTE, openAreaScores } from '../utils/executiveOverviewView.js';
+import { Gauge, PriorityChip, ScoreDial, TickBar } from '../pages/dashVisuals.jsx';
 
 // Executive Dashboard: "Executive summary". Only the headline readiness, the areas that need
 // attention first, business exposure and migration progress. The score of every area belongs to
@@ -9,19 +10,16 @@ import { overviewModel, ringDash, BANDS_NOTE, openAreaScores } from '../utils/ex
 
 const fmt = (v) => (v === null || v === undefined ? '—' : typeof v === 'number' ? v.toLocaleString('en-US') : String(v));
 
-function Gauge({ g }) {
-  const { c, dash } = ringDash(g.score);
+// Priority class of the model -> colour band of the visuals.
+const TONE = { 'exo-p-high': 'bad', 'exo-p-mid': 'mid', 'exo-p-low': 'good', 'exo-p-none': 'none' };
+
+function Readiness({ g }) {
   const label = g.eligible ? `Readiness ${g.score} out of 100, ${g.priority.label.toLowerCase()}` : 'Readiness not scored';
   return (
     <div className="exo-gauge-row">
-      <svg className="exo-ring" viewBox="0 0 160 160" role="img" aria-label={label}>
-        <circle className="exo-ring-track" cx="80" cy="80" r="66" />
-        {g.eligible && <circle className="exo-ring-fill" cx="80" cy="80" r="66" strokeDasharray={dash} strokeDashoffset="0" transform="rotate(-90 80 80)" data-c={c.toFixed(1)} />}
-        <text x="80" y="82" textAnchor="middle" className="exo-ring-value">{g.eligible ? g.score : '—'}</text>
-        <text x="80" y="108" textAnchor="middle" className="exo-ring-unit">{g.eligible ? '/ 100' : 'not scored'}</text>
-      </svg>
+      <ScoreDial score={g.eligible ? g.score : null} caption={g.eligible ? '/ 100' : 'not scored'} label={label} />
       <div className="exo-gauge-side">
-        <span className={`exo-pill ${g.priority.cls}`}><span aria-hidden="true">●</span> {g.priority.label}</span>
+        <PriorityChip tone={TONE[g.priority.cls]}>{g.priority.label}</PriorityChip>
         <p className="exo-muted">{g.label}</p>
         {!g.eligible && g.reasons.length > 0 && (
           <ul className="exo-reasons">{g.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
@@ -33,6 +31,8 @@ function Gauge({ g }) {
 
 function Metric({ m, onNavigate }) {
   const value = m.value === null || m.value === undefined ? (m.note && !m.of ? 'Not scored' : 'Not reported') : fmt(m.value);
+  // A bar only where the value is a share: "x of y" (its own percentage) or an area score out of 100.
+  const bar = m.share ? m.share.pct : m.unit === '/ 100' && Number.isFinite(m.value) ? m.value : null;
   const body = (
     <>
       <span className="exo-metric-label">{m.label}</span>
@@ -40,6 +40,7 @@ function Metric({ m, onNavigate }) {
         {value}{m.unit && m.value !== null && m.value !== undefined ? <small> {m.unit}</small> : null}
         {m.of !== undefined && m.of !== null && m.value !== null && m.value !== undefined ? <small> of {fmt(m.of)}{m.share ? ` (${m.share.pct}%)` : ''}</small> : null}
       </span>
+      {bar !== null && <TickBar value={bar} tone={m.bad ? 'bad' : 'violet'} ticks={36} />}
       {m.note ? <span className="exo-metric-note">{m.note}</span> : null}
     </>
   );
@@ -79,7 +80,7 @@ export default function ExecutiveOverview({ data, onNavigate }) {
       <div className="exo-row exo-row-top">
         <div className="exo-card exo-gauge">
           <h3 className="exo-h">Quantum readiness</h3>
-          <Gauge g={g} />
+          <Readiness g={g} />
           <dl className="exo-foot">
             <div><dt>Areas scored</dt><dd>{g.scored} / {g.total}</dd></div>
             <div><dt>Evidence completeness</dt><dd>{g.completeness === null ? 'Not reported' : `${g.completeness}%`}</dd></div>
@@ -94,11 +95,17 @@ export default function ExecutiveOverview({ data, onNavigate }) {
             <span className={`exo-att-n${a.highCount > 0 ? '' : ' exo-p-none'}`}>{a.scoredCount ? a.highCount : '—'}</span>
             <span><strong>High-priority areas</strong><small>{a.line}</small></span>
           </div>
-          <ul className="exo-att-list">
+          <ul className="exo-att-list zv-gauge-grid">
             {a.items.map((it) => (
-              <li key={it.id}>
-                <span><strong>{it.name}</strong><small>{it.finding}</small></span>
-                <span className={`exo-att-val ${it.priority.cls}`}>{it.scored ? it.score : 'Not scored'}</span>
+              <li key={it.id} className="zv-gauge-card">
+                <strong className="zv-gauge-title">{it.name}</strong>
+                <Gauge
+                  pct={it.scored ? it.score : null}
+                  value={it.scored ? it.score : '—'}
+                  label={it.scored ? `${it.name}: ${it.score} out of 100, ${it.priority.label.toLowerCase()}` : `${it.name}: not scored`}
+                />
+                <PriorityChip tone={TONE[it.priority.cls]}>{it.scored ? it.priority.label : 'Not scored'}</PriorityChip>
+                <small className="zv-gauge-note">{it.finding}</small>
               </li>
             ))}
           </ul>

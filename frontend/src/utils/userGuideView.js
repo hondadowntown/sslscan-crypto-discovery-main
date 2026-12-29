@@ -21,7 +21,6 @@ export const MENU = [
     group: 'Overview',
     items: [
       ['Executive Dashboard', 'Summary of the last scan: key findings and a TLS check for every service.', 'overview', 'ov-exec'],
-      ['Executive Intelligence', 'Eight perspectives and 24 metrics scored on your evidence. A score is withheld when evidence is missing, thin or old.', 'ov_executive_intelligence', 'ov-intel'],
       ['Quantum Readiness Dashboard', 'Which services offer quantum-safe (ML-KEM) key exchange, certificate keys, and score by area.', 'ov_quantum_readiness', 'ov-qreadiness'],
       ['Assessment Coverage Dashboard', 'Hosts and ports scanned, plain HTTP ports, and ports that could not be checked.', 'ov_assessment_coverage', 'ov-coverage'],
     ],

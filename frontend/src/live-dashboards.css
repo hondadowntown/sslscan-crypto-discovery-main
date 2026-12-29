@@ -1,0 +1,162 @@
+/* ==========================================================================
+   Overview dashboards (Executive, Quantum Readiness, Assessment Coverage):
+   presentation after the ZENO executive dashboard (dial, gauges, tick bars,
+   chips, deep-navy cards in dark mode). Scoped to .z-dash.zl; data unchanged.
+   ========================================================================== */
+.z-dash.zl {
+  --zl-card: #ffffff;
+  --zl-card-top: #ffffff;
+  --zl-line: #e2e6f0;
+  --zl-ink: #0f172a;
+  --zl-muted: #475569;
+  --zl-faint: #5b6678;
+  --zl-track: #e3e6ef;
+  --zl-glow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 10px 28px rgba(15, 23, 42, 0.05);
+  --zl-hero: radial-gradient(120% 90% at 50% 0%, rgba(124, 58, 237, 0.08), transparent 62%);
+}
+[data-theme="dark"] .z-dash.zl {
+  --zl-card: #0d1427;
+  --zl-card-top: #121a32;
+  --zl-line: #1f2a46;
+  --zl-ink: #f1f5f9;
+  --zl-muted: #a7b2c6;
+  --zl-faint: #97a3b8;
+  --zl-track: #1e2843;
+  --zl-glow: 0 12px 30px rgba(2, 6, 23, 0.45);
+  --zl-hero: radial-gradient(120% 90% at 50% 0%, rgba(139, 92, 246, 0.16), transparent 62%);
+  --zd-surface: #0d1427;
+  --zd-surface-low: #121a32;
+  --zd-surface-container: #131c35;
+  --zd-surface-high: #1e2843;
+  --zd-outline-variant: #1f2a46;
+  --zd-on-surface: #f1f5f9;
+  --zd-on-surface-variant: #a7b2c6;
+  --zd-primary: #a78bfa;
+}
+[data-theme="dark"] .z-dash.zl .exo { --exo-card: #0d1427; --exo-line: #1f2a46; --exo-ink: #f1f5f9; --exo-muted: #a7b2c6; }
+
+/* Cards */
+.z-dash.zl .zd-card,
+.z-dash.zl .zd-card-lg,
+.z-dash.zl .zd-table-panel,
+.z-dash.zl .exo-card {
+  background: linear-gradient(180deg, var(--zl-card-top), var(--zl-card));
+  border: 1px solid var(--zl-line);
+  border-radius: 16px;
+  box-shadow: var(--zl-glow);
+}
+.z-dash.zl .exo-gauge,
+.z-dash.zl #zd-qr-areas { background: var(--zl-hero), linear-gradient(180deg, var(--zl-card-top), var(--zl-card)); }
+.z-dash.zl .zd-h2,
+.z-dash.zl .exo-h { color: var(--zl-ink); font-weight: 800; letter-spacing: -0.01em; }
+
+/* Stat tiles: label, big value, share ring */
+.z-dash.zl .zd-stat { gap: 8px; }
+.z-dash.zl .zd-stat-label { font-size: 13.5px; font-weight: 700; color: var(--zl-ink); }
+.z-dash.zl .zd-stat-main { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.z-dash.zl .zd-stat-val { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.05; }
+.z-dash.zl .zd-stat-val .zd-stat-unit { display: block; margin: 4px 0 0; font-size: 13px; font-weight: 600; letter-spacing: 0; }
+.z-dash.zl .zd-stat-val.zd-stat-text { font-size: 22px; }
+.z-dash.zl .zd-stat-foot { color: var(--zl-muted); }
+.zv-ring { width: 60px; height: 60px; flex: none; }
+.zv-ring-track { fill: none; stroke: var(--zl-track); stroke-width: 6; }
+.zv-ring-fill { fill: none; stroke: #8b5cf6; stroke-width: 6; stroke-linecap: round; }
+.zv-ring-good .zv-ring-fill { stroke: #14b8a6; }
+.zv-ring-mid .zv-ring-fill { stroke: #f59e0b; }
+.zv-ring-bad .zv-ring-fill { stroke: #f43f5e; }
+.zv-ring-text { font-size: 13px; font-weight: 800; fill: var(--zl-ink); }
+
+/* Tick bars */
+.zv-ticks { display: grid; gap: 2px; width: 100%; height: 16px; }
+.zv-ticks i { display: block; border-radius: 1.5px; background: var(--zl-track); }
+.z-dash.zl .zd-meter.zd-meter-ticks { height: auto; background: none; border-radius: 0; overflow: visible; }
+.z-dash.zl .zd-bar-row { grid-template-columns: 64px minmax(0, 1fr) auto; }
+.z-dash.zl .zd-meter-row .zd-meter { min-width: 90px; }
+
+/* Priority chips */
+.zv-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
+.zv-chip i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.zv-bad { color: #b4234a; background: #fdeef2; }
+.zv-mid { color: #8a4b00; background: #fdf3e1; }
+.zv-good { color: #0f766e; background: #e6f6f3; }
+.zv-none { color: #475569; background: #eef1f6; }
+[data-theme="dark"] .zv-bad { color: #fda4af; background: rgba(244, 63, 94, 0.16); }
+[data-theme="dark"] .zv-mid { color: #fcd34d; background: rgba(245, 158, 11, 0.16); }
+[data-theme="dark"] .zv-good { color: #5eead4; background: rgba(20, 184, 166, 0.16); }
+[data-theme="dark"] .zv-none { color: #cbd5e1; background: rgba(148, 163, 184, 0.14); }
+
+/* Readiness dial */
+.z-dash.zl .exo-gauge-row { flex-direction: column; justify-content: center; text-align: center; }
+.z-dash.zl .exo-gauge-side { display: flex; flex-direction: column; align-items: center; flex: none; }
+.zv-dial { width: min(260px, 100%); height: auto; }
+.zv-dial-tick { stroke: var(--zl-track); stroke-width: 3.2; stroke-linecap: round; }
+.zv-disc { filter: drop-shadow(0 8px 22px rgba(15, 23, 42, 0.28)); }
+.zv-dial-good .zv-disc-a { stop-color: #2dd4bf; }
+.zv-dial-good .zv-disc-b { stop-color: #0b5f58; }
+.zv-dial-mid .zv-disc-a { stop-color: #e9a53f; }
+.zv-dial-mid .zv-disc-b { stop-color: #8f5208; }
+.zv-dial-bad .zv-disc-a { stop-color: #fb7185; }
+.zv-dial-bad .zv-disc-b { stop-color: #9f1239; }
+.zv-dial-none .zv-disc-a { stop-color: #94a3b8; }
+.zv-dial-none .zv-disc-b { stop-color: #334155; }
+.zv-dial-value { font-size: 60px; font-weight: 800; fill: #ffffff; letter-spacing: -0.03em; }
+.zv-dial-caption { font-size: 19px; font-weight: 800; fill: #ffffff; }
+
+/* Half-circle gauges */
+.zv-gauge-grid { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.z-dash.zl .exo-att-list.zv-gauge-grid li,
+.zv-gauge-card { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px; padding: 14px 12px; border: 1px solid var(--zl-line); border-radius: 14px; background: var(--zl-card); text-align: center; }
+.zv-gauge-title { min-height: 2.6em; font-size: 13.5px; font-weight: 800; color: var(--zl-ink); }
+.zv-gauge { width: 100%; max-width: 210px; height: auto; }
+.zv-g-band { fill: none; stroke-width: 6; opacity: 0.85; }
+.zv-g-tick { stroke: var(--zl-track); stroke-width: 2.2; }
+.zv-g-value { font-size: 34px; font-weight: 800; fill: var(--zl-ink); paint-order: stroke; stroke: var(--zl-card); stroke-width: 7px; stroke-linejoin: round; }
+.zv-g-needle { stroke: var(--zl-ink); stroke-width: 3; stroke-linecap: round; }
+.zv-g-pivot { fill: var(--zl-card); stroke: var(--zl-ink); stroke-width: 2.5; }
+.zv-g-end { font-size: 11px; fill: var(--zl-muted); }
+.z-dash.zl .zv-gauge-note { color: var(--zl-muted); }
+
+/* Context strip: label above a framed value, as on the reference filters */
+.z-dash.zl .exo-context dd { padding: 7px 10px; border: 1px solid var(--zl-line); border-radius: 8px; background: var(--zl-card-top); }
+
+/* Business exposure / migration: big numbers with a bar */
+.z-dash.zl .exo-metrics { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.z-dash.zl .exo-metric-value.exo-none { font-size: 20px; }
+.z-dash.zl .exo-metric { padding: 12px 14px; border: 1px solid var(--zl-line); border-radius: 12px; background: var(--zl-card); }
+.z-dash.zl .exo-metric-label { font-weight: 700; color: var(--zl-ink); }
+.z-dash.zl .exo-metric-value { font-size: 38px; }
+.z-dash.zl .exo-metric .zv-ticks { height: 12px; margin-top: 4px; }
+
+/* Score by area: balanced-scorecard rows */
+.z-dash.zl .zd-dim-list { gap: 0; }
+.z-dash.zl .zd-dim { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.2fr) 104px; align-items: center; gap: 4px 14px; padding: 12px 4px; border-bottom: 1px solid var(--zl-line); border-radius: 0; }
+.z-dash.zl .zd-dim-list li:last-child .zd-dim { border-bottom: 0; }
+.z-dash.zl .zd-dim-name { grid-column: 1; grid-row: 1; font-size: 13.5px; font-weight: 700; color: var(--zl-ink); }
+.z-dash.zl .zd-dim .zd-meter { grid-column: 2; grid-row: 1; height: auto; }
+.z-dash.zl .zd-dim-score { grid-column: 3; grid-row: 1; display: flex; flex-direction: column; align-items: flex-end; font-size: 24px; font-weight: 800; line-height: 1.05; text-align: right; }
+.z-dash.zl .zd-dim-score.zd-tone-muted { font-size: 13px; color: var(--zl-muted); }
+.z-dash.zl .zd-dim-pri { font-size: 11.5px; font-weight: 700; letter-spacing: 0; }
+.z-dash.zl .zd-dim-ev { grid-column: 1 / -1; color: var(--zl-muted); }
+
+/* Coverage: big counts above the stacked bar */
+.z-dash.zl .zd-seg-figure { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+.z-dash.zl .zd-seg-counts { order: -1; display: flex; flex-wrap: wrap; gap: 12px 32px; }
+.z-dash.zl .zd-seg-count { display: flex; flex-direction: column; gap: 3px; }
+.z-dash.zl .zd-seg-count b { font-size: 32px; font-weight: 800; line-height: 1; }
+.z-dash.zl .zd-seg-count span { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: var(--zl-ink); }
+.z-dash.zl .zd-seg-count i { width: 9px; height: 9px; border-radius: 2px; }
+.z-dash.zl .zd-seg-count small { font-size: 12px; color: var(--zl-muted); }
+.z-dash.zl .zd-stack-bar { height: 14px; border-radius: 4px; }
+
+/* Tables */
+.z-dash.zl .zd-table th { font-size: 11.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--zl-muted); }
+.z-dash.zl .zd-table td { border-color: var(--zl-line); }
+
+@media (max-width: 640px) {
+  .z-dash.zl .zd-dim { grid-template-columns: minmax(0, 1fr) auto; }
+  .z-dash.zl .exo-metrics { grid-template-columns: minmax(0, 1fr); }
+  .z-dash.zl .zd-dim .zd-meter { grid-column: 1 / -1; grid-row: 2; }
+  .z-dash.zl .zd-dim-score { grid-column: 2; }
+  .z-dash.zl .zd-stat-val { font-size: 30px; }
+  .zv-gauge-grid { grid-template-columns: minmax(0, 1fr); }
+}

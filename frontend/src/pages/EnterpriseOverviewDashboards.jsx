@@ -35,7 +35,9 @@ import {
   DIMENSION_NAMES,
 } from '../utils/readinessView.js';
 import { coverageMath, reasonGroups, rescanError, rescanPayload, share } from '../utils/coverageView.js';
+import { priorityOf } from '../utils/executiveOverviewView.js';
 import '../stitch-dashboards.css';
+import '../live-dashboards.css';
 
 const cn = (subject) => {
   const m = String(subject || '').match(/CN=([^/,]+)/);
@@ -71,6 +73,7 @@ function hndlTile(h) {
   return {
     value: h.exposed,
     unit: `/ ${h.withLifetime} hosts scored`,
+    of: h.withLifetime,
     tone: h.exposed > 0 ? 'error' : 'success',
     foot: h.state === 'partial'
       ? `Data lifetime set on ${h.withLifetime} of ${h.total} hosts; the other ${h.total - h.withLifetime} are not scored`
@@ -146,7 +149,7 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
   if (loading && !enterpriseData) return <Loading />;
 
   return (
-    <div className="z-dash">
+    <div className="z-dash zl">
       <PageHeader
         subtitle={<>Can your encrypted services resist future quantum attacks? · Results as of <span className="zd-mono">{lastScanLabel(enterpriseData, scans)}</span></>}
       >
@@ -159,6 +162,7 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
           label="Readiness score"
           value={score ?? '—'}
           unit={score != null ? '/ 100' : undefined}
+          of={score != null ? 100 : undefined}
           tone={scoreToneOf(score) === 'muted' ? undefined : scoreToneOf(score)}
           foot={score != null
             ? `Average of the ${scored} of ${dims.length} areas with enough evidence`
@@ -168,6 +172,7 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
           label="PQC key exchange offered"
           value={count('pqc')}
           unit={`/ ${rows.length} encrypted services`}
+          of={rows.length}
           tone={count('pqc') === 0 ? 'error' : count('pqc') < rows.length ? 'warning' : 'success'}
           foot="Hybrid or pure ML-KEM seen in the handshake"
           onClick={() => updateView({ filter: 'pqc', app: null })}
@@ -176,6 +181,7 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
           label="TLS 1.3 support"
           value={tls13Count}
           unit={`/ ${tlsCount} TLS services`}
+          of={tlsCount}
           tone={tls13Count < tlsCount ? 'warning' : 'success'}
           foot="Required before PQC key exchange can be used"
           onClick={() => onNavigate?.('executive_dashboard')}
@@ -185,6 +191,7 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
           value={hTile.value}
           unit={hTile.unit}
           tone={hTile.tone}
+          of={hTile.of}
           foot={hTile.foot}
           onClick={() => onNavigate?.('hndl_assessment')}
         />
@@ -351,7 +358,10 @@ export function QuantumReadinessDashboardView({ enterpriseData, scans = [], load
                       aria-describedby={evidence ? `zd-dim-ev-${d.id}` : undefined}
                     >
                       <span className="zd-dim-name">{DIMENSION_NAMES[d.id] || d.title}</span>
-                      <span className={`zd-dim-score zd-tone-${tone}`}>{s ?? 'Not scored'}</span>
+                      <span className={`zd-dim-score zd-tone-${tone}`}>
+                        {s ?? 'Not scored'}
+                        {s != null && <small className="zd-dim-pri">{priorityOf(s).label}</small>}
+                      </span>
                       <Meter value={s ?? 0} tone={tone} />
                       {evidence && <span className="zd-dim-ev" id={`zd-dim-ev-${d.id}`}>{evidence}</span>}
                     </button>
@@ -430,8 +440,14 @@ function SegmentBar({ label, total, segments }) {
       <div className="zd-stack-bar" aria-hidden="true">
         {shown.map((s) => <div key={s.label} style={{ width: share(s.n, total), background: s.color }} title={`${s.label}: ${s.n} of ${total}`} />)}
       </div>
-      <div className="zd-legend" aria-hidden="true">
-        {segments.map((s) => <span key={s.label}><i style={{ background: s.color }} />{s.label} {s.n} of {total}</span>)}
+      <div className="zd-seg-counts" aria-hidden="true">
+        {segments.map((s) => (
+          <span key={s.label} className="zd-seg-count">
+            <b style={{ color: s.color }}>{s.n}</b>
+            <span><i style={{ background: s.color }} />{s.label}</span>
+            <small>of {total}</small>
+          </span>
+        ))}
       </div>
     </figure>
   );
@@ -520,7 +536,7 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
   const C = { ok: 'var(--zd-success)', plain: 'var(--zd-warning)', none: 'var(--zd-outline)' };
 
   return (
-    <div className="z-dash">
+    <div className="z-dash zl">
       <PageHeader
         subtitle={<>What was scanned and what still needs checking · Results as of <span className="zd-mono">{lastScanLabel(enterpriseData, scans)}</span></>}
       >
@@ -529,11 +545,11 @@ export function AssessmentCoverageDashboardView({ enterpriseData, scans = [], lo
       </PageHeader>
 
       <section className="zd-kpi-grid zd-kpi-grid-5" aria-label="Summary">
-        <StatTile label="Hosts scanned" value={hostsScanned} unit={`/ ${hostsTotal} hosts`} foot={`${hostsTotal - hostsScanned} not scanned yet`} />
+        <StatTile label="Hosts scanned" value={hostsScanned} unit={`/ ${hostsTotal} hosts`} of={hostsTotal} foot={`${hostsTotal - hostsScanned} not scanned yet`} />
         <StatTile label="Open ports" value={cov.all} foot={`On scanned hosts; each host:port once`} />
-        <StatTile label="Encryption verified" value={cov.verified} unit={`/ ${cov.eligible} ports`} tone="success" foot="TLS / SSH read, of ports that use or should use it" />
-        <StatTile label="Plain HTTP" value={cov.plain} unit={`/ ${cov.all} open ports`} tone={cov.plain ? 'warning' : undefined} foot="Answered without encryption" onClick={() => pickList('plain')} />
-        <StatTile label="Could not check" value={cov.unchecked} unit={`/ ${cov.eligible} ports`} tone={cov.unchecked ? 'error' : undefined} foot="Reason listed below" onClick={() => pickList('unchecked')} />
+        <StatTile label="Encryption verified" value={cov.verified} unit={`/ ${cov.eligible} ports`} of={cov.eligible} tone="success" foot="TLS / SSH read, of ports that use or should use it" />
+        <StatTile label="Plain HTTP" value={cov.plain} unit={`/ ${cov.all} open ports`} of={cov.all} tone={cov.plain ? 'warning' : undefined} foot="Answered without encryption" onClick={() => pickList('plain')} />
+        <StatTile label="Could not check" value={cov.unchecked} unit={`/ ${cov.eligible} ports`} of={cov.eligible} tone={cov.unchecked ? 'error' : undefined} foot="Reason listed below" onClick={() => pickList('unchecked')} />
       </section>
 
       <section className="zd-split-12">

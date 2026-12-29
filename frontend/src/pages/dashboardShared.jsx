@@ -1,6 +1,7 @@
 import React from 'react';
 import { formatEvidenceUtc, isScannerOnline } from '../utils/uiHelpers.js';
 import { isSsh } from '../utils/portPopulation.js';
+import { ShareRing, TickBar } from './dashVisuals.jsx';
 
 // Protocols sslscan tests on every TLS endpoint, oldest first.
 export const TLS_PROTOCOLS = [
@@ -158,15 +159,21 @@ export function ProtocolCell({ on, deprecated, preferred }) {
   return <Tag tone={tone}>{on ? 'On' : 'Off'}</Tag>;
 }
 
-export function StatTile({ label, value, unit, foot, tone, onClick }) {
+const RING_TONE = { success: 'good', warning: 'mid', error: 'bad' };
+
+// `of` (optional): the count `value` is out of; the tile then draws its share as a ring.
+export function StatTile({ label, value, unit, foot, tone, onClick, of }) {
   const Comp = onClick ? 'button' : 'div';
   return (
     <Comp type={onClick ? 'button' : undefined} className={`zd-card zd-stat ${onClick ? 'zd-stat-click' : ''}`} onClick={onClick}>
       <p className="zd-stat-label">{label}</p>
-      <p className={`zd-stat-val ${tone ? `zd-tone-${tone}` : ''}`}>
-        {value}
-        {unit && <span className="zd-stat-unit">{unit}</span>}
-      </p>
+      <div className="zd-stat-main">
+        <p className={`zd-stat-val ${tone ? `zd-tone-${tone}` : ''} ${typeof value === 'number' ? '' : 'zd-stat-text'}`}>
+          {value}
+          {unit && <span className="zd-stat-unit">{unit}</span>}
+        </p>
+        <ShareRing value={typeof value === 'number' ? value : null} of={of} tone={RING_TONE[tone]} />
+      </div>
       {foot && <p className="zd-stat-foot">{foot}</p>}
     </Comp>
   );
@@ -202,11 +209,12 @@ export function Panel({ title, hint, right, children, footer }) {
   );
 }
 
-export function Meter({ value, tone }) {
-  const v = Math.max(0, Math.min(100, Number(value) || 0));
+const METER_TONE = { success: 'good', warning: 'mid', error: 'bad', muted: 'none', primary: 'violet' };
+
+export function Meter({ value, tone, ticks = 32 }) {
   return (
-    <div className="zd-meter" aria-hidden="true">
-      <div className={`zd-meter-fill zd-meter-${tone || 'primary'}`} style={{ width: `${v}%` }} />
+    <div className="zd-meter zd-meter-ticks" aria-hidden="true">
+      <TickBar value={Math.max(0, Math.min(100, Number(value) || 0))} tone={METER_TONE[tone] || 'violet'} ticks={ticks} />
     </div>
   );
 }
