@@ -144,7 +144,7 @@ test('wiring: tabs, context kept in App, overview/detail links, drawer focus', (
   assert.match(page, /aria-label=\{`Inspect scan \$\{h\.scanId\} for \$\{h\.host\}`\} onClick=\{\(\) => inspectScan\(h\.scanId\)\}/);
   assert.match(app, /const \[inventoryUi, setInventoryUi\] = useState\(INVENTORY_DEFAULT_UI\);/);
   assert.match(app, /<CryptoInventoryPage assets=\{assets\} assetsLoad=\{assetsLoad\} inspectScan=\{inspectScan\} navigate=\{navigate\} ui=\{inventoryUi\} setUi=\{setInventoryUi\} \/>/);
-  assert.match(app, /\['crypto_register', 'algorithm_inventory', 'certificate_inventory', 'cryptographic_keys', 'dependencies'\]\.includes\(tab\) && \(\n\s+<InventorySubnav current=\{tab\} navigate=\{navigate\} \/>/);
+  assert.match(app, /\['crypto_register', 'algorithm_inventory', 'protocol_inventory', 'certificate_inventory', 'cryptographic_keys', 'dependencies'\]\.includes\(tab\) && \(\n\s+<InventorySubnav current=\{tab\} navigate=\{navigate\} \/>/);
   assert.match(drawer, /if \(openerRef\.current === undefined\) openerRef\.current = [^\n]*document\.activeElement/);
   assert.match(drawer, /if \(node && node\.isConnected\) return;/);
   assert.match(drawer, /if \(opener && opener\.isConnected && typeof opener\.focus === 'function'\) opener\.focus\(\);/);

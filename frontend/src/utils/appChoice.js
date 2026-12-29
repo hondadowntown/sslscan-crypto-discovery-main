@@ -26,6 +26,12 @@ export function displayUrl(url, origin = (typeof window !== 'undefined' ? window
   try { const u = new URL(url, origin); return `${u.host}${u.pathname}`; } catch { return String(url); }
 }
 
+// Signed out (prompt 27): the bare site root (no route in the path) shows the landing page;
+// /login and any app route (a deep link) show the sign-in form.
+export function isLandingPath(path) {
+  return ['', '/', '/home', '/index.html'].includes(String(path || '').trim());
+}
+
 export function readChoice() {
   try { return typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(APP_CHOICE_KEY) : null; } catch { return null; }
 }

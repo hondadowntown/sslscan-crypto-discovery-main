@@ -92,3 +92,14 @@ test('parity: the CBOM export still reads only assets with a result, unchanged',
   assert.match(api, /FROM assets WHERE latest_json IS NOT NULL/);
   assert.match(api, /req\.query\.version === '1\.6' \? '1\.6' : '1\.7'/);
 });
+
+test('crypto risk: No TLS is its own group and is never counted as "no weak crypto"', () => {
+  const ids = (risk) => filterAssets(all, { risk }).rows.map((r) => r.id);
+  assert.deepEqual(ids('NOTLS'), ['198.51.100.12']);
+  assert.deepEqual(ids('CLEAN'), ['198.51.100.10'], 'TLS observed and nothing weak');
+  assert.ok(!ids('WEAK').includes('198.51.100.12'));
+  assert.deepEqual(filterSummary({ risk: 'NOTLS' }), ['No TLS']);
+  assert.deepEqual(filterSummary({ risk: 'CLEAN' }), ['TLS, no weak crypto']);
+  assert.equal(ids('ALL').length, all.length);
+  assert.match(readFileSync(new URL('../src/pages/AssetsPage.jsx', import.meta.url), 'utf8'), /<option value="NOTLS">No TLS \(scanned\)<\/option>/);
+});

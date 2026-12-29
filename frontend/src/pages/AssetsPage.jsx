@@ -321,7 +321,8 @@ export default function AssetsPage({ assets, assetsLoad = 'ok', setMessage, insp
             <select value={riskFilter} onChange={(e) => set(setRiskFilter)(e.target.value)}>
               <option value="ALL">All</option>
               <option value="WEAK">Weak crypto only</option>
-              <option value="CLEAN">No weak crypto</option>
+              <option value="CLEAN">TLS, no weak crypto</option>
+              <option value="NOTLS">No TLS (scanned)</option>
             </select>
           </label>
         </div>
@@ -354,12 +355,6 @@ export default function AssetsPage({ assets, assetsLoad = 'ok', setMessage, insp
           rowAction={(r) => (
             <span className="cbx-actions">
               <button type="button" className="rsx-add" aria-haspopup="dialog" aria-label={`Details for ${r.name} (${r.target})`} onClick={(e) => openDetails(r, e)}>Details</button>
-              {r.latestScanId && (
-                <ActionMenu label="More" ariaLabel={`More actions for ${r.name} (${r.target})`} items={[
-                  { id: 'evidence', label: 'Open scan evidence', onSelect: () => inspectScan(r.latestScanId) },
-                  ...(r.inCbom ? [{ id: 'cbom', label: 'Download scan CBOM 1.7', onSelect: () => download(`/api/scans/${encodeURIComponent(r.latestScanId)}/cbom?version=1.7&download=1`, `cbom-${r.latestScanId}-1.7.json`) }] : []),
-                ]} />
-              )}
             </span>
           )}
         />

@@ -220,7 +220,7 @@ export default function ScannerSetupPage({ workers = [], workersLoad = 'ok', onR
                 </li>
               ))}
             </ul>
-            <a className="arx-link" href="#/user_guide/install-docker">Full Docker install steps in the User Guide →</a>
+            <a className="arx-link" href="/user_guide/install-docker">Full Docker install steps in the User Guide →</a>
           </div>
         </section>
 

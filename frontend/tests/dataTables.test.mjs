@@ -59,10 +59,11 @@ test('Asset register: shared table, page filters and exports unchanged, secondar
   // Exports: CBOM 1.7, 1.6 and the register CSV as before.
   assert.match(p, /buildCsv\(filtered\)/);
   assert.match(p, /\/api\/cbom\?version=1\.6&download=1/);
-  // Row: Details opens the evidence drawer; scan evidence and the scan CBOM sit in a menu.
+  // Row: only Details; scan evidence and the scan CBOM are inside the evidence drawer.
   assert.match(p, /onClick=\{\(e\) => openDetails\(r, e\)\}>Details<\/button>/);
-  assert.match(p, /<ActionMenu label="More" ariaLabel=\{`More actions for \$\{r\.name\} \(\$\{r\.target\}\)`\}/);
-  assert.match(p, /label: 'Open scan evidence', onSelect: \(\) => inspectScan\(r\.latestScanId\)/);
+  assert.doesNotMatch(p, /<ActionMenu label="More" /);
+  assert.match(p, />Open scan evidence<\/button>/);
+  assert.match(p, /Download scan CBOM 1\.7/);
   assert.match(p, /<EvidenceDrawer row=\{openRow\}/);
   // Only the drawer's small hosts table is hand-made.
   assert.equal((p.match(/<table/g) || []).length, 1);

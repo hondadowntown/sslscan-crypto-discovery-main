@@ -734,7 +734,7 @@ export default function StartScansPage({
                   <strong>You need</strong>
                   <span>{NEEDS[login.system].text}</span>
                   {NEEDS[login.system].cmd && <pre>{NEEDS[login.system].cmd}</pre>}
-                  <a className="arx-link" href={`#/user_guide/${NEEDS[login.system].guide}`}>Full steps in the User Guide →</a>
+                  <a className="arx-link" href={`/user_guide/${NEEDS[login.system].guide}`}>Full steps in the User Guide →</a>
                 </div>
 
                 <span className="rsx-label" id="rsx-method-label">Login</span>

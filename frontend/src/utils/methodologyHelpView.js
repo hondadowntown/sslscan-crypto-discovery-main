@@ -6,7 +6,7 @@
 // this text to that source.
 import { GATES, SERVER_FALLBACK, FIXED_RULES, DIMENSION_TEXT, dimensionName, gateText } from './methodologyView.js';
 
-// Sections in page order. Each id is a deep link: #/methodology/<id>.
+// Sections in page order. Each id is a deep link: /methodology/<id>.
 export const SECTIONS = [
   { id: 'stages', label: 'Assessment stages' },
   { id: 'collection', label: 'What the scanner collects' },
@@ -18,16 +18,16 @@ export const SECTIONS = [
 ];
 export const sectionIds = () => SECTIONS.map((s) => s.id);
 
-// Rule-group anchors (#/methodology/rules-<family>) also open the Rules section.
+// Rule-group anchors (/methodology/rules-<family>) also open the Rules section.
 export function sectionFromHash(hash) {
-  const parts = String(hash || '').replace(/^#\/?/, '').split('/');
+  const parts = String(hash || '').replace(/^#?\/?/, '').split('/');
   if (parts[0] !== 'methodology' || !parts[1]) return '';
   const id = decodeURIComponent(parts[1]);
   if (sectionIds().includes(id)) return id;
   if (RULE_FAMILIES.some((f) => `rules-${f.id}` === id)) return id;
   return '';
 }
-export const sectionHref = (id) => `#/methodology/${id}`;
+export const sectionHref = (id) => `/methodology/${id}`;
 
 export const STAGES = [
   ['01 Define', 'Name the application, add hosts or subnets with their type and ports, and set business priorities (criticality, data classification, how long data must stay secret).'],

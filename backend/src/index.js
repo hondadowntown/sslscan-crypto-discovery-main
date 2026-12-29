@@ -46,6 +46,9 @@ app.use(['/api', '/zeno/api', '/zeno2/api', '/ssl/api'], apiRoutes);
 const frontendDist = path.resolve(__dirname, '../../frontend/dist');
 if (fs.existsSync(frontendDist)) {
   app.use(express.static(frontendDist));
+  // Clean URLs: a browser page load of an app path (/history, /assets …) gets the app, not the
+  // API route of the same name that is also mounted at the root.
+  app.get(/^\/(?!api\/|zeno|ssl)/, (req, res, next) => (req.accepts(['json', 'html']) === 'html' ? res.sendFile(path.join(frontendDist, 'index.html')) : next()));
 }
 
 app.use('/', apiRoutes);

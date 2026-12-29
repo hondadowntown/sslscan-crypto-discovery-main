@@ -8824,6 +8824,15 @@ i.arx-e-unlisted { background: #d97706; border: 0; }
 @media (min-width: 901px) {
   .shell > .sidebar { position: sticky; top: 0; height: 100vh; align-self: start; overflow: hidden; }
 }
+.app-home-btn { display: inline-flex; align-items: center; gap: 6px; height: 38px; margin-left: auto; padding: 0 12px; border: 1px solid #e2e5ee; border-radius: 10px; background: #fff; color: #334155; font-size: 13px; font-weight: 600; text-decoration: none; flex: none; }
+@media (max-width: 640px) { .app-home-btn { width: 38px; justify-content: center; padding: 0; } .app-home-btn span { display: none; } }
+.app-home-btn:hover { background: #f1f3f9; color: #0f172a; }
+.app-home-btn[aria-current="page"] { background: #eef0fd; color: #4338ca; border-color: #c7cbf2; }
+.ptx-hosts { margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; overflow-wrap: anywhere; }
+.app-home-btn:focus-visible { outline: 2px solid #4f46e5; outline-offset: 1px; }
+[data-theme="dark"] .app-home-btn { background: #0d1326; border-color: #24304f; color: #a5b4cf; }
+[data-theme="dark"] .app-home-btn:hover { background: #18213d; color: #fff; }
+[data-theme="dark"] .app-home-btn[aria-current="page"] { background: #1c2547; color: #93c5fd; border-color: #34427a; }
 .app-theme-switch { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid #e2e5ee; border-radius: 10px; background: #fff; flex: none; }
 .app-theme-switch button { display: grid; place-items: center; width: 32px; height: 30px; border: 0; border-radius: 7px; background: transparent; color: #475569; cursor: pointer; }
 .app-theme-switch button:hover { background: #f1f3f9; color: #0f172a; }

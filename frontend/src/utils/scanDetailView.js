@@ -388,14 +388,14 @@ export function viewBadge(view, v, state) {
   return { text: String(n), name: `${def.label}, ${plural(n, def.unit[0], def.unit[1])}` };
 }
 
-// Deep links: #/history/scan/<id>/<view>. An unknown or missing view is the summary.
+// Deep links: /history/scan/<id>/<view>. An unknown or missing view is the summary.
 export function viewFromHash(hash) {
-  const parts = String(hash || '').replace(/^#\/?/, '').split('/');
+  const parts = String(hash || '').replace(/^#?\/?/, '').split('/');
   if (parts[0] !== 'history' || parts[1] !== 'scan') return 'summary';
   const v = decodeURIComponent(parts[3] || '');
   return VIEWS.some((x) => x.id === v) ? v : 'summary';
 }
-export const viewHref = (scanId, view) => `#/history/scan/${encodeURIComponent(scanId)}${view && view !== 'summary' ? `/${view}` : ''}`;
+export const viewHref = (scanId, view) => `/history/scan/${encodeURIComponent(scanId)}${view && view !== 'summary' ? `/${view}` : ''}`;
 
 // Arrow/Home/End movement in a tablist of n items.
 export function tabMove(key, i, n) {

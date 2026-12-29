@@ -63,8 +63,8 @@ test('loading and error never show a count of 0', () => {
 });
 
 test('deep links: #/history/scan/<id>/<view>, compatible with the App route', () => {
-  assert.equal(viewHref('zz-app-1', 'certificates'), '#/history/scan/zz-app-1/certificates');
-  assert.equal(viewHref('zz-app-1', 'summary'), '#/history/scan/zz-app-1');
+  assert.equal(viewHref('zz-app-1', 'certificates'), '/history/scan/zz-app-1/certificates');
+  assert.equal(viewHref('zz-app-1', 'summary'), '/history/scan/zz-app-1');
   assert.equal(viewFromHash('#/history/scan/zz-app-1/certificates'), 'certificates');
   assert.equal(viewFromHash('#/history/scan/zz-app-1/nope'), 'summary');
   assert.equal(viewFromHash('#/history/scan/zz-app-1'), 'summary');

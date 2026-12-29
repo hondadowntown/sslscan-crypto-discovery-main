@@ -15,6 +15,7 @@ export const NEXT_STEPS = {
   inventory: INVENTORY_NEXT,
   crypto_register: INVENTORY_NEXT,
   algorithm_inventory: INVENTORY_NEXT,
+  protocol_inventory: INVENTORY_NEXT,
   certificate_inventory: INVENTORY_NEXT,
   cryptographic_keys: INVENTORY_NEXT,
   dependencies: INVENTORY_NEXT,

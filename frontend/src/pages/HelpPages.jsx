@@ -87,7 +87,7 @@ export function MethodologyView({ onNavigate, methodology, dashboardLoad = 'load
   const server = serverRules(rules);
   const groups = ruleGroups();
 
-  // #/methodology/<section> scrolls to the section and moves focus to its heading.
+  // /methodology/<section> scrolls to the section and moves focus to its heading.
   const jump = useCallback((id) => {
     const el = document.getElementById(id.startsWith('rules-') ? `mhx-g-${id.slice(6)}` : `mhx-h-${id}`);
     if (!el) return;
@@ -95,13 +95,13 @@ export function MethodologyView({ onNavigate, methodology, dashboardLoad = 'load
     el.focus({ preventScroll: true });
   }, []);
   useEffect(() => {
-    const onHash = () => { const id = sectionFromHash(window.location.hash); if (id) setTimeout(() => jump(id), 0); };
+    const onHash = () => { const id = sectionFromHash(window.location.pathname); if (id) setTimeout(() => jump(id), 0); };
     onHash();
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
+    window.addEventListener('popstate', onHash);
+    return () => window.removeEventListener('popstate', onHash);
   }, [jump]);
   // A link to the section already in the hash fires no hashchange: jump directly.
-  const onLink = (id) => (e) => { if (window.location.hash === sectionHref(id)) { e.preventDefault(); jump(id); } };
+  const onLink = (id) => (e) => { if (window.location.pathname === sectionHref(id)) { e.preventDefault(); jump(id); } };
 
   return (
     <div className="z-dash zd-guide mhx-page">

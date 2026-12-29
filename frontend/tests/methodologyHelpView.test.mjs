@@ -122,7 +122,7 @@ test('server ruleset maps GET /api/enterprise/rules with every state', () => {
 test('sections, deep links and the compact rule index', () => {
   const ids = SECTIONS.map((s) => s.id);
   assert.equal(new Set(ids).size, ids.length);
-  assert.equal(sectionHref('glossary'), '#/methodology/glossary');
+  assert.equal(sectionHref('glossary'), '/methodology/glossary');
   assert.equal(sectionFromHash('#/methodology/glossary'), 'glossary');
   assert.equal(sectionFromHash('#/methodology/rules-windows'), 'rules-windows');
   assert.equal(sectionFromHash('#/methodology/nope'), '');

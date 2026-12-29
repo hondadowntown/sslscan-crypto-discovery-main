@@ -53,11 +53,11 @@ export default function UserGuideView({ enterpriseData, dashboardLoad, workers =
   const openGuide = (t) => { setTab(t); setTimeout(() => tabRefs.current[t]?.focus(), 0); };
   const go = (t, key) => () => onNavigate?.(t, key);
 
-  // Links like "#/user_guide/read-only-user" open the right tab and scroll to that section.
+  // Links like "/user_guide/read-only-user" open the right tab and scroll to that section.
   useEffect(() => {
     const SECTION_TAB = { 'install-docker': 'scanner', 'install-docker-windows': 'scanner', 'install-docker-linux': 'scanner', 'docker-problems': 'scanner', 'ssh-logins': 'scanner', 'read-only-user': 'scanner', 'device-read-only': 'scanner', 'windows-read-only': 'scanner' };
     const openSection = () => {
-      const section = window.location.hash.replace(/^#\/?/, '').split('/')[1] || '';
+      const section = window.location.pathname.replace(/^\//, '').split('/')[1] || '';
       if (!SECTION_TAB[section]) return;
       setTab(SECTION_TAB[section]);
       setTimeout(() => {
@@ -70,8 +70,8 @@ export default function UserGuideView({ enterpriseData, dashboardLoad, workers =
       }, 80);
     };
     openSection();
-    window.addEventListener('hashchange', openSection);
-    return () => window.removeEventListener('hashchange', openSection);
+    window.addEventListener('popstate', openSection);
+    return () => window.removeEventListener('popstate', openSection);
   }, []);
 
   // Older callers pass only enterpriseData and workers: their missing load states read as still loading.

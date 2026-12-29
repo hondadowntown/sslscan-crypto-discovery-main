@@ -519,8 +519,8 @@ export default function NewScanPage({
                                 ⚠ Use a <b>read-only</b> account (no sudo / admin rights). The scanner only runs read-only commands
                                 and never reads private keys or data.{' '}
                                 {LOGIN_TYPE_HINT[asset.asset_type] || ''}{' '}
-                                <a href={NETWORK_DEVICE_TYPES.has(asset.asset_type) && (asset.type_params || {}).device_os !== 'Linux' ? '#/user_guide/device-read-only'
-                                  : (asset.type_params || {}).host_os === 'windows' ? '#/user_guide/windows-read-only' : '#/user_guide/read-only-user'}>How to create it →</a>
+                                <a href={NETWORK_DEVICE_TYPES.has(asset.asset_type) && (asset.type_params || {}).device_os !== 'Linux' ? '/user_guide/device-read-only'
+                                  : (asset.type_params || {}).host_os === 'windows' ? '/user_guide/windows-read-only' : '/user_guide/read-only-user'}>How to create it →</a>
                               </p>
                               {!NETWORK_DEVICE_TYPES.has(asset.asset_type) && (
                                 <div className="esx-seg esx-seg-sm" role="radiogroup" aria-label="Host system">
@@ -708,7 +708,7 @@ export default function NewScanPage({
                 (no sudo / admin). The password or key is encrypted in your browser for the scanner; the app cannot read it.
                 Logins can also be kept only on the scanner. You can skip this now: after the first scan, open
                 <b> Start Scans</b>, tick the hosts it found (for example all Linux servers) and add one login to all of them.
-                {' '}<a href="#/user_guide/ssh-logins">How it works →</a>
+                {' '}<a href="/user_guide/ssh-logins">How it works →</a>
               </p>
               <p className="esx-muted esx-note">
                 Without a login these stay unknown: the scan only sees what the host shows on the network.

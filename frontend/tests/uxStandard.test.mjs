@@ -42,7 +42,7 @@ test('UI standard: applies to every DISCOVER, DIAGNOSE, DESIGN and DRIVE page, a
     ...navIds('NAV_HELP').map((id) => tab(id, 'Help & Support', 'admin')),
     tab('users', '06 Administration', 'admin'),
   ];
-  assert.equal(inScope.length, 20); // 20 since Compatibility Assessment (prompt 13)
+  assert.equal(inScope.length, 21); // 21 since the Protocols tab of the inventory
   for (const t of inScope) assert.equal(usesUxStandard(t), true, `${t.id} follows the standard`);
   for (const t of outOfScope) assert.equal(usesUxStandard(t), false, `${t.id} keeps its own look`);
   assert.deepEqual(UX_STANDARD_STAGES, ['discover', 'diagnose', 'design', 'drive']);

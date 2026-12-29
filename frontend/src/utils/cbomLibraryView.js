@@ -237,11 +237,16 @@ export function matchesSearch(r, q) {
 }
 
 // Filters combine. Category counts apply every other filter, so a tab's number is the rows it shows.
+// Crypto risk filter. "No TLS" is its own group: a host without TLS has no weak algorithm either, but it
+// is not clean. "CLEAN" therefore means TLS was observed and nothing weak was found.
+const RISK_MATCH = { WEAK: (r) => r.hasWeak, CLEAN: (r) => r.tls === 'tls' && !r.hasWeak, NOTLS: (r) => r.tls === 'none' };
+const RISK_LABEL = { WEAK: 'Weak crypto only', CLEAN: 'TLS, no weak crypto', NOTLS: 'No TLS' };
+
 export function filterAssets(rows, { category = 'ALL', source = 'ALL', assess = 'ALL', risk = 'ALL', search = '' } = {}) {
   const q = String(search || '').trim().toLowerCase();
   const base = rows.filter((r) => (source === 'ALL' || r.source === source)
     && (assess === 'ALL' || r.assessment === assess)
-    && (risk === 'ALL' || (risk === 'WEAK' ? r.hasWeak : !r.hasWeak))
+    && (risk === 'ALL' || Boolean(RISK_MATCH[risk]?.(r)))
     && matchesSearch(r, q));
   const categoryCounts = Object.fromEntries(CATEGORIES.map((c) => [c, c === 'ALL' ? base.length : base.filter((r) => r.category === c).length]));
   return { rows: category === 'ALL' ? base : base.filter((r) => r.category === category), categoryCounts };
@@ -252,7 +257,7 @@ export function filterSummary({ category = 'ALL', source = 'ALL', assess = 'ALL'
     category !== 'ALL' ? (CATEGORY_LABEL[category] || category) : '',
     source !== 'ALL' ? source : '',
     assess !== 'ALL' ? assess : '',
-    risk === 'WEAK' ? 'Weak crypto only' : risk === 'CLEAN' ? 'No weak crypto' : '',
+    RISK_LABEL[risk] || '',
     String(search || '').trim() ? `“${String(search).trim()}”` : '',
   ].filter(Boolean);
 }

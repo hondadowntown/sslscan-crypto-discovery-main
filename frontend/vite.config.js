@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
+  // Not "assets": that is also a page of the app (/assets).
+  build: { assetsDir: 'static' },
   server: {
     port: 5173,
     proxy: {

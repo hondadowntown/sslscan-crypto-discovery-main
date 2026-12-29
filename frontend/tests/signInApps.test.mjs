@@ -40,7 +40,7 @@ test('25: two applications; the second is only linked at /app/', () => {
 
 test('25: wiring: sign-in first, then the chooser; a new sign-in or sign-out asks again; the password is never shown', () => {
   const app = read('../src/App.jsx');
-  assert.match(app, /if \(!isAuthenticated\) \{\s*return \(\s*<div className="login-shell">/);
+  assert.match(app, /if \(!isAuthenticated\) \{\s*return \(\s*<SignInPage>\s*<div className="login-card lp-login-card">/); // 27: landing-style sign-in page
   assert.match(app, /if \(appChoice !== 'main'\) \{\s*return <AppChooser /);
   assert.ok(app.indexOf("if (!isAuthenticated) {") < app.indexOf("if (appChoice !== 'main')"), 'the chooser comes after sign-in');
   assert.match(app, /clearChoice\(\);\s*setAppChoice\(null\); \/\/ a new sign-in asks which application to open/);

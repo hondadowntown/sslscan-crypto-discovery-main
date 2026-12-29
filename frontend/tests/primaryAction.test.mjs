@@ -20,7 +20,7 @@ const ORDER = ['02 Discover', '03 Diagnose', '04 Design', '05 Drive'];
 
 test('Next step: every DISCOVER, DIAGNOSE, DESIGN and DRIVE screen has one, pointing forward in the 5D order', () => {
   const screens = Object.keys(STAGE_OF);
-  assert.equal(screens.length, 20); // 20 since Compatibility Assessment (prompt 13)
+  assert.equal(screens.length, 21); // 21 since the Protocols tab of the inventory
   for (const id of screens) {
     const s = nextStepFor(id);
     assert.ok(s, `${id} has a next step`);

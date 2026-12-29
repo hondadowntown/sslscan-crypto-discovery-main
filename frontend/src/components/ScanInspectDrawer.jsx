@@ -9,7 +9,7 @@ import {
 import TablePagination, { usePagination } from './TablePagination.jsx';
 
 // ---------------------------------------------------------------------------
-// Scan detail (page at #/history/scan/<id>[/<view>], or a drawer). PAGE-043: view logic lives in
+// Scan detail (page at /history/scan/<id>[/<view>], or a drawer). PAGE-043: view logic lives in
 // utils/scanDetailView.js. Scan detail drawer. The workspace API returns 20 raw evidence domains; many
 // repeat each other (one row per cipher suite, copies of the asset list).
 // Here they are reduced to the tabs a reader needs, one row per real thing.
@@ -249,7 +249,7 @@ function Tabs({ label, idPrefix, items, current, onPick }) {
 export default function ScanInspectDrawer({ selectedScan, onClose, apiDownload, setMessage, asPage = false }) {
   const [workspace, setWorkspace] = useState(null);
   const [load, setLoad] = useState({ state: 'loading', error: '' });
-  const [view, setViewState] = useState(() => (asPage && typeof window !== 'undefined' ? viewFromHash(window.location.hash) : 'summary'));
+  const [view, setViewState] = useState(() => (asPage && typeof window !== 'undefined' ? viewFromHash(window.location.pathname) : 'summary'));
   const [search, setSearch] = useState('');
 
   const fetchWorkspace = useCallback(() => {
@@ -265,21 +265,21 @@ export default function ScanInspectDrawer({ selectedScan, onClose, apiDownload, 
     fetchWorkspace();
   }, [fetchWorkspace, asPage]);
 
-  // On the page, the view is part of the address (#/history/scan/<id>/<view>) without adding
+  // On the page, the view is part of the address (/history/scan/<id>/<view>) without adding
   // browser history entries, so Back still returns to Scan History.
   const setView = useCallback((id) => {
     setViewState(id);
     setSearch('');
     if (asPage && selectedScan?.id) {
       const href = viewHref(selectedScan.id, id);
-      if (window.location.hash !== href) window.history.replaceState(null, '', href);
+      if (window.location.pathname !== href) window.history.replaceState(null, '', `${href}${window.location.search}`);
     }
   }, [asPage, selectedScan?.id]);
   useEffect(() => {
     if (!asPage) return undefined;
-    const onHash = () => setViewState(viewFromHash(window.location.hash));
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
+    const onHash = () => setViewState(viewFromHash(window.location.pathname));
+    window.addEventListener('popstate', onHash);
+    return () => window.removeEventListener('popstate', onHash);
   }, [asPage]);
 
   // As a dialog: focus moves into it, Tab stays inside, and closing returns focus to the control that
@@ -430,7 +430,7 @@ export default function ScanInspectDrawer({ selectedScan, onClose, apiDownload, 
     body = v.checks.length ? <HostChecks checks={v.checks} /> : (
       <div className="isx-empty">
         This scan ran no extra checks for the host type. A read-only login adds config, key and certificate checks on the host:
-        add one on <a href="#/start">Run Scan</a> and scan again.
+        add one on <a href="/start">Run Scan</a> and scan again.
       </div>
     );
   } else if (view === 'actions') body = table(v.actions, COLS.actions, 'actions', 'Suggested changes from this scan', 'No changes suggested from this scan.');

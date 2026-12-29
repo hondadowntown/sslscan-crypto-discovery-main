@@ -21,6 +21,7 @@ export const INVENTORY_PAGES = [
   { tab: 'inventory', key: 'disc-inv', label: 'Hosts' },
   { tab: 'crypto_register', key: 'disc-inv', label: 'Cryptographic Assets' },
   { tab: 'algorithm_inventory', key: 'disc-inv', label: 'Algorithms' },
+  { tab: 'protocol_inventory', key: 'disc-inv', label: 'Protocols' },
   { tab: 'certificate_inventory', key: 'disc-inv', label: 'Certificates' },
   { tab: 'cryptographic_keys', key: 'disc-inv', label: 'Keys' },
   { tab: 'dependencies', key: 'disc-inv', label: 'Dependencies' },
@@ -33,7 +34,7 @@ export function InventorySubnav({ current, navigate }) {
         {INVENTORY_PAGES.map((p) => (
           <li key={p.tab}>
             <a
-              href={`#/${p.tab}`}
+              href={`/${p.tab}`}
               aria-current={current === p.tab ? 'page' : undefined}
               onClick={(e) => { e.preventDefault(); navigate(p.tab, p.key); }}
             >
@@ -42,7 +43,7 @@ export function InventorySubnav({ current, navigate }) {
           </li>
         ))}
       </ul>
-      {current !== 'inventory' && (
+      {current !== 'inventory' && current !== 'protocol_inventory' && (
         <p className="ivx-subnav-note">
           Built from the evidence of all scans; the Hosts view counts only each asset's latest result.
         </p>
@@ -138,7 +139,7 @@ const CERT_COLUMNS = [
 
 function DetailLink({ tab, keyName, navigate, children }) {
   return (
-    <a className="arx-link ivx-detail-link" href={`#/${tab}`} onClick={(e) => { e.preventDefault(); navigate(tab, keyName); }}>{children}</a>
+    <a className="arx-link ivx-detail-link" href={`/${tab}`} onClick={(e) => { e.preventDefault(); navigate(tab, keyName); }}>{children}</a>
   );
 }
 

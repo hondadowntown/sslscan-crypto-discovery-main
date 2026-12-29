@@ -58,8 +58,11 @@ import { isContextPage } from './utils/scopeContext.js';
 import { nextStepFor } from './utils/nextStep.js';
 import NextStep from './components/NextStep.jsx';
 import AppChooser from './components/AppChooser.jsx';
+import { goTo, routePath } from './utils/route.js';
+import ProtocolInventoryView from './pages/ProtocolInventoryView.jsx';
+import LandingPage, { SignInPage } from './pages/LandingPage.jsx';
 import ChangePassword from './components/ChangePassword.jsx';
-import { clearChoice, readChoice, saveChoice } from './utils/appChoice.js';
+import { clearChoice, isLandingPath, readChoice, saveChoice } from './utils/appChoice.js';
 
 const NAV_DEFINE = [
   { id: 'new', label: 'Engagement & Scope' },
@@ -97,6 +100,7 @@ const NAV_DRIVE = [
 const NAV_CRYPTO_INV = [
   { id: 'crypto_register', label: 'Cryptographic Asset Register' },
   { id: 'algorithm_inventory', label: 'Algorithm Inventory' },
+  { id: 'protocol_inventory', label: 'Protocol Inventory' },
   { id: 'certificate_inventory', label: 'Certificate Inventory' },
   { id: 'cryptographic_keys', label: 'Cryptographic Keys' },
   { id: 'dependencies', label: 'Dependencies' },
@@ -165,14 +169,14 @@ function terminalScanMap(scanList) {
   return m;
 }
 
-// Inspect page of one scan: #/history/scan/<id>
+// Inspect page of one scan: /history/scan/<id>
 function getInspectIdFromHash() {
-  const parts = window.location.hash.replace(/^#\/?/, '').split('/');
+  const parts = routePath().replace(/^\//, '').split('/');
   return parts[0] === 'history' && parts[1] === 'scan' && parts[2] ? decodeURIComponent(parts[2]) : '';
 }
 
 function getTabFromHash() {
-  const hash = window.location.hash.replace(/^#\/?/, '').trim().split('/')[0];
+  const hash = routePath().replace(/^\//, '').trim().split('/')[0];
   return ALL_TABS.some((t) => t.id === hash) ? hash : 'overview';
 }
 
@@ -274,6 +278,7 @@ export default function App() {
       roles_permissions: ['roles', 'admin-roles'],
       crypto_register: ['crypto_register', 'disc-inv'],
       algorithm_inventory: ['algorithm_inventory', 'disc-inv'],
+      protocol_inventory: ['protocol_inventory', 'disc-inv'],
       certificate_inventory: ['certificate_inventory', 'disc-inv'],
       cryptographic_keys: ['cryptographic_keys', 'disc-inv'],
       dependencies: ['dependencies', 'disc-inv'],
@@ -287,7 +292,7 @@ export default function App() {
     const resolvedKey = menuKey || (mapped ? mapped[1] : '');
     setTab(resolvedTab);
     setActiveMenuKey(resolvedKey);
-    window.location.hash = `#/${resolvedTab}`;
+    goTo(`/${resolvedTab}`);
   };
   const [assetFilter, setAssetFilter] = useState('');
   const [sevMode, setSevMode] = useState('effective');
@@ -302,6 +307,7 @@ export default function App() {
   const [loginForm, setLoginForm] = useState({ username: '', password: '' });
   const [loginError, setLoginError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [onLanding, setOnLanding] = useState(() => isLandingPath(routePath()));
   // Prompt 25: the application chosen after sign-in, for this browser tab ('main' opens this app).
   const [appChoice, setAppChoice] = useState(() => readChoice());
   // 'pending' while asking the backend for an automatic session, 'on' if it gave one, 'off' if not.
@@ -474,12 +480,12 @@ export default function App() {
       setSessionRole(null);
       setAutoLogin('pending'); // try an automatic session again before showing the login form
     };
-    const onHash = () => { setTab(getTabFromHash()); setInspectId(getInspectIdFromHash()); };
+    const onHash = () => { setTab(getTabFromHash()); setInspectId(getInspectIdFromHash()); setOnLanding(isLandingPath(routePath())); };
     window.addEventListener('zeno:unauthorized', onUnauth);
-    window.addEventListener('hashchange', onHash);
+    window.addEventListener('popstate', onHash);
     return () => {
       window.removeEventListener('zeno:unauthorized', onUnauth);
-      window.removeEventListener('hashchange', onHash);
+      window.removeEventListener('popstate', onHash);
     };
   }, []);
 
@@ -618,6 +624,7 @@ export default function App() {
       setIsAuthenticated(true);
       setSessionRole(res.role || null);
       setLoginForm({ username: res.actor || 'admin', password: '' });
+      if (routePath() === '/login') goTo('/overview', { replace: true });
     } catch (err) {
       setLoginError(err.message);
     }
@@ -636,6 +643,9 @@ export default function App() {
     clearChoice();
     setAppChoice(null);
     setLoginForm({ username: '', password: '' });
+    // Signing out always returns to the sign-in form, also from the site root (not the landing page).
+    goTo('/login', { replace: true });
+    setOnLanding(false);
   }
 
   // After a reload only the token is kept: ask the server whose session it is (for the account button).
@@ -1108,7 +1118,7 @@ export default function App() {
     }
   }
 
-  // Scan History opens the results as a page of their own (#/history/scan/<id>), so the page
+  // Scan History opens the results as a page of their own (/history/scan/<id>), so the page
   // can be bookmarked, opened in a new browser tab, and left with the browser's Back button.
   function openScanPage(id) {
     const s = (scans || []).find((x) => x.id === id);
@@ -1116,7 +1126,7 @@ export default function App() {
       setMessage({ type: 'info', text: `Scan ${id} is still ${String(s.status).toLowerCase()}. Results open when it finishes.` });
       return;
     }
-    window.location.hash = `#/history/scan/${encodeURIComponent(id)}`;
+    goTo(`/history/scan/${encodeURIComponent(id)}`);
   }
 
   async function inspectScan(id) {
@@ -1316,19 +1326,23 @@ export default function App() {
     return <div className="login-shell" aria-busy="true" />;
   }
 
+  if (!isAuthenticated && onLanding) {
+    return <LandingPage />;
+  }
+
   if (!isAuthenticated) {
     return (
-      <div className="login-shell">
-        <div className="login-card">
-          <img src="/zeno-logo.png" alt="ZENO Post Quantum Clarity" className="login-logo" />
-          <h1 style={{ fontSize: 22, textAlign: 'center', marginBottom: 4 }}>Sign in</h1>
-          <p className="muted" style={{ textAlign: 'center', marginBottom: 16 }}>
+      <SignInPage>
+        <div className="login-card lp-login-card">
+          <p className="lp-micro lp-login-kicker">ZENO / SIGN IN</p>
+          <h1>Sign in</h1>
+          <p className="lp-login-note">
             Sign in with your username and password, then choose an application.
           </p>
           {loginError && (
-            <div id="message" className="error">{loginError}</div>
+            <div id="message" className="error lp-login-error" role="alert">{loginError}</div>
           )}
-          <form className="form" onSubmit={handleLogin}>
+          <form className="form lp-login-form" onSubmit={handleLogin}>
             <label className="wide">
               Username
               <input
@@ -1364,12 +1378,10 @@ export default function App() {
               </span>
             </label>
            
-            <div className="wide" style={{ marginTop: 6 }}>
-              <button type="submit" className="primary" style={{ width: '100%' }}>Sign in</button>
-            </div>
+            <button type="submit" className="primary lp-button lp-button-primary lp-login-submit">Sign in <span aria-hidden="true">→</span></button>
           </form>
         </div>
-      </div>
+      </SignInPage>
     );
   }
 
@@ -1439,6 +1451,22 @@ export default function App() {
 
 
           </div>
+          {/* Home: the Executive Dashboard (/overview). A real link, so it can also open in a new tab. */}
+          <a
+            href="/overview"
+            className="app-home-btn"
+            aria-label="Home"
+            title="Home"
+            aria-current={tab === 'overview' ? 'page' : undefined}
+            onClick={(e) => {
+              if (e.button > 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              navigate('overview', 'ov-exec');
+            }}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8" /><path d="M5 10v10h5v-6h4v6h5V10" /></svg>
+            <span>Home</span>
+          </a>
           {/* Light / dark switch, always in reach (the same setting as in System Settings). */}
           <div className="app-theme-switch" role="group" aria-label="Colour theme">
             <button type="button" aria-pressed={theme === 'light'} onClick={() => setTheme('light')} aria-label="Light theme" title="Light theme">
@@ -1574,12 +1602,12 @@ export default function App() {
             <ScanInspectDrawer
               asPage
               selectedScan={pageScan}
-              onClose={() => { window.location.hash = '#/history'; }}
+              onClose={() => { goTo('/history'); }}
               apiDownload={apiDownload}
               setMessage={setMessage}
             />
           ) : (
-            <div className="isx-page-wait">{pageScan?.error === inspectId ? 'This scan could not be opened.' : 'Loading the scan…'} <a href="#/history">Back to Scan History</a></div>
+            <div className="isx-page-wait">{pageScan?.error === inspectId ? 'This scan could not be opened.' : 'Loading the scan…'} <a href="/history">Back to Scan History</a></div>
           )
         )}
 
@@ -1615,7 +1643,7 @@ export default function App() {
           <CryptoInventoryPage assets={assets} assetsLoad={assetsLoad} inspectScan={inspectScan} navigate={navigate} ui={inventoryUi} setUi={setInventoryUi} />
         )}
 
-        {['crypto_register', 'algorithm_inventory', 'certificate_inventory', 'cryptographic_keys', 'dependencies'].includes(tab) && (
+        {['crypto_register', 'algorithm_inventory', 'protocol_inventory', 'certificate_inventory', 'cryptographic_keys', 'dependencies'].includes(tab) && (
           <InventorySubnav current={tab} navigate={navigate} />
         )}
 
@@ -1765,6 +1793,10 @@ export default function App() {
 
         {tab === 'algorithm_inventory' && (
           <AlgorithmInventoryView enterpriseData={enterpriseDashboard} loading={!enterpriseDashboard && dashboardLoad === 'loading'} loadError={!enterpriseDashboard && dashboardLoad === 'error'} />
+        )}
+
+        {tab === 'protocol_inventory' && (
+          <ProtocolInventoryView assets={assets} assetsLoad={assetsLoad} />
         )}
 
         {tab === 'certificate_inventory' && (

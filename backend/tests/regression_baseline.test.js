@@ -165,5 +165,5 @@ test('Scan History has no "Scan again" or "Schedule" button, and Inspect opens a
   assert.equal(/>\s*\{?[^<]*'Scan again'/.test(page) || page.includes("'Scan again'"), false);
   assert.equal(/>Schedule</.test(page), false);
   const app = fs.readFileSync(path.join(ROOT, 'frontend', 'src', 'App.jsx'), 'utf8');
-  assert.match(app, /#\/history\/scan\//);
+  assert.match(app, /goTo\(`\/history\/scan\//);
 });

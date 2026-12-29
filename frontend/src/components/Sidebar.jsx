@@ -98,7 +98,7 @@ const SIDEBAR_GROUPS = [
       { key: 'disc-cbom', tab: 'assets', label: 'CBOM Library', icon: 'layers' },
       // One menu item for the whole inventory; its six views are switched by the links at the top of
       // each inventory page (InventorySubnav), so there is one way to move between them.
-      { key: 'disc-inv', tab: 'inventory', label: 'Cryptographic Inventory', icon: 'key', tabs: ['inventory', 'crypto_register', 'algorithm_inventory', 'certificate_inventory', 'cryptographic_keys', 'dependencies'] },
+      { key: 'disc-inv', tab: 'inventory', label: 'Cryptographic Inventory', icon: 'key', tabs: ['inventory', 'crypto_register', 'algorithm_inventory', 'protocol_inventory', 'certificate_inventory', 'cryptographic_keys', 'dependencies'] },
       { key: 'disc-cov', tab: 'analytics', label: 'Coverage & Evidence', icon: 'shield-check' },
     ],
   },
