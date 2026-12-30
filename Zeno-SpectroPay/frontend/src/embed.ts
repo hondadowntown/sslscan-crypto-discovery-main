@@ -6,6 +6,15 @@ declare const __SP_EMBED__: { base: string; api: string } | null;
 const TOKEN_KEY = "sslscan_admin_token";
 const embed = typeof __SP_EMBED__ === "undefined" ? null : __SP_EMBED__;
 
+// Back to the main app's "Choose an application" page. Null in the standalone build, which has no such page.
+export const goHome = embed
+  ? () => {
+      // The main app remembers the chosen application for this tab; forget it so the chooser is shown.
+      try { sessionStorage.removeItem("zeno_app_choice"); } catch { /* storage unavailable */ }
+      window.location.assign("/overview");
+    }
+  : null;
+
 if (embed) {
   const { base, api } = embed;
   const nativeFetch = window.fetch.bind(window);
@@ -103,5 +112,3 @@ function downloadName(path: string) {
   }
   return id || "download";
 }
-
-export {};

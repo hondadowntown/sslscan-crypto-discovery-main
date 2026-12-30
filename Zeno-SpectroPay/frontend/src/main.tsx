@@ -1,4 +1,4 @@
-import "./embed";
+import { goHome } from "./embed";
 import {Archnizant} from "./Archnizant";
 import { snapshotName, SynthesisPanel, BaselinePanel, RemovalPanel, createSubdomain, groupElement, removeScoped, recoverSid } from "./Evolution";
 import { ZenoReference } from "./ZenoReference";
@@ -994,6 +994,7 @@ export function App({
             Engagement <span>/</span> <b>{m.engagement.name}</b>
           </div>
           <div className="top-actions">
+            {goHome && <button type="button" className="theme-toggle" aria-label="Home" title="Choose an application" onClick={goHome}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/></svg><span>Home</span></button>}
             <ThemeToggle theme={theme} onToggle={()=>setTheme(t=>t==="dark"?"light":"dark")}/>
             <span className={"save-status " + (busy ? "saving" : "")}>
               <span />
