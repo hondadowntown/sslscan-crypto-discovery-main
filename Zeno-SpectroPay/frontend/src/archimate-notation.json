@@ -1,0 +1,302 @@
+{
+  "BusinessActor": {
+    "category": "Business",
+    "icon": "/archimate-symbols/business-actor.png",
+    "shape": "rectangle"
+  },
+  "BusinessRole": {
+    "category": "Business",
+    "icon": "/archimate-symbols/business-role.png",
+    "shape": "rectangle"
+  },
+  "BusinessCollaboration": {
+    "category": "Business",
+    "icon": "/archimate-symbols/business-collaboration.png",
+    "shape": "rectangle"
+  },
+  "BusinessInterface": {
+    "category": "Business",
+    "icon": "/archimate-symbols/business-interface.png",
+    "shape": "rectangle"
+  },
+  "BusinessProcess": {
+    "category": "Business",
+    "icon": "/archimate-symbols/business-process.png",
+    "shape": "rounded"
+  },
+  "BusinessFunction": {
+    "category": "Business",
+    "icon": "/archimate-symbols/business-function.png",
+    "shape": "rounded"
+  },
+  "BusinessInteraction": {
+    "category": "Business",
+    "icon": "/archimate-symbols/business-interaction.png",
+    "shape": "rounded"
+  },
+  "BusinessEvent": {
+    "category": "Business",
+    "icon": "/archimate-symbols/business-event.png",
+    "shape": "rounded"
+  },
+  "BusinessService": {
+    "category": "Business",
+    "icon": "/archimate-symbols/business-service.png",
+    "shape": "rounded"
+  },
+  "BusinessObject": {
+    "category": "Business",
+    "icon": "/archimate-symbols/business-object.png",
+    "shape": "rectangle"
+  },
+  "Contract": {
+    "category": "Business",
+    "icon": "/archimate-symbols/contract.png",
+    "shape": "rectangle"
+  },
+  "Representation": {
+    "category": "Business",
+    "icon": "/archimate-symbols/representation.png",
+    "shape": "rectangle"
+  },
+  "Product": {
+    "category": "Business",
+    "icon": "/archimate-symbols/product.png",
+    "shape": "rectangle"
+  },
+  "ApplicationComponent": {
+    "category": "Application",
+    "icon": "/archimate-symbols/application-component.png",
+    "shape": "rectangle"
+  },
+  "ApplicationCollaboration": {
+    "category": "Application",
+    "icon": "/archimate-symbols/application-collaboration.png",
+    "shape": "rectangle"
+  },
+  "ApplicationInterface": {
+    "category": "Application",
+    "icon": "/archimate-symbols/application-interface.png",
+    "shape": "rectangle"
+  },
+  "ApplicationFunction": {
+    "category": "Application",
+    "icon": "/archimate-symbols/application-function.png",
+    "shape": "rounded"
+  },
+  "ApplicationInteraction": {
+    "category": "Application",
+    "icon": "/archimate-symbols/application-interaction.png",
+    "shape": "rounded"
+  },
+  "ApplicationProcess": {
+    "category": "Application",
+    "icon": "/archimate-symbols/application-process.png",
+    "shape": "rounded"
+  },
+  "ApplicationEvent": {
+    "category": "Application",
+    "icon": "/archimate-symbols/application-event.png",
+    "shape": "rounded"
+  },
+  "ApplicationService": {
+    "category": "Application",
+    "icon": "/archimate-symbols/application-service.png",
+    "shape": "rounded"
+  },
+  "DataObject": {
+    "category": "Application",
+    "icon": "/archimate-symbols/data-object.png",
+    "shape": "rectangle"
+  },
+  "Node": {
+    "category": "Technology",
+    "icon": "/archimate-symbols/node.png",
+    "shape": "rectangle"
+  },
+  "Device": {
+    "category": "Technology",
+    "icon": "/archimate-symbols/device.png",
+    "shape": "rectangle"
+  },
+  "SystemSoftware": {
+    "category": "Technology",
+    "icon": "/archimate-symbols/system-software.png",
+    "shape": "rectangle"
+  },
+  "TechnologyCollaboration": {
+    "category": "Technology",
+    "icon": "/archimate-symbols/technology-collaboration.png",
+    "shape": "rectangle"
+  },
+  "TechnologyInterface": {
+    "category": "Technology",
+    "icon": "/archimate-symbols/technology-interface.png",
+    "shape": "rectangle"
+  },
+  "Path": {
+    "category": "Technology",
+    "icon": "/archimate-symbols/path.png",
+    "shape": "rectangle"
+  },
+  "CommunicationNetwork": {
+    "category": "Technology",
+    "icon": "/archimate-symbols/communication-network.png",
+    "shape": "rectangle"
+  },
+  "TechnologyFunction": {
+    "category": "Technology",
+    "icon": "/archimate-symbols/technology-function.png",
+    "shape": "rounded"
+  },
+  "TechnologyProcess": {
+    "category": "Technology",
+    "icon": "/archimate-symbols/technology-process.png",
+    "shape": "rounded"
+  },
+  "TechnologyInteraction": {
+    "category": "Technology",
+    "icon": "/archimate-symbols/technology-interaction.png",
+    "shape": "rounded"
+  },
+  "TechnologyEvent": {
+    "category": "Technology",
+    "icon": "/archimate-symbols/technology-event.png",
+    "shape": "rounded"
+  },
+  "TechnologyService": {
+    "category": "Technology",
+    "icon": "/archimate-symbols/technology-service.png",
+    "shape": "rounded"
+  },
+  "Artifact": {
+    "category": "Technology",
+    "icon": "/archimate-symbols/artifact.png",
+    "shape": "rectangle"
+  },
+  "Equipment": {
+    "category": "Physical",
+    "icon": "/archimate-symbols/equipment.png",
+    "shape": "rectangle"
+  },
+  "Facility": {
+    "category": "Physical",
+    "icon": "/archimate-symbols/facility.png",
+    "shape": "rectangle"
+  },
+  "DistributionNetwork": {
+    "category": "Physical",
+    "icon": "/archimate-symbols/distribution-network.png",
+    "shape": "rectangle"
+  },
+  "Material": {
+    "category": "Physical",
+    "icon": "/archimate-symbols/material.png",
+    "shape": "rectangle"
+  },
+  "Stakeholder": {
+    "category": "Motivation",
+    "icon": "/archimate-symbols/stakeholder.png",
+    "shape": "rectangle"
+  },
+  "Driver": {
+    "category": "Motivation",
+    "icon": "/archimate-symbols/driver.png",
+    "shape": "rectangle"
+  },
+  "Assessment": {
+    "category": "Motivation",
+    "icon": "/archimate-symbols/assessment.png",
+    "shape": "rectangle"
+  },
+  "Goal": {
+    "category": "Motivation",
+    "icon": "/archimate-symbols/goal.png",
+    "shape": "rectangle"
+  },
+  "Outcome": {
+    "category": "Motivation",
+    "icon": "/archimate-symbols/outcome.png",
+    "shape": "rectangle"
+  },
+  "Principle": {
+    "category": "Motivation",
+    "icon": "/archimate-symbols/principle.png",
+    "shape": "rectangle"
+  },
+  "Requirement": {
+    "category": "Motivation",
+    "icon": "/archimate-symbols/requirement.png",
+    "shape": "rectangle"
+  },
+  "Constraint": {
+    "category": "Motivation",
+    "icon": "/archimate-symbols/constraint.png",
+    "shape": "rectangle"
+  },
+  "Meaning": {
+    "category": "Motivation",
+    "icon": "/archimate-symbols/meaning.png",
+    "shape": "rectangle"
+  },
+  "Value": {
+    "category": "Motivation",
+    "icon": "/archimate-symbols/value.png",
+    "shape": "rectangle"
+  },
+  "Resource": {
+    "category": "Strategy",
+    "icon": "/archimate-symbols/resource.png",
+    "shape": "rectangle"
+  },
+  "Capability": {
+    "category": "Strategy",
+    "icon": "/archimate-symbols/capability.png",
+    "shape": "rounded"
+  },
+  "CourseOfAction": {
+    "category": "Strategy",
+    "icon": "/archimate-symbols/course-of-action.png",
+    "shape": "rounded"
+  },
+  "ValueStream": {
+    "category": "Strategy",
+    "icon": "/archimate-symbols/value-stream.png",
+    "shape": "rounded"
+  },
+  "WorkPackage": {
+    "category": "Implementation & migration",
+    "icon": "/archimate-symbols/work-package.png",
+    "shape": "rounded"
+  },
+  "Deliverable": {
+    "category": "Implementation & migration",
+    "icon": "/archimate-symbols/deliverable.png",
+    "shape": "rectangle"
+  },
+  "ImplementationEvent": {
+    "category": "Implementation & migration",
+    "icon": "/archimate-symbols/implementation-event.png",
+    "shape": "rounded"
+  },
+  "Plateau": {
+    "category": "Implementation & migration",
+    "icon": "/archimate-symbols/plateau.png",
+    "shape": "rectangle"
+  },
+  "Gap": {
+    "category": "Implementation & migration",
+    "icon": "/archimate-symbols/gap.png",
+    "shape": "rectangle"
+  },
+  "Grouping": {
+    "category": "Composite",
+    "icon": "/archimate-symbols/grouping.png",
+    "shape": "rectangle"
+  },
+  "Location": {
+    "category": "Composite",
+    "icon": "/archimate-symbols/location.png",
+    "shape": "rectangle"
+  }
+}

@@ -1,0 +1,2468 @@
+{
+  "meta": {
+    "name": "ZENO Deterministic Guidance Library",
+    "version": "0.1.0-draft",
+    "status": "Experimental design proposal",
+    "date": "2026-11-26",
+    "scope": "Architecture capture and discovery rationale. No regulatory compliance, risk scoring, live scanning or AI decisions.",
+    "answerContract": [
+      "assertionId",
+      "scopeRef",
+      "subjectRef",
+      "questionId",
+      "diwRefs",
+      "value",
+      "state",
+      "sourceRef",
+      "evidenceLocator",
+      "author",
+      "observedAt",
+      "templateVersion",
+      "followUpOwner",
+      "reason"
+    ],
+    "states": [
+      "missing",
+      "declared",
+      "supported",
+      "unknown",
+      "conflicting",
+      "not-applicable"
+    ],
+    "governance": [
+      "Author or change a reusable question with a clear output purpose.",
+      "Check bindings, branch dependencies and example routes.",
+      "Review wording, applicability and evidence criteria.",
+      "Publish an immutable template version.",
+      "Review existing ACE canvases before opting into a newer version."
+    ]
+  },
+  "outputs": [
+    {
+      "id": "V-CONTEXT",
+      "kind": "output",
+      "name": "Business context & ownership",
+      "purpose": "Explain the service, its purpose, participating parties and accountable owners.",
+      "requirementIds": [
+        "E-CONTEXT-1",
+        "E-CONTEXT-2",
+        "E-CONTEXT-3"
+      ],
+      "selection": "Include shared model records explicitly bound to this scope and these questions; retain their stable IDs. A ACE membership alone does not place a record in a view.",
+      "acceptance": "Review required answers and evidence separately; reconcile the declared population before assessing completeness."
+    },
+    {
+      "id": "V-APPLICATION",
+      "kind": "output",
+      "name": "Application dependencies",
+      "purpose": "Explain which applications depend on one another and through which interfaces.",
+      "requirementIds": [
+        "E-APPLICATION-1",
+        "E-APPLICATION-2",
+        "E-APPLICATION-3"
+      ],
+      "selection": "Include shared model records explicitly bound to this scope and these questions; retain their stable IDs. A ACE membership alone does not place a record in a view.",
+      "acceptance": "Review required answers and evidence separately; reconcile the declared population before assessing completeness."
+    },
+    {
+      "id": "V-INFORMATION",
+      "kind": "output",
+      "name": "Information movement & storage",
+      "purpose": "Explain where information travels, resides and needs protection.",
+      "requirementIds": [
+        "E-INFORMATION-1",
+        "E-INFORMATION-2",
+        "E-INFORMATION-3"
+      ],
+      "selection": "Include shared model records explicitly bound to this scope and these questions; retain their stable IDs. A ACE membership alone does not place a record in a view.",
+      "acceptance": "Review required answers and evidence separately; reconcile the declared population before assessing completeness."
+    },
+    {
+      "id": "V-DEPLOYMENT",
+      "kind": "output",
+      "name": "Technology deployment",
+      "purpose": "Explain how applications relate to hosting resources, runtimes and locations.",
+      "requirementIds": [
+        "E-DEPLOYMENT-1",
+        "E-DEPLOYMENT-2",
+        "E-DEPLOYMENT-3"
+      ],
+      "selection": "Include shared model records explicitly bound to this scope and these questions; retain their stable IDs. A ACE membership alone does not place a record in a view.",
+      "acceptance": "Review required answers and evidence separately; reconcile the declared population before assessing completeness."
+    },
+    {
+      "id": "V-EXTERNAL",
+      "kind": "output",
+      "name": "External connectivity",
+      "purpose": "Explain each connection crossing the organization boundary.",
+      "requirementIds": [
+        "E-EXTERNAL-1",
+        "E-EXTERNAL-2",
+        "E-EXTERNAL-3"
+      ],
+      "selection": "Include shared model records explicitly bound to this scope and these questions; retain their stable IDs. A ACE membership alone does not place a record in a view.",
+      "acceptance": "Review required answers and evidence separately; reconcile the declared population before assessing completeness."
+    },
+    {
+      "id": "V-TRUST",
+      "kind": "output",
+      "name": "Identity & trust dependencies",
+      "purpose": "Explain authentication dependencies and relevant management boundaries.",
+      "requirementIds": [
+        "E-TRUST-1",
+        "E-TRUST-2",
+        "E-TRUST-3"
+      ],
+      "selection": "Include shared model records explicitly bound to this scope and these questions; retain their stable IDs. A ACE membership alone does not place a record in a view.",
+      "acceptance": "Review required answers and evidence separately; reconcile the declared population before assessing completeness."
+    },
+    {
+      "id": "V-CRYPTO",
+      "kind": "output",
+      "name": "Cryptographic dependencies",
+      "purpose": "Explain declared crypto purposes, mechanisms and lifecycle dependencies.",
+      "requirementIds": [
+        "E-CRYPTO-1",
+        "E-CRYPTO-2",
+        "E-CRYPTO-3"
+      ],
+      "selection": "Include shared model records explicitly bound to this scope and these questions; retain their stable IDs. A ACE membership alone does not place a record in a view.",
+      "acceptance": "Review required answers and evidence separately; reconcile the declared population before assessing completeness."
+    },
+    {
+      "id": "V-DISCOVERY",
+      "kind": "output",
+      "name": "Discovery rationale & gaps",
+      "purpose": "Explain proposed verification targets, observation rationale and collection limits.",
+      "requirementIds": [
+        "E-DISCOVERY-1",
+        "E-DISCOVERY-2",
+        "E-DISCOVERY-3"
+      ],
+      "selection": "Include shared model records explicitly bound to this scope and these questions; retain their stable IDs. A ACE membership alone does not place a record in a view.",
+      "acceptance": "Review required answers and evidence separately; reconcile the declared population before assessing completeness."
+    }
+  ],
+  "expectations": [
+    {
+      "id": "E-CONTEXT-1",
+      "kind": "expectation",
+      "name": "Identify business purpose and boundary",
+      "outputId": "V-CONTEXT",
+      "questionIds": [
+        "Q-PURPOSE",
+        "Q-SERVICE",
+        "Q-BOUNDARY"
+      ],
+      "proof": "Service and boundary records describe the same assessment scope.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-CONTEXT-2",
+      "kind": "expectation",
+      "name": "Identify participating parties and responsibilities",
+      "outputId": "V-CONTEXT",
+      "questionIds": [
+        "Q-ACTOR",
+        "Q-ROLE",
+        "Q-ACCOUNTABLE"
+      ],
+      "proof": "Actor/role links identify who is responsible for the relevant behaviour.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-CONTEXT-3",
+      "kind": "expectation",
+      "name": "Retain supporting provenance",
+      "outputId": "V-CONTEXT",
+      "questionIds": [
+        "Q-EVIDENCE",
+        "Q-SOURCE-DETAIL",
+        "Q-CONFIDENCE"
+      ],
+      "proof": "Every material statement retains a source and its interpretation status.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-APPLICATION-1",
+      "kind": "expectation",
+      "name": "Identify applications and environment",
+      "outputId": "V-APPLICATION",
+      "questionIds": [
+        "Q-APP",
+        "Q-APP-OWNER",
+        "Q-ENVIRONMENT"
+      ],
+      "proof": "Shared application identities are named, owned and bound to an environment.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-APPLICATION-2",
+      "kind": "expectation",
+      "name": "Explain directed dependencies",
+      "outputId": "V-APPLICATION",
+      "questionIds": [
+        "Q-BEHAVIOUR",
+        "Q-INTERFACE",
+        "Q-APP-DEPENDENCY"
+      ],
+      "proof": "Endpoints and a meaningful typed relationship express the dependency.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-APPLICATION-3",
+      "kind": "expectation",
+      "name": "Support and reconcile the captured applications",
+      "outputId": "V-APPLICATION",
+      "questionIds": [
+        "Q-EVIDENCE",
+        "Q-POPULATION",
+        "Q-RECONCILE"
+      ],
+      "proof": "Captured application references are mapped to the declared source population.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-INFORMATION-1",
+      "kind": "expectation",
+      "name": "Identify the information and its movement",
+      "outputId": "V-INFORMATION",
+      "questionIds": [
+        "Q-INFORMATION",
+        "Q-DATA-FLOW"
+      ],
+      "proof": "Data references link to sending and receiving resources through a directed flow.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-INFORMATION-2",
+      "kind": "expectation",
+      "name": "Capture protection context and conditional storage",
+      "outputId": "V-INFORMATION",
+      "questionIds": [
+        "Q-CLASSIFICATION",
+        "Q-RETENTION",
+        "Q-AT-REST",
+        "Q-DATA-STORE"
+      ],
+      "proof": "Classification and lifetime are declared; storage is linked when relevant.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-INFORMATION-3",
+      "kind": "expectation",
+      "name": "Support the information interpretation",
+      "outputId": "V-INFORMATION",
+      "questionIds": [
+        "Q-EVIDENCE",
+        "Q-SOURCE-DETAIL",
+        "Q-CONFIDENCE"
+      ],
+      "proof": "Data meaning and its capture provenance can be inspected together.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-DEPLOYMENT-1",
+      "kind": "expectation",
+      "name": "Identify hosting and its arrangement",
+      "outputId": "V-DEPLOYMENT",
+      "questionIds": [
+        "Q-APP",
+        "Q-HOST",
+        "Q-HOST-KIND"
+      ],
+      "proof": "An application is linked to its execution resource using the reviewed type mapping.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-DEPLOYMENT-2",
+      "kind": "expectation",
+      "name": "Describe relevant runtime, location and hardware",
+      "outputId": "V-DEPLOYMENT",
+      "questionIds": [
+        "Q-RUNTIME",
+        "Q-LOCATION",
+        "Q-DEVICE",
+        "Q-HOST-OWNER"
+      ],
+      "proof": "Hardware is included when the hosting arrangement makes it applicable.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-DEPLOYMENT-3",
+      "kind": "expectation",
+      "name": "Support and reconcile deployment records",
+      "outputId": "V-DEPLOYMENT",
+      "questionIds": [
+        "Q-EVIDENCE",
+        "Q-POPULATION",
+        "Q-RECONCILE"
+      ],
+      "proof": "Deployment records are traceable to the declared population and source evidence.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-EXTERNAL-1",
+      "kind": "expectation",
+      "name": "Identify both ends and their connection",
+      "outputId": "V-EXTERNAL",
+      "questionIds": [
+        "Q-SOURCE",
+        "Q-TARGET",
+        "Q-LINK",
+        "Q-EXTERNAL"
+      ],
+      "proof": "A connection links the correct resource identities and records the boundary decision.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-EXTERNAL-2",
+      "kind": "expectation",
+      "name": "Explain connectivity and conditional party responsibility",
+      "outputId": "V-EXTERNAL",
+      "questionIds": [
+        "Q-PROTOCOL",
+        "Q-NETWORK",
+        "Q-PARTY",
+        "Q-PARTY-OWNER",
+        "Q-RESPONSIBILITY"
+      ],
+      "proof": "Each external dependency has party context and an explicit responsibility boundary.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-EXTERNAL-3",
+      "kind": "expectation",
+      "name": "Support and reconcile each declared connection",
+      "outputId": "V-EXTERNAL",
+      "questionIds": [
+        "Q-EVIDENCE",
+        "Q-SOURCE-DETAIL",
+        "Q-POPULATION",
+        "Q-RECONCILE"
+      ],
+      "proof": "Evidence and the declared connection population are linked to captured relationships.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-TRUST-1",
+      "kind": "expectation",
+      "name": "Identify the authenticated connection",
+      "outputId": "V-TRUST",
+      "questionIds": [
+        "Q-SOURCE",
+        "Q-TARGET",
+        "Q-LINK",
+        "Q-AUTH"
+      ],
+      "proof": "Authentication is tied to a specific relationship rather than a global assertion.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-TRUST-2",
+      "kind": "expectation",
+      "name": "Identify trust dependencies and ownership",
+      "outputId": "V-TRUST",
+      "questionIds": [
+        "Q-IDENTITY-SERVICE",
+        "Q-TRUST-OWNER",
+        "Q-PRIVILEGED",
+        "Q-ADMIN-BOUNDARY"
+      ],
+      "proof": "The identity dependency is linked; administration detail is conditional.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-TRUST-3",
+      "kind": "expectation",
+      "name": "Support the trust interpretation",
+      "outputId": "V-TRUST",
+      "questionIds": [
+        "Q-EVIDENCE",
+        "Q-SOURCE-DETAIL",
+        "Q-CONFIDENCE"
+      ],
+      "proof": "Trust statements expose their evidence and verification position.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-CRYPTO-1",
+      "kind": "expectation",
+      "name": "Determine applicability and stated use",
+      "outputId": "V-CRYPTO",
+      "questionIds": [
+        "Q-CRYPTO",
+        "Q-CRYPTO-PURPOSE",
+        "Q-CRYPTO-MECHANISM"
+      ],
+      "proof": "A declared protection purpose is bound to the relevant item or connection.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-CRYPTO-2",
+      "kind": "expectation",
+      "name": "Identify lifecycle dependencies when protection is declared",
+      "outputId": "V-CRYPTO",
+      "questionIds": [
+        "Q-KEY-SERVICE",
+        "Q-KEY-OWNER",
+        "Q-CRYPTO-VERIFY"
+      ],
+      "proof": "Key management and ownership are captured or remain explicit follow-ups.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-CRYPTO-3",
+      "kind": "expectation",
+      "name": "Support declared cryptographic claims",
+      "outputId": "V-CRYPTO",
+      "questionIds": [
+        "Q-EVIDENCE",
+        "Q-SOURCE-DETAIL",
+        "Q-CONFIDENCE"
+      ],
+      "proof": "A declaration is distinguishable from reviewed or technically verified evidence.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-DISCOVERY-1",
+      "kind": "expectation",
+      "name": "Identify the target and question",
+      "outputId": "V-DISCOVERY",
+      "questionIds": [
+        "Q-VERIFY-TARGET",
+        "Q-VERIFY-NEED"
+      ],
+      "proof": "The candidate references the exact shared element or relationship to investigate.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-DISCOVERY-2",
+      "kind": "expectation",
+      "name": "Justify the method and observation location",
+      "outputId": "V-DISCOVERY",
+      "questionIds": [
+        "Q-VERIFY-LOCATION",
+        "Q-VERIFY-METHOD",
+        "Q-VERIFY-ACCESS",
+        "Q-VERIFY-LIMIT"
+      ],
+      "proof": "A proposed method has rationale, an access owner and stated blind spots.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    },
+    {
+      "id": "E-DISCOVERY-3",
+      "kind": "expectation",
+      "name": "Reconcile scope and unresolved questions",
+      "outputId": "V-DISCOVERY",
+      "questionIds": [
+        "Q-POPULATION",
+        "Q-RECONCILE",
+        "Q-EXCLUSIONS",
+        "Q-OPEN",
+        "Q-FOLLOWUP"
+      ],
+      "proof": "Expected items, exclusions and unresolved questions remain distinguishable.",
+      "acceptance": "Every applicable required answer is present, linked to its subject and reviewed with evidence; unknowns and conflicting claims remain explicit.",
+      "population": "Apply per declared in-scope subject or connection, not once for the entire engagement."
+    }
+  ],
+  "templates": [
+    {
+      "id": "T-BUSINESS",
+      "kind": "template",
+      "name": "Understand a business service",
+      "purpose": "Start from purpose and accountability.",
+      "outputIds": [
+        "V-CONTEXT"
+      ],
+      "expectationIds": [
+        "E-CONTEXT-1",
+        "E-CONTEXT-2",
+        "E-CONTEXT-3"
+      ],
+      "moduleIds": [
+        "M-CONTEXT",
+        "M-ACTORS",
+        "M-EVIDENCE"
+      ],
+      "questionIds": [
+        "Q-PURPOSE",
+        "Q-BOUNDARY",
+        "Q-OWNER",
+        "Q-SERVICE",
+        "Q-ACTOR",
+        "Q-ROLE",
+        "Q-ACCOUNTABLE",
+        "Q-EVIDENCE",
+        "Q-SOURCE-DETAIL",
+        "Q-CONFIDENCE"
+      ],
+      "stop": "Required applicable questions are captured or explicitly unresolved; close the session with a review note. Optional enrichment is never a hidden gate.",
+      "version": "0.1.0-draft"
+    },
+    {
+      "id": "T-APPLICATION",
+      "kind": "template",
+      "name": "Follow application dependencies",
+      "purpose": "Follow one bounded application dependency chain.",
+      "outputIds": [
+        "V-APPLICATION"
+      ],
+      "expectationIds": [
+        "E-APPLICATION-1",
+        "E-APPLICATION-2",
+        "E-APPLICATION-3"
+      ],
+      "moduleIds": [
+        "M-CONTEXT",
+        "M-APPLICATION",
+        "M-EVIDENCE",
+        "M-RECONCILE"
+      ],
+      "questionIds": [
+        "Q-PURPOSE",
+        "Q-BOUNDARY",
+        "Q-OWNER",
+        "Q-APP",
+        "Q-APP-OWNER",
+        "Q-ENVIRONMENT",
+        "Q-BEHAVIOUR",
+        "Q-INTERFACE",
+        "Q-APP-DEPENDENCY",
+        "Q-EVIDENCE",
+        "Q-POPULATION",
+        "Q-RECONCILE"
+      ],
+      "stop": "Required applicable questions are captured or explicitly unresolved; close the session with a review note. Optional enrichment is never a hidden gate.",
+      "version": "0.1.0-draft"
+    },
+    {
+      "id": "T-EXTERNAL",
+      "kind": "template",
+      "name": "Examine an external connection",
+      "purpose": "Follow one declared connection across an organizational boundary.",
+      "outputIds": [
+        "V-EXTERNAL"
+      ],
+      "expectationIds": [
+        "E-EXTERNAL-1",
+        "E-EXTERNAL-2",
+        "E-EXTERNAL-3"
+      ],
+      "moduleIds": [
+        "M-CONTEXT",
+        "M-CONNECTION",
+        "M-EXTERNAL",
+        "M-EVIDENCE",
+        "M-RECONCILE"
+      ],
+      "questionIds": [
+        "Q-PURPOSE",
+        "Q-BOUNDARY",
+        "Q-OWNER",
+        "Q-SOURCE",
+        "Q-TARGET",
+        "Q-LINK",
+        "Q-EXTERNAL",
+        "Q-PROTOCOL",
+        "Q-NETWORK",
+        "Q-PARTY",
+        "Q-PARTY-OWNER",
+        "Q-RESPONSIBILITY",
+        "Q-EVIDENCE",
+        "Q-SOURCE-DETAIL",
+        "Q-POPULATION",
+        "Q-RECONCILE"
+      ],
+      "stop": "Required applicable questions are captured or explicitly unresolved; close the session with a review note. Optional enrichment is never a hidden gate.",
+      "version": "0.1.0-draft"
+    },
+    {
+      "id": "T-INFORMATION",
+      "kind": "template",
+      "name": "Follow information",
+      "purpose": "Trace a bounded information journey and storage points.",
+      "outputIds": [
+        "V-INFORMATION"
+      ],
+      "expectationIds": [
+        "E-INFORMATION-1",
+        "E-INFORMATION-2",
+        "E-INFORMATION-3"
+      ],
+      "moduleIds": [
+        "M-CONTEXT",
+        "M-INFORMATION",
+        "M-EVIDENCE"
+      ],
+      "questionIds": [
+        "Q-PURPOSE",
+        "Q-BOUNDARY",
+        "Q-OWNER",
+        "Q-INFORMATION",
+        "Q-DATA-FLOW",
+        "Q-CLASSIFICATION",
+        "Q-RETENTION",
+        "Q-AT-REST",
+        "Q-DATA-STORE",
+        "Q-EVIDENCE",
+        "Q-SOURCE-DETAIL",
+        "Q-CONFIDENCE"
+      ],
+      "stop": "Required applicable questions are captured or explicitly unresolved; close the session with a review note. Optional enrichment is never a hidden gate.",
+      "version": "0.1.0-draft"
+    },
+    {
+      "id": "T-DEPLOYMENT",
+      "kind": "template",
+      "name": "Understand hosting",
+      "purpose": "Connect a software unit to its hosting context.",
+      "outputIds": [
+        "V-DEPLOYMENT"
+      ],
+      "expectationIds": [
+        "E-DEPLOYMENT-1",
+        "E-DEPLOYMENT-2",
+        "E-DEPLOYMENT-3"
+      ],
+      "moduleIds": [
+        "M-CONTEXT",
+        "M-APPLICATION",
+        "M-DEPLOYMENT",
+        "M-EVIDENCE",
+        "M-RECONCILE"
+      ],
+      "questionIds": [
+        "Q-PURPOSE",
+        "Q-BOUNDARY",
+        "Q-OWNER",
+        "Q-APP",
+        "Q-HOST",
+        "Q-HOST-KIND",
+        "Q-RUNTIME",
+        "Q-LOCATION",
+        "Q-DEVICE",
+        "Q-HOST-OWNER",
+        "Q-EVIDENCE",
+        "Q-POPULATION",
+        "Q-RECONCILE"
+      ],
+      "stop": "Required applicable questions are captured or explicitly unresolved; close the session with a review note. Optional enrichment is never a hidden gate.",
+      "version": "0.1.0-draft"
+    },
+    {
+      "id": "T-TRUST",
+      "kind": "template",
+      "name": "Examine authentication",
+      "purpose": "Follow one authentication dependency.",
+      "outputIds": [
+        "V-TRUST"
+      ],
+      "expectationIds": [
+        "E-TRUST-1",
+        "E-TRUST-2",
+        "E-TRUST-3"
+      ],
+      "moduleIds": [
+        "M-CONTEXT",
+        "M-CONNECTION",
+        "M-IDENTITY",
+        "M-EVIDENCE"
+      ],
+      "questionIds": [
+        "Q-PURPOSE",
+        "Q-BOUNDARY",
+        "Q-OWNER",
+        "Q-SOURCE",
+        "Q-TARGET",
+        "Q-LINK",
+        "Q-AUTH",
+        "Q-IDENTITY-SERVICE",
+        "Q-TRUST-OWNER",
+        "Q-PRIVILEGED",
+        "Q-ADMIN-BOUNDARY",
+        "Q-EVIDENCE",
+        "Q-SOURCE-DETAIL",
+        "Q-CONFIDENCE"
+      ],
+      "stop": "Required applicable questions are captured or explicitly unresolved; close the session with a review note. Optional enrichment is never a hidden gate.",
+      "version": "0.1.0-draft"
+    },
+    {
+      "id": "T-CRYPTO",
+      "kind": "template",
+      "name": "Examine cryptographic dependencies",
+      "purpose": "Understand one bounded declared protection use.",
+      "outputIds": [
+        "V-CRYPTO"
+      ],
+      "expectationIds": [
+        "E-CRYPTO-1",
+        "E-CRYPTO-2",
+        "E-CRYPTO-3"
+      ],
+      "moduleIds": [
+        "M-CONTEXT",
+        "M-CRYPTO",
+        "M-EVIDENCE"
+      ],
+      "questionIds": [
+        "Q-PURPOSE",
+        "Q-BOUNDARY",
+        "Q-OWNER",
+        "Q-CRYPTO",
+        "Q-CRYPTO-PURPOSE",
+        "Q-CRYPTO-MECHANISM",
+        "Q-KEY-SERVICE",
+        "Q-KEY-OWNER",
+        "Q-CRYPTO-VERIFY",
+        "Q-EVIDENCE",
+        "Q-SOURCE-DETAIL",
+        "Q-CONFIDENCE"
+      ],
+      "stop": "Required applicable questions are captured or explicitly unresolved; close the session with a review note. Optional enrichment is never a hidden gate.",
+      "version": "0.1.0-draft"
+    },
+    {
+      "id": "T-DISCOVERY",
+      "kind": "template",
+      "name": "Plan a verification activity",
+      "purpose": "Justify one proposed observation or evidence request.",
+      "outputIds": [
+        "V-DISCOVERY"
+      ],
+      "expectationIds": [
+        "E-DISCOVERY-1",
+        "E-DISCOVERY-2",
+        "E-DISCOVERY-3"
+      ],
+      "moduleIds": [
+        "M-CONTEXT",
+        "M-DISCOVERY",
+        "M-RECONCILE",
+        "M-EVIDENCE"
+      ],
+      "questionIds": [
+        "Q-PURPOSE",
+        "Q-BOUNDARY",
+        "Q-OWNER",
+        "Q-VERIFY-TARGET",
+        "Q-VERIFY-NEED",
+        "Q-VERIFY-LOCATION",
+        "Q-VERIFY-METHOD",
+        "Q-VERIFY-ACCESS",
+        "Q-VERIFY-LIMIT",
+        "Q-POPULATION",
+        "Q-RECONCILE",
+        "Q-EXCLUSIONS",
+        "Q-OPEN",
+        "Q-FOLLOWUP"
+      ],
+      "stop": "Required applicable questions are captured or explicitly unresolved; close the session with a review note. Optional enrichment is never a hidden gate.",
+      "version": "0.1.0-draft"
+    },
+    {
+      "id": "T-PAYMENT",
+      "kind": "template",
+      "name": "Follow a payment path",
+      "purpose": "Combine application and external dependency capture for one transaction segment.",
+      "outputIds": [
+        "V-APPLICATION",
+        "V-EXTERNAL"
+      ],
+      "expectationIds": [
+        "E-APPLICATION-1",
+        "E-APPLICATION-2",
+        "E-APPLICATION-3",
+        "E-EXTERNAL-1",
+        "E-EXTERNAL-2",
+        "E-EXTERNAL-3"
+      ],
+      "moduleIds": [
+        "M-CONTEXT",
+        "M-APPLICATION",
+        "M-EVIDENCE",
+        "M-RECONCILE",
+        "M-CONNECTION",
+        "M-EXTERNAL"
+      ],
+      "questionIds": [
+        "Q-PURPOSE",
+        "Q-BOUNDARY",
+        "Q-OWNER",
+        "Q-APP",
+        "Q-APP-OWNER",
+        "Q-ENVIRONMENT",
+        "Q-BEHAVIOUR",
+        "Q-INTERFACE",
+        "Q-APP-DEPENDENCY",
+        "Q-EVIDENCE",
+        "Q-POPULATION",
+        "Q-RECONCILE",
+        "Q-SOURCE",
+        "Q-TARGET",
+        "Q-LINK",
+        "Q-EXTERNAL",
+        "Q-PROTOCOL",
+        "Q-NETWORK",
+        "Q-PARTY",
+        "Q-PARTY-OWNER",
+        "Q-RESPONSIBILITY",
+        "Q-SOURCE-DETAIL"
+      ],
+      "stop": "Required applicable questions are captured or explicitly unresolved; close the session with a review note. Optional enrichment is never a hidden gate.",
+      "version": "0.1.0-draft"
+    }
+  ],
+  "modules": [
+    {
+      "id": "M-CONTEXT",
+      "kind": "module",
+      "name": "Purpose & business context",
+      "purpose": "Bound the walkthrough and explain why its contents matter.",
+      "questionIds": [
+        "Q-PURPOSE",
+        "Q-SERVICE",
+        "Q-OWNER",
+        "Q-BOUNDARY",
+        "Q-POPULATION",
+        "Q-CRITICALITY"
+      ]
+    },
+    {
+      "id": "M-ACTORS",
+      "kind": "module",
+      "name": "People & responsibility",
+      "purpose": "Identify parties and accountable roles.",
+      "questionIds": [
+        "Q-ACTOR",
+        "Q-ROLE",
+        "Q-ACCOUNTABLE",
+        "Q-OPERATOR"
+      ]
+    },
+    {
+      "id": "M-APPLICATION",
+      "kind": "module",
+      "name": "Applications & behaviour",
+      "purpose": "Identify software units, interfaces and meaningful dependencies.",
+      "questionIds": [
+        "Q-APP",
+        "Q-BEHAVIOUR",
+        "Q-INTERFACE",
+        "Q-APP-DEPENDENCY",
+        "Q-APP-OWNER",
+        "Q-ENVIRONMENT"
+      ]
+    },
+    {
+      "id": "M-INFORMATION",
+      "kind": "module",
+      "name": "Information & data",
+      "purpose": "Describe information, movement and declared protection needs.",
+      "questionIds": [
+        "Q-INFORMATION",
+        "Q-DATA-FLOW",
+        "Q-CLASSIFICATION",
+        "Q-RETENTION",
+        "Q-AT-REST",
+        "Q-DATA-STORE"
+      ]
+    },
+    {
+      "id": "M-DEPLOYMENT",
+      "kind": "module",
+      "name": "Hosting & deployment",
+      "purpose": "Describe execution resources without requiring every infrastructure detail.",
+      "questionIds": [
+        "Q-HOST",
+        "Q-HOST-KIND",
+        "Q-RUNTIME",
+        "Q-LOCATION",
+        "Q-DEVICE",
+        "Q-HOST-OWNER"
+      ]
+    },
+    {
+      "id": "M-CONNECTION",
+      "kind": "module",
+      "name": "Connectivity & boundaries",
+      "purpose": "Establish endpoints, connections and boundary crossings.",
+      "questionIds": [
+        "Q-SOURCE",
+        "Q-TARGET",
+        "Q-LINK",
+        "Q-PROTOCOL",
+        "Q-EXTERNAL",
+        "Q-NETWORK",
+        "Q-PORT"
+      ]
+    },
+    {
+      "id": "M-EXTERNAL",
+      "kind": "module",
+      "name": "External parties & suppliers",
+      "purpose": "Understand dependencies outside the organization.",
+      "questionIds": [
+        "Q-PARTY",
+        "Q-PARTY-OWNER",
+        "Q-RESPONSIBILITY",
+        "Q-PARTY-EVIDENCE",
+        "Q-PARTY-CHANGE"
+      ]
+    },
+    {
+      "id": "M-IDENTITY",
+      "kind": "module",
+      "name": "Identity & trust",
+      "purpose": "Describe who or what authenticates and where trust is established.",
+      "questionIds": [
+        "Q-AUTH",
+        "Q-IDENTITY-SERVICE",
+        "Q-TRUST-OWNER",
+        "Q-PRIVILEGED",
+        "Q-ADMIN-BOUNDARY"
+      ]
+    },
+    {
+      "id": "M-CRYPTO",
+      "kind": "module",
+      "name": "Cryptography & key dependencies",
+      "purpose": "Capture declared mechanisms and lifecycle owners without claiming discovery.",
+      "questionIds": [
+        "Q-CRYPTO",
+        "Q-CRYPTO-PURPOSE",
+        "Q-CRYPTO-MECHANISM",
+        "Q-KEY-SERVICE",
+        "Q-KEY-OWNER",
+        "Q-CRYPTO-VERIFY"
+      ]
+    },
+    {
+      "id": "M-EVIDENCE",
+      "kind": "module",
+      "name": "Evidence & interpretation",
+      "purpose": "Keep provenance, disagreement and confidence visible.",
+      "questionIds": [
+        "Q-EVIDENCE",
+        "Q-SOURCE-DETAIL",
+        "Q-CONFIDENCE",
+        "Q-OPEN",
+        "Q-FOLLOWUP"
+      ]
+    },
+    {
+      "id": "M-DISCOVERY",
+      "kind": "module",
+      "name": "Discovery rationale",
+      "purpose": "Translate architecture gaps into proposed verification activities.",
+      "questionIds": [
+        "Q-VERIFY-TARGET",
+        "Q-VERIFY-NEED",
+        "Q-VERIFY-LOCATION",
+        "Q-VERIFY-METHOD",
+        "Q-VERIFY-ACCESS",
+        "Q-VERIFY-LIMIT"
+      ]
+    },
+    {
+      "id": "M-RECONCILE",
+      "kind": "module",
+      "name": "Scope coverage & review",
+      "purpose": "Compare captured records with the declared population and resolve conflicts.",
+      "questionIds": [
+        "Q-RECONCILE",
+        "Q-EXCLUSIONS",
+        "Q-CONFLICTS",
+        "Q-REVIEWER",
+        "Q-REVIEW-NOTE"
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "Q-PURPOSE",
+      "kind": "question",
+      "name": "What are we trying to understand?",
+      "moduleId": "M-CONTEXT",
+      "why": "Keeps capture proportionate to an agreed objective.",
+      "answerType": "text",
+      "binding": "diw.purpose",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-SERVICE",
+      "kind": "question",
+      "name": "Which business service does this support?",
+      "moduleId": "M-CONTEXT",
+      "why": "Connects technical dependencies to business purpose.",
+      "answerType": "entity",
+      "binding": "scope.businessService",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-OWNER",
+      "kind": "question",
+      "name": "Who owns this walkthrough?",
+      "moduleId": "M-CONTEXT",
+      "why": "Gives unresolved matters somewhere to go.",
+      "answerType": "text",
+      "binding": "diw.owner",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-BOUNDARY",
+      "kind": "question",
+      "name": "What is inside and outside this walkthrough?",
+      "moduleId": "M-CONTEXT",
+      "why": "Defines the population against which gaps are judged.",
+      "answerType": "text",
+      "binding": "diw.boundaries",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-POPULATION",
+      "kind": "question",
+      "name": "Which items or connections are expected in this walkthrough?",
+      "moduleId": "M-CONTEXT",
+      "why": "Supports a declared baseline, not an estate-wide completeness claim.",
+      "answerType": "text",
+      "binding": "scope.expectedPopulation",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-CRITICALITY",
+      "kind": "question",
+      "name": "Why does this service matter?",
+      "moduleId": "M-CONTEXT",
+      "why": "Captures stakeholder context without calculating a risk score.",
+      "answerType": "text",
+      "binding": "service.impactContext",
+      "choices": [],
+      "when": [],
+      "priority": "optional",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-ACTOR",
+      "kind": "question",
+      "name": "Which person, team or organization participates?",
+      "moduleId": "M-ACTORS",
+      "why": "Identifies the party instead of assuming a technical asset owner.",
+      "answerType": "entity",
+      "binding": "elements.BusinessActor",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-ROLE",
+      "kind": "question",
+      "name": "What responsibility does that party perform?",
+      "moduleId": "M-ACTORS",
+      "why": "Separates responsibility from the person or organization.",
+      "answerType": "text",
+      "binding": "elements.BusinessRole",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-ACCOUNTABLE",
+      "kind": "question",
+      "name": "Who can confirm this dependency?",
+      "moduleId": "M-ACTORS",
+      "why": "Records an accountable source for this relationship.",
+      "answerType": "text",
+      "binding": "relationship.accountableOwner",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-OPERATOR",
+      "kind": "question",
+      "name": "Who operates it day to day?",
+      "moduleId": "M-ACTORS",
+      "why": "An operator can differ from an accountable owner.",
+      "answerType": "text",
+      "binding": "element.operator",
+      "choices": [],
+      "when": [],
+      "priority": "optional",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-APP",
+      "kind": "question",
+      "name": "Which application is involved?",
+      "moduleId": "M-APPLICATION",
+      "why": "Reuses the same application across walkthroughs.",
+      "answerType": "entity",
+      "binding": "elements.ApplicationComponent",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-BEHAVIOUR",
+      "kind": "question",
+      "name": "What does the application do here?",
+      "moduleId": "M-APPLICATION",
+      "why": "Separates the software unit from its behaviour.",
+      "answerType": "text",
+      "binding": "elements.ApplicationFunction",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-INTERFACE",
+      "kind": "question",
+      "name": "Which interface or endpoint is used?",
+      "moduleId": "M-APPLICATION",
+      "why": "Names the access point relevant to this dependency.",
+      "answerType": "text",
+      "binding": "elements.ApplicationInterface",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-APP-DEPENDENCY",
+      "kind": "question",
+      "name": "Which other application does it depend on, and why?",
+      "moduleId": "M-APPLICATION",
+      "why": "Captures direction and meaning rather than an unlabeled line.",
+      "answerType": "relationship",
+      "binding": "relationships.applicationDependency",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-APP-OWNER",
+      "kind": "question",
+      "name": "Who owns the application?",
+      "moduleId": "M-APPLICATION",
+      "why": "Supports validation and subsequent discovery access.",
+      "answerType": "text",
+      "binding": "element.owner",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-ENVIRONMENT",
+      "kind": "question",
+      "name": "Which environment does this describe?",
+      "moduleId": "M-APPLICATION",
+      "why": "Avoids mixing production with test or development.",
+      "answerType": "choice",
+      "binding": "element.environment",
+      "choices": [
+        "Production",
+        "Test",
+        "Development",
+        "Shared",
+        "External",
+        "Unknown"
+      ],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-INFORMATION",
+      "kind": "question",
+      "name": "What information is handled or exchanged?",
+      "moduleId": "M-INFORMATION",
+      "why": "Distinguishes information from the system storing it.",
+      "answerType": "entity",
+      "binding": "elements.DataObject",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-DATA-FLOW",
+      "kind": "question",
+      "name": "Where does that information come from and go?",
+      "moduleId": "M-INFORMATION",
+      "why": "Records source, destination and flow direction.",
+      "answerType": "relationship",
+      "binding": "relationships.informationFlow",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-CLASSIFICATION",
+      "kind": "question",
+      "name": "What is the declared information classification?",
+      "moduleId": "M-INFORMATION",
+      "why": "Captures the applicable organizational classification.",
+      "answerType": "text",
+      "binding": "data.classification",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-RETENTION",
+      "kind": "question",
+      "name": "How long must the information remain protected?",
+      "moduleId": "M-INFORMATION",
+      "why": "Preserves an input for later cryptographic assessment.",
+      "answerType": "text",
+      "binding": "data.protectionLifetime",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-AT-REST",
+      "kind": "question",
+      "name": "Is information stored along this path?",
+      "moduleId": "M-INFORMATION",
+      "why": "Activates storage questions when relevant.",
+      "answerType": "choice",
+      "binding": "data.stored",
+      "choices": [
+        "Yes",
+        "No"
+      ],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-DATA-STORE",
+      "kind": "question",
+      "name": "Where is that information stored?",
+      "moduleId": "M-INFORMATION",
+      "why": "Links the data to a declared storage dependency.",
+      "answerType": "entity",
+      "binding": "relationships.dataStorage",
+      "choices": [],
+      "when": [
+        {
+          "questionId": "Q-AT-REST",
+          "equals": "Yes"
+        }
+      ],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-HOST",
+      "kind": "question",
+      "name": "Where does this application or runtime execute?",
+      "moduleId": "M-DEPLOYMENT",
+      "why": "Links an application to its hosting resource.",
+      "answerType": "entity",
+      "binding": "relationships.deployment",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-HOST-KIND",
+      "kind": "question",
+      "name": "Which hosting arrangement applies?",
+      "moduleId": "M-DEPLOYMENT",
+      "why": "Guides additional infrastructure detail.",
+      "answerType": "choice",
+      "binding": "hosting.kind",
+      "choices": [
+        "Physical appliance",
+        "Virtual machine",
+        "Container platform",
+        "Managed service",
+        "Unknown"
+      ],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-RUNTIME",
+      "kind": "question",
+      "name": "Which infrastructure software is involved?",
+      "moduleId": "M-DEPLOYMENT",
+      "why": "Distinguishes runtime software from business applications.",
+      "answerType": "entity",
+      "binding": "elements.SystemSoftware",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-LOCATION",
+      "kind": "question",
+      "name": "Which declared site or cloud region hosts it?",
+      "moduleId": "M-DEPLOYMENT",
+      "why": "Captures location as context, not a compliance conclusion.",
+      "answerType": "text",
+      "binding": "elements.Location",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-DEVICE",
+      "kind": "question",
+      "name": "Which physical IT device is in scope?",
+      "moduleId": "M-DEPLOYMENT",
+      "why": "Hardware is requested only when the walkthrough includes it.",
+      "answerType": "entity",
+      "binding": "elements.Device",
+      "choices": [],
+      "when": [
+        {
+          "questionId": "Q-HOST-KIND",
+          "equals": "Physical appliance"
+        }
+      ],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-HOST-OWNER",
+      "kind": "question",
+      "name": "Who owns or operates the hosting environment?",
+      "moduleId": "M-DEPLOYMENT",
+      "why": "Supports access and validation planning.",
+      "answerType": "text",
+      "binding": "hosting.owner",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-SOURCE",
+      "kind": "question",
+      "name": "What is the sending or calling resource?",
+      "moduleId": "M-CONNECTION",
+      "why": "Identifies the source using a shared element identity.",
+      "answerType": "entity",
+      "binding": "relationship.source",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-TARGET",
+      "kind": "question",
+      "name": "What is the receiving resource?",
+      "moduleId": "M-CONNECTION",
+      "why": "Identifies the destination rather than just a hostname string.",
+      "answerType": "entity",
+      "binding": "relationship.target",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-LINK",
+      "kind": "question",
+      "name": "What connection joins these endpoints?",
+      "moduleId": "M-CONNECTION",
+      "why": "Creates the typed connection and its stated purpose.",
+      "answerType": "relationship",
+      "binding": "relationships.connection",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-PROTOCOL",
+      "kind": "question",
+      "name": "What protocol or mechanism is declared?",
+      "moduleId": "M-CONNECTION",
+      "why": "Preserves the distinction between design and observed negotiation.",
+      "answerType": "text",
+      "binding": "relationship.protocol",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-EXTERNAL",
+      "kind": "question",
+      "name": "Does the connection cross an external organizational boundary?",
+      "moduleId": "M-CONNECTION",
+      "why": "Activates external-party questions.",
+      "answerType": "choice",
+      "binding": "relationship.external",
+      "choices": [
+        "Yes",
+        "No"
+      ],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-NETWORK",
+      "kind": "question",
+      "name": "Which network or path carries it?",
+      "moduleId": "M-CONNECTION",
+      "why": "Supports deployment context and later discovery placement.",
+      "answerType": "entity",
+      "binding": "elements.CommunicationNetworkOrPath",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-PORT",
+      "kind": "question",
+      "name": "Is a declared port or listener known?",
+      "moduleId": "M-CONNECTION",
+      "why": "Useful detail when supported by evidence.",
+      "answerType": "text",
+      "binding": "relationship.port",
+      "choices": [],
+      "when": [],
+      "priority": "optional",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-PARTY",
+      "kind": "question",
+      "name": "Which external organization is involved?",
+      "moduleId": "M-EXTERNAL",
+      "why": "Links the external endpoint to a real declared party.",
+      "answerType": "entity",
+      "binding": "elements.externalBusinessActor",
+      "choices": [],
+      "when": [
+        {
+          "questionId": "Q-EXTERNAL",
+          "equals": "Yes"
+        }
+      ],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-PARTY-OWNER",
+      "kind": "question",
+      "name": "Who manages the external relationship?",
+      "moduleId": "M-EXTERNAL",
+      "why": "Finds an internal owner for supplier follow-up.",
+      "answerType": "text",
+      "binding": "supplier.internalOwner",
+      "choices": [],
+      "when": [
+        {
+          "questionId": "Q-EXTERNAL",
+          "equals": "Yes"
+        }
+      ],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-RESPONSIBILITY",
+      "kind": "question",
+      "name": "Which responsibilities sit with us and with the provider?",
+      "moduleId": "M-EXTERNAL",
+      "why": "Makes the responsibility boundary explicit.",
+      "answerType": "text",
+      "binding": "supplier.responsibilityBoundary",
+      "choices": [],
+      "when": [
+        {
+          "questionId": "Q-EXTERNAL",
+          "equals": "Yes"
+        }
+      ],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-PARTY-EVIDENCE",
+      "kind": "question",
+      "name": "What evidence can the provider supply?",
+      "moduleId": "M-EXTERNAL",
+      "why": "Creates an evidence request where internal verification is limited.",
+      "answerType": "text",
+      "binding": "supplier.evidenceRequest",
+      "choices": [],
+      "when": [
+        {
+          "questionId": "Q-EXTERNAL",
+          "equals": "Yes"
+        }
+      ],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-PARTY-CHANGE",
+      "kind": "question",
+      "name": "Are there declared provider change constraints?",
+      "moduleId": "M-EXTERNAL",
+      "why": "Preserves relevant limits for later treatment planning.",
+      "answerType": "text",
+      "binding": "supplier.changeConstraints",
+      "choices": [],
+      "when": [
+        {
+          "questionId": "Q-EXTERNAL",
+          "equals": "Yes"
+        }
+      ],
+      "priority": "optional",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-AUTH",
+      "kind": "question",
+      "name": "How are the communicating parties authenticated?",
+      "moduleId": "M-IDENTITY",
+      "why": "Records authentication as a dependency needing evidence.",
+      "answerType": "text",
+      "binding": "relationship.authentication",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-IDENTITY-SERVICE",
+      "kind": "question",
+      "name": "Which identity or trust service supports that authentication?",
+      "moduleId": "M-IDENTITY",
+      "why": "Links the declared authentication to its dependency.",
+      "answerType": "entity",
+      "binding": "relationships.identityService",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-TRUST-OWNER",
+      "kind": "question",
+      "name": "Who controls the trust configuration?",
+      "moduleId": "M-IDENTITY",
+      "why": "Identifies the party who can validate trust settings.",
+      "answerType": "text",
+      "binding": "trust.owner",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-PRIVILEGED",
+      "kind": "question",
+      "name": "Does this path include privileged administration?",
+      "moduleId": "M-IDENTITY",
+      "why": "Triggers a separate administration concern without expanding every path.",
+      "answerType": "choice",
+      "binding": "trust.privileged",
+      "choices": [
+        "Yes",
+        "No"
+      ],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-ADMIN-BOUNDARY",
+      "kind": "question",
+      "name": "What separates administration from normal use?",
+      "moduleId": "M-IDENTITY",
+      "why": "Documents a declared management boundary.",
+      "answerType": "text",
+      "binding": "trust.adminBoundary",
+      "choices": [],
+      "when": [
+        {
+          "questionId": "Q-PRIVILEGED",
+          "equals": "Yes"
+        }
+      ],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-CRYPTO",
+      "kind": "question",
+      "name": "Is cryptographic protection declared for this item or path?",
+      "moduleId": "M-CRYPTO",
+      "why": "Activates specific cryptography capture.",
+      "answerType": "choice",
+      "binding": "crypto.declared",
+      "choices": [
+        "Yes",
+        "No"
+      ],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-CRYPTO-PURPOSE",
+      "kind": "question",
+      "name": "What is cryptography used for here?",
+      "moduleId": "M-CRYPTO",
+      "why": "Separates transport, storage, signing and other purposes.",
+      "answerType": "choice",
+      "binding": "crypto.purpose",
+      "choices": [
+        "Transport protection",
+        "Storage protection",
+        "Digital signing",
+        "Authentication",
+        "Other"
+      ],
+      "when": [
+        {
+          "questionId": "Q-CRYPTO",
+          "equals": "Yes"
+        }
+      ],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-CRYPTO-MECHANISM",
+      "kind": "question",
+      "name": "Which mechanism, algorithm or configuration is actually stated?",
+      "moduleId": "M-CRYPTO",
+      "why": "Captures only what the available evidence says.",
+      "answerType": "text",
+      "binding": "crypto.declaredMechanism",
+      "choices": [],
+      "when": [
+        {
+          "questionId": "Q-CRYPTO",
+          "equals": "Yes"
+        }
+      ],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-KEY-SERVICE",
+      "kind": "question",
+      "name": "Where are the keys or certificates managed?",
+      "moduleId": "M-CRYPTO",
+      "why": "Links to a service, runtime or known lifecycle dependency.",
+      "answerType": "entity",
+      "binding": "relationships.keyManagement",
+      "choices": [],
+      "when": [
+        {
+          "questionId": "Q-CRYPTO",
+          "equals": "Yes"
+        }
+      ],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-KEY-OWNER",
+      "kind": "question",
+      "name": "Who owns the key or certificate lifecycle?",
+      "moduleId": "M-CRYPTO",
+      "why": "Creates accountable follow-up for cryptographic dependencies.",
+      "answerType": "text",
+      "binding": "crypto.lifecycleOwner",
+      "choices": [],
+      "when": [
+        {
+          "questionId": "Q-CRYPTO",
+          "equals": "Yes"
+        }
+      ],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-CRYPTO-VERIFY",
+      "kind": "question",
+      "name": "What must discovery verify about this protection?",
+      "moduleId": "M-CRYPTO",
+      "why": "Turns declared information into a bounded verification need.",
+      "answerType": "text",
+      "binding": "crypto.verificationQuestion",
+      "choices": [],
+      "when": [
+        {
+          "questionId": "Q-CRYPTO",
+          "equals": "Yes"
+        }
+      ],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-EVIDENCE",
+      "kind": "question",
+      "name": "Which source supports this walkthrough?",
+      "moduleId": "M-EVIDENCE",
+      "why": "Records a source reference; its mere presence does not establish accuracy.",
+      "answerType": "evidence",
+      "binding": "evidence.sourceReference",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-SOURCE-DETAIL",
+      "kind": "question",
+      "name": "What revision, date or evidence location supports the statement?",
+      "moduleId": "M-EVIDENCE",
+      "why": "Enables later reviewers to locate the claim.",
+      "answerType": "text",
+      "binding": "evidence.locator",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-CONFIDENCE",
+      "kind": "question",
+      "name": "What is the present evidence position?",
+      "moduleId": "M-EVIDENCE",
+      "why": "Separates populated fields from reviewed supporting evidence.",
+      "answerType": "choice",
+      "binding": "assertion.evidencePosition",
+      "choices": [
+        "Declared",
+        "Reviewed support",
+        "Uncertain",
+        "Conflicting"
+      ],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-OPEN",
+      "kind": "question",
+      "name": "Which questions remain unanswered?",
+      "moduleId": "M-EVIDENCE",
+      "why": "Keeps unknowns explicit without inventing facts.",
+      "answerType": "text",
+      "binding": "questions.openItems",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-FOLLOWUP",
+      "kind": "question",
+      "name": "Who should resolve the outstanding question?",
+      "moduleId": "M-EVIDENCE",
+      "why": "Prevents unknown from becoming an unassigned dead end.",
+      "answerType": "text",
+      "binding": "question.owner",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-VERIFY-TARGET",
+      "kind": "question",
+      "name": "Which specific item or connection needs verification?",
+      "moduleId": "M-DISCOVERY",
+      "why": "Keeps the candidate tied to an architecture identity.",
+      "answerType": "entity",
+      "binding": "discovery.targetRef",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-VERIFY-NEED",
+      "kind": "question",
+      "name": "What fact do we need discovery to establish?",
+      "moduleId": "M-DISCOVERY",
+      "why": "Defines purpose before selecting a tool or sensor.",
+      "answerType": "text",
+      "binding": "discovery.verificationQuestion",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-VERIFY-LOCATION",
+      "kind": "question",
+      "name": "Where could that fact be observed, and why there?",
+      "moduleId": "M-DISCOVERY",
+      "why": "Records placement rationale rather than a generic sensor location.",
+      "answerType": "text",
+      "binding": "discovery.observationRationale",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-VERIFY-METHOD",
+      "kind": "question",
+      "name": "Which collection method is proposed?",
+      "moduleId": "M-DISCOVERY",
+      "why": "Distinguishes proposed collection from deployed capability.",
+      "answerType": "choice",
+      "binding": "discovery.proposedMethod",
+      "choices": [
+        "Passive traffic observation",
+        "Host inspection",
+        "Configuration review",
+        "Repository or build inspection",
+        "Provider evidence",
+        "To be determined"
+      ],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-VERIFY-ACCESS",
+      "kind": "question",
+      "name": "Who must provide access or evidence?",
+      "moduleId": "M-DISCOVERY",
+      "why": "Makes operational dependencies visible.",
+      "answerType": "text",
+      "binding": "discovery.accessOwner",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-VERIFY-LIMIT",
+      "kind": "question",
+      "name": "What will that method leave unseen?",
+      "moduleId": "M-DISCOVERY",
+      "why": "Records limitations and blind spots.",
+      "answerType": "text",
+      "binding": "discovery.limitations",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-RECONCILE",
+      "kind": "question",
+      "name": "Which declared items have been linked to captured records?",
+      "moduleId": "M-RECONCILE",
+      "why": "Checks against a named population rather than counting nodes.",
+      "answerType": "text",
+      "binding": "coverage.populationMapping",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-EXCLUSIONS",
+      "kind": "question",
+      "name": "Which expected items are excluded, and why?",
+      "moduleId": "M-RECONCILE",
+      "why": "Retains explicit scope decisions.",
+      "answerType": "text",
+      "binding": "coverage.exclusionReasons",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-CONFLICTS",
+      "kind": "question",
+      "name": "Which contradictory statements need resolution?",
+      "moduleId": "M-RECONCILE",
+      "why": "Preserves competing evidence rather than overwriting it.",
+      "answerType": "text",
+      "binding": "assertions.conflicts",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-REVIEWER",
+      "kind": "question",
+      "name": "Who reviewed the interpretation?",
+      "moduleId": "M-RECONCILE",
+      "why": "Identifies the reviewer and review responsibility.",
+      "answerType": "text",
+      "binding": "review.reviewer",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    },
+    {
+      "id": "Q-REVIEW-NOTE",
+      "kind": "question",
+      "name": "What is accepted, unresolved or deferred?",
+      "moduleId": "M-RECONCILE",
+      "why": "Closes a session while retaining unresolved output gaps.",
+      "answerType": "text",
+      "binding": "review.disposition",
+      "choices": [],
+      "when": [],
+      "priority": "essential",
+      "unknownAction": "Retain the gap and assign a follow-up owner. Do not infer the answer.",
+      "evidencePolicy": "Record source reference and interpretation. Reviewed support is separate from having a value."
+    }
+  ],
+  "rules": [
+    {
+      "id": "R-DATA-STORE",
+      "kind": "rule",
+      "name": "Ask: Where is that information stored?",
+      "questionIds": [
+        "Q-AT-REST",
+        "Q-DATA-STORE"
+      ],
+      "predicate": {
+        "all": [
+          {
+            "questionId": "Q-AT-REST",
+            "equals": "Yes"
+          }
+        ]
+      },
+      "effect": "Activate the target question when the condition is true. Keep it pending if the trigger is unknown.",
+      "targetQuestionId": "Q-DATA-STORE",
+      "ruleType": "branch"
+    },
+    {
+      "id": "R-DEVICE",
+      "kind": "rule",
+      "name": "Ask: Which physical IT device is in scope?",
+      "questionIds": [
+        "Q-HOST-KIND",
+        "Q-DEVICE"
+      ],
+      "predicate": {
+        "all": [
+          {
+            "questionId": "Q-HOST-KIND",
+            "equals": "Physical appliance"
+          }
+        ]
+      },
+      "effect": "Activate the target question when the condition is true. Keep it pending if the trigger is unknown.",
+      "targetQuestionId": "Q-DEVICE",
+      "ruleType": "branch"
+    },
+    {
+      "id": "R-PARTY",
+      "kind": "rule",
+      "name": "Ask: Which external organization is involved?",
+      "questionIds": [
+        "Q-EXTERNAL",
+        "Q-PARTY"
+      ],
+      "predicate": {
+        "all": [
+          {
+            "questionId": "Q-EXTERNAL",
+            "equals": "Yes"
+          }
+        ]
+      },
+      "effect": "Activate the target question when the condition is true. Keep it pending if the trigger is unknown.",
+      "targetQuestionId": "Q-PARTY",
+      "ruleType": "branch"
+    },
+    {
+      "id": "R-PARTY-OWNER",
+      "kind": "rule",
+      "name": "Ask: Who manages the external relationship?",
+      "questionIds": [
+        "Q-EXTERNAL",
+        "Q-PARTY-OWNER"
+      ],
+      "predicate": {
+        "all": [
+          {
+            "questionId": "Q-EXTERNAL",
+            "equals": "Yes"
+          }
+        ]
+      },
+      "effect": "Activate the target question when the condition is true. Keep it pending if the trigger is unknown.",
+      "targetQuestionId": "Q-PARTY-OWNER",
+      "ruleType": "branch"
+    },
+    {
+      "id": "R-RESPONSIBILITY",
+      "kind": "rule",
+      "name": "Ask: Which responsibilities sit with us and with the provider?",
+      "questionIds": [
+        "Q-EXTERNAL",
+        "Q-RESPONSIBILITY"
+      ],
+      "predicate": {
+        "all": [
+          {
+            "questionId": "Q-EXTERNAL",
+            "equals": "Yes"
+          }
+        ]
+      },
+      "effect": "Activate the target question when the condition is true. Keep it pending if the trigger is unknown.",
+      "targetQuestionId": "Q-RESPONSIBILITY",
+      "ruleType": "branch"
+    },
+    {
+      "id": "R-PARTY-EVIDENCE",
+      "kind": "rule",
+      "name": "Ask: What evidence can the provider supply?",
+      "questionIds": [
+        "Q-EXTERNAL",
+        "Q-PARTY-EVIDENCE"
+      ],
+      "predicate": {
+        "all": [
+          {
+            "questionId": "Q-EXTERNAL",
+            "equals": "Yes"
+          }
+        ]
+      },
+      "effect": "Activate the target question when the condition is true. Keep it pending if the trigger is unknown.",
+      "targetQuestionId": "Q-PARTY-EVIDENCE",
+      "ruleType": "branch"
+    },
+    {
+      "id": "R-PARTY-CHANGE",
+      "kind": "rule",
+      "name": "Ask: Are there declared provider change constraints?",
+      "questionIds": [
+        "Q-EXTERNAL",
+        "Q-PARTY-CHANGE"
+      ],
+      "predicate": {
+        "all": [
+          {
+            "questionId": "Q-EXTERNAL",
+            "equals": "Yes"
+          }
+        ]
+      },
+      "effect": "Activate the target question when the condition is true. Keep it pending if the trigger is unknown.",
+      "targetQuestionId": "Q-PARTY-CHANGE",
+      "ruleType": "branch"
+    },
+    {
+      "id": "R-ADMIN-BOUNDARY",
+      "kind": "rule",
+      "name": "Ask: What separates administration from normal use?",
+      "questionIds": [
+        "Q-PRIVILEGED",
+        "Q-ADMIN-BOUNDARY"
+      ],
+      "predicate": {
+        "all": [
+          {
+            "questionId": "Q-PRIVILEGED",
+            "equals": "Yes"
+          }
+        ]
+      },
+      "effect": "Activate the target question when the condition is true. Keep it pending if the trigger is unknown.",
+      "targetQuestionId": "Q-ADMIN-BOUNDARY",
+      "ruleType": "branch"
+    },
+    {
+      "id": "R-CRYPTO-PURPOSE",
+      "kind": "rule",
+      "name": "Ask: What is cryptography used for here?",
+      "questionIds": [
+        "Q-CRYPTO",
+        "Q-CRYPTO-PURPOSE"
+      ],
+      "predicate": {
+        "all": [
+          {
+            "questionId": "Q-CRYPTO",
+            "equals": "Yes"
+          }
+        ]
+      },
+      "effect": "Activate the target question when the condition is true. Keep it pending if the trigger is unknown.",
+      "targetQuestionId": "Q-CRYPTO-PURPOSE",
+      "ruleType": "branch"
+    },
+    {
+      "id": "R-CRYPTO-MECHANISM",
+      "kind": "rule",
+      "name": "Ask: Which mechanism, algorithm or configuration is actually stated?",
+      "questionIds": [
+        "Q-CRYPTO",
+        "Q-CRYPTO-MECHANISM"
+      ],
+      "predicate": {
+        "all": [
+          {
+            "questionId": "Q-CRYPTO",
+            "equals": "Yes"
+          }
+        ]
+      },
+      "effect": "Activate the target question when the condition is true. Keep it pending if the trigger is unknown.",
+      "targetQuestionId": "Q-CRYPTO-MECHANISM",
+      "ruleType": "branch"
+    },
+    {
+      "id": "R-KEY-SERVICE",
+      "kind": "rule",
+      "name": "Ask: Where are the keys or certificates managed?",
+      "questionIds": [
+        "Q-CRYPTO",
+        "Q-KEY-SERVICE"
+      ],
+      "predicate": {
+        "all": [
+          {
+            "questionId": "Q-CRYPTO",
+            "equals": "Yes"
+          }
+        ]
+      },
+      "effect": "Activate the target question when the condition is true. Keep it pending if the trigger is unknown.",
+      "targetQuestionId": "Q-KEY-SERVICE",
+      "ruleType": "branch"
+    },
+    {
+      "id": "R-KEY-OWNER",
+      "kind": "rule",
+      "name": "Ask: Who owns the key or certificate lifecycle?",
+      "questionIds": [
+        "Q-CRYPTO",
+        "Q-KEY-OWNER"
+      ],
+      "predicate": {
+        "all": [
+          {
+            "questionId": "Q-CRYPTO",
+            "equals": "Yes"
+          }
+        ]
+      },
+      "effect": "Activate the target question when the condition is true. Keep it pending if the trigger is unknown.",
+      "targetQuestionId": "Q-KEY-OWNER",
+      "ruleType": "branch"
+    },
+    {
+      "id": "R-CRYPTO-VERIFY",
+      "kind": "rule",
+      "name": "Ask: What must discovery verify about this protection?",
+      "questionIds": [
+        "Q-CRYPTO",
+        "Q-CRYPTO-VERIFY"
+      ],
+      "predicate": {
+        "all": [
+          {
+            "questionId": "Q-CRYPTO",
+            "equals": "Yes"
+          }
+        ]
+      },
+      "effect": "Activate the target question when the condition is true. Keep it pending if the trigger is unknown.",
+      "targetQuestionId": "Q-CRYPTO-VERIFY",
+      "ruleType": "branch"
+    },
+    {
+      "id": "R-IDENTITY",
+      "kind": "rule",
+      "name": "Reuse shared identities",
+      "effect": "Offer known elements before creating a record; names alone never merge identities.",
+      "questionIds": [
+        "Q-APP",
+        "Q-SOURCE",
+        "Q-TARGET",
+        "Q-HOST",
+        "Q-PARTY"
+      ],
+      "ruleType": "policy",
+      "predicate": null
+    },
+    {
+      "id": "R-UNKNOWN",
+      "kind": "rule",
+      "name": "Unknown is an explicit gap",
+      "effect": "Keep the question unresolved and assign follow-up; never invent an answer.",
+      "questionIds": [
+        "Q-OPEN",
+        "Q-FOLLOWUP"
+      ],
+      "ruleType": "policy",
+      "predicate": null
+    },
+    {
+      "id": "R-NA",
+      "kind": "rule",
+      "name": "Require an applicability reason",
+      "effect": "A manual not-applicable decision needs a reason and review. Rule-inactive differs from approved not applicable.",
+      "questionIds": [
+        "Q-BOUNDARY",
+        "Q-EXCLUSIONS"
+      ],
+      "ruleType": "policy",
+      "predicate": null
+    },
+    {
+      "id": "R-EVIDENCE",
+      "kind": "rule",
+      "name": "Separate value from support",
+      "effect": "A value is captured; reviewed supporting evidence is an independent condition.",
+      "questionIds": [
+        "Q-EVIDENCE",
+        "Q-SOURCE-DETAIL",
+        "Q-CONFIDENCE"
+      ],
+      "ruleType": "policy",
+      "predicate": null
+    },
+    {
+      "id": "R-CONFLICT",
+      "kind": "rule",
+      "name": "Retain contradictory claims",
+      "effect": "Keep both assertions and sources; route the discrepancy to review.",
+      "questionIds": [
+        "Q-CONFLICTS",
+        "Q-REVIEWER"
+      ],
+      "ruleType": "policy",
+      "predicate": null
+    },
+    {
+      "id": "R-POPULATION",
+      "kind": "rule",
+      "name": "Reconcile a declared population",
+      "effect": "Bind each expected subject to captured records or a reasoned exclusion. Completeness stays unassessed if the baseline is unknown.",
+      "questionIds": [
+        "Q-POPULATION",
+        "Q-RECONCILE",
+        "Q-EXCLUSIONS"
+      ],
+      "ruleType": "policy",
+      "predicate": null
+    },
+    {
+      "id": "R-DIRECTION",
+      "kind": "rule",
+      "name": "Require meaningful endpoints",
+      "effect": "A populated relationship needs two identities, direction and declared meaning.",
+      "questionIds": [
+        "Q-SOURCE",
+        "Q-TARGET",
+        "Q-LINK"
+      ],
+      "ruleType": "policy",
+      "predicate": null
+    },
+    {
+      "id": "R-OPTIONAL",
+      "kind": "rule",
+      "name": "Keep enrichment optional",
+      "effect": "Optional fields do not block essential output expectations. Review context can promote one deliberately.",
+      "questionIds": [
+        "Q-CRITICALITY",
+        "Q-PORT",
+        "Q-OPERATOR"
+      ],
+      "ruleType": "policy",
+      "predicate": null
+    },
+    {
+      "id": "R-SESSION",
+      "kind": "rule",
+      "name": "End a session without clearing gaps",
+      "effect": "A closed walkthrough session can leave output expectations unresolved.",
+      "questionIds": [
+        "Q-REVIEW-NOTE",
+        "Q-OPEN"
+      ],
+      "ruleType": "policy",
+      "predicate": null
+    },
+    {
+      "id": "R-PLACEMENT",
+      "kind": "rule",
+      "name": "Proposed is not deployed",
+      "effect": "Record observation rationale and access constraints. A candidate does not claim a running sensor or measured coverage.",
+      "questionIds": [
+        "Q-VERIFY-LOCATION",
+        "Q-VERIFY-METHOD",
+        "Q-VERIFY-LIMIT"
+      ],
+      "ruleType": "policy",
+      "predicate": null
+    },
+    {
+      "id": "R-SOURCE",
+      "kind": "rule",
+      "name": "Bind evidence to the specific claim",
+      "effect": "Do not treat a worksheet attachment as proof for every answer. Record subject and locator per assertion.",
+      "questionIds": [
+        "Q-EVIDENCE",
+        "Q-SOURCE-DETAIL"
+      ],
+      "ruleType": "policy",
+      "predicate": null
+    },
+    {
+      "id": "R-REVISION",
+      "kind": "rule",
+      "name": "Retain template version",
+      "effect": "Bind each ACE to a version; upgrading requires review of changed questions and prior answers.",
+      "questionIds": [
+        "Q-REVIEWER",
+        "Q-REVIEW-NOTE"
+      ],
+      "ruleType": "policy",
+      "predicate": null
+    }
+  ]
+}

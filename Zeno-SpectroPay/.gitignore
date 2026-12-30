@@ -1,0 +1,8 @@
+node_modules/
+frontend/dist/
+frontend/dist-app/
+data/*
+!data/.gitkeep
+.DS_Store
+.env
+*.sqlite3*

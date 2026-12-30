@@ -1,0 +1,2415 @@
+{
+  "perspectives": [
+    {
+      "id": "enterprise",
+      "name": "Enterprise",
+      "source": "15 - Baseline Enterprise Perspective.pdf",
+      "nodes": [
+        {
+          "id": "AEF-LOC-0001",
+          "name": "Enterprise Domain",
+          "parent": "",
+          "x": 22.358,
+          "y": 9.938
+        },
+        {
+          "id": "AEF-LOC-0039",
+          "name": "Business Value",
+          "parent": "AEF-LOC-0001",
+          "x": 23.641,
+          "y": 13.264
+        },
+        {
+          "id": "AEF-LOC-0040",
+          "name": "Financial Value",
+          "parent": "AEF-LOC-0039",
+          "x": 24.54,
+          "y": 15.743
+        },
+        {
+          "id": "AEF-LOC-0041",
+          "name": "Social Impact",
+          "parent": "AEF-LOC-0039",
+          "x": 54.211,
+          "y": 15.743
+        },
+        {
+          "id": "AEF-LOC-0006",
+          "name": "Products",
+          "parent": "AEF-LOC-0001",
+          "x": 23.068,
+          "y": 32.916
+        },
+        {
+          "id": "AEF-LOC-0002",
+          "name": "Services",
+          "parent": "AEF-LOC-0001",
+          "x": 43.35,
+          "y": 32.916
+        },
+        {
+          "id": "AEF-LOC-0003",
+          "name": "Information",
+          "parent": "AEF-LOC-0001",
+          "x": 63.953,
+          "y": 32.916
+        },
+        {
+          "id": "AEF-LOC-0004",
+          "name": "People",
+          "parent": "AEF-LOC-0001",
+          "x": 23.39,
+          "y": 57.223
+        },
+        {
+          "id": "AEF-LOC-0005",
+          "name": "Processes",
+          "parent": "AEF-LOC-0001",
+          "x": 43.672,
+          "y": 57.223
+        },
+        {
+          "id": "AEF-LOC-0007",
+          "name": "Facilities",
+          "parent": "AEF-LOC-0001",
+          "x": 63.953,
+          "y": 57.223
+        },
+        {
+          "id": "AEF-LOC-0015",
+          "name": "Information Technology",
+          "parent": "AEF-LOC-0001",
+          "x": 23.39,
+          "y": 75.605
+        },
+        {
+          "id": "AEF-LOC-0016",
+          "name": "Applications",
+          "parent": "AEF-LOC-0015",
+          "x": 24.462,
+          "y": 78.053
+        },
+        {
+          "id": "AEF-LOC-0017",
+          "name": "Platforms",
+          "parent": "AEF-LOC-0015",
+          "x": 39.227,
+          "y": 78.053
+        },
+        {
+          "id": "AEF-LOC-0018",
+          "name": "Networks",
+          "parent": "AEF-LOC-0015",
+          "x": 53.992,
+          "y": 78.053
+        },
+        {
+          "id": "AEF-LOC-0019",
+          "name": "Data",
+          "parent": "AEF-LOC-0015",
+          "x": 68.757,
+          "y": 78.053
+        }
+      ]
+    },
+    {
+      "id": "external",
+      "name": "External",
+      "source": "16-Baseline External Perspective.pdf",
+      "nodes": [
+        {
+          "id": "AEF-LOC-0001",
+          "name": "Enterprise Domain",
+          "parent": "",
+          "x": 3.598,
+          "y": 27.995
+        },
+        {
+          "id": "AEF-LOC-0020",
+          "name": "External Parties",
+          "parent": "",
+          "x": 70.73,
+          "y": 27.995
+        },
+        {
+          "id": "CTX-SERVICE",
+          "name": "Any Service",
+          "parent": "AEF-LOC-0001",
+          "x": 4.086,
+          "y": 32.824
+        },
+        {
+          "id": "AEF-LOC-0021",
+          "name": "Public",
+          "parent": "AEF-LOC-0020",
+          "x": 71.998,
+          "y": 32.824
+        },
+        {
+          "id": "AEF-LOC-0006",
+          "name": "Products",
+          "parent": "CTX-SERVICE",
+          "x": 4.427,
+          "y": 38.396
+        },
+        {
+          "id": "AEF-LOC-0002",
+          "name": "Services",
+          "parent": "CTX-SERVICE",
+          "x": 14.167,
+          "y": 38.396
+        },
+        {
+          "id": "AEF-LOC-0003",
+          "name": "Information",
+          "parent": "CTX-SERVICE",
+          "x": 24.062,
+          "y": 38.396
+        },
+        {
+          "id": "AEF-LOC-0031",
+          "name": "Trusted Parties",
+          "parent": "AEF-LOC-0020",
+          "x": 71.998,
+          "y": 43.92
+        },
+        {
+          "id": "AEF-LOC-0004",
+          "name": "People",
+          "parent": "CTX-SERVICE",
+          "x": 4.565,
+          "y": 47.498
+        },
+        {
+          "id": "AEF-LOC-0007",
+          "name": "Facilities",
+          "parent": "CTX-SERVICE",
+          "x": 19.269,
+          "y": 47.498
+        },
+        {
+          "id": "AEF-LOC-0036",
+          "name": "Customers",
+          "parent": "AEF-LOC-0031",
+          "x": 72.747,
+          "y": 48.761
+        },
+        {
+          "id": "AEF-LOC-0037",
+          "name": "Partners",
+          "parent": "AEF-LOC-0031",
+          "x": 80.095,
+          "y": 48.761
+        },
+        {
+          "id": "AEF-LOC-0038",
+          "name": "Suppliers",
+          "parent": "AEF-LOC-0031",
+          "x": 87.475,
+          "y": 48.761
+        },
+        {
+          "id": "AEF-LOC-0015",
+          "name": "Information Technology",
+          "parent": "CTX-SERVICE",
+          "x": 4.565,
+          "y": 56.599
+        },
+        {
+          "id": "AEF-LOC-0026",
+          "name": "Hostile Entities",
+          "parent": "AEF-LOC-0020",
+          "x": 71.998,
+          "y": 60.135
+        },
+        {
+          "id": "AEF-LOC-0018",
+          "name": "Networks",
+          "parent": "AEF-LOC-0015",
+          "x": 5.184,
+          "y": 60.592
+        },
+        {
+          "id": "AEF-LOC-0042",
+          "name": "Public Internet",
+          "parent": "",
+          "x": 35.705,
+          "y": 83.903
+        }
+      ]
+    },
+    {
+      "id": "service",
+      "name": "Service",
+      "source": "17-Baseline Service Perspective.pdf",
+      "nodes": [
+        {
+          "id": "AEF-LOC-0001",
+          "name": "Enterprise Domain",
+          "parent": "",
+          "x": 21.87,
+          "y": 9.898
+        },
+        {
+          "id": "AEF-LOC-0039",
+          "name": "Business Value",
+          "parent": "AEF-LOC-0001",
+          "x": 23.053,
+          "y": 13.337
+        },
+        {
+          "id": "AEF-LOC-0040",
+          "name": "Financial Value",
+          "parent": "AEF-LOC-0039",
+          "x": 23.978,
+          "y": 15.768
+        },
+        {
+          "id": "AEF-LOC-0041",
+          "name": "Social Impact",
+          "parent": "AEF-LOC-0039",
+          "x": 54.515,
+          "y": 15.768
+        },
+        {
+          "id": "CTX-SERVICE",
+          "name": "Any Service",
+          "parent": "AEF-LOC-0001",
+          "x": 23.053,
+          "y": 24.367
+        },
+        {
+          "id": "AEF-LOC-0002",
+          "name": "Services",
+          "parent": "CTX-SERVICE",
+          "x": 24.52,
+          "y": 32.61
+        },
+        {
+          "id": "AEF-LOC-0003",
+          "name": "Information",
+          "parent": "CTX-SERVICE",
+          "x": 54.72,
+          "y": 32.61
+        },
+        {
+          "id": "AEF-LOC-0004",
+          "name": "People",
+          "parent": "CTX-SERVICE",
+          "x": 24.271,
+          "y": 56.45
+        },
+        {
+          "id": "AEF-LOC-0005",
+          "name": "Process",
+          "parent": "CTX-SERVICE",
+          "x": 44.365,
+          "y": 56.45
+        },
+        {
+          "id": "AEF-LOC-0007",
+          "name": "Facilities",
+          "parent": "CTX-SERVICE",
+          "x": 64.459,
+          "y": 56.45
+        },
+        {
+          "id": "AEF-LOC-0015",
+          "name": "Information Technology",
+          "parent": "CTX-SERVICE",
+          "x": 24.271,
+          "y": 74.478
+        },
+        {
+          "id": "AEF-LOC-0016",
+          "name": "Applications",
+          "parent": "AEF-LOC-0015",
+          "x": 25.333,
+          "y": 76.878
+        },
+        {
+          "id": "AEF-LOC-0017",
+          "name": "Platforms",
+          "parent": "AEF-LOC-0015",
+          "x": 39.962,
+          "y": 76.878
+        },
+        {
+          "id": "AEF-LOC-0018",
+          "name": "Network",
+          "parent": "AEF-LOC-0015",
+          "x": 54.591,
+          "y": 76.878
+        },
+        {
+          "id": "AEF-LOC-0019",
+          "name": "Data",
+          "parent": "AEF-LOC-0015",
+          "x": 69.219,
+          "y": 76.878
+        }
+      ]
+    },
+    {
+      "id": "value-stream",
+      "name": "Value Stream",
+      "source": "18-Baseline Value Stream Perspective.pdf",
+      "nodes": [
+        {
+          "id": "AEF-LOC-0001",
+          "name": "Enterprise Domain",
+          "parent": "",
+          "x": 22.387,
+          "y": 10.053
+        },
+        {
+          "id": "AEF-LOC-0039",
+          "name": "Business Value",
+          "parent": "AEF-LOC-0001",
+          "x": 23.382,
+          "y": 12.871
+        },
+        {
+          "id": "CTX-VALUE-STREAM",
+          "name": "Any Value Stream",
+          "parent": "AEF-LOC-0039",
+          "x": 24.478,
+          "y": 15.727
+        },
+        {
+          "id": "AEF-LOC-0040",
+          "name": "Financial Value",
+          "parent": "CTX-VALUE-STREAM",
+          "x": 25.922,
+          "y": 18.269
+        },
+        {
+          "id": "AEF-LOC-0041",
+          "name": "Social Impact",
+          "parent": "CTX-VALUE-STREAM",
+          "x": 53.885,
+          "y": 18.269
+        },
+        {
+          "id": "AEF-LOC-0006",
+          "name": "Products",
+          "parent": "CTX-VALUE-STREAM",
+          "x": 25.922,
+          "y": 36.131
+        },
+        {
+          "id": "AEF-LOC-0002",
+          "name": "Services",
+          "parent": "CTX-VALUE-STREAM",
+          "x": 44.29,
+          "y": 36.131
+        },
+        {
+          "id": "AEF-LOC-0003",
+          "name": "Information",
+          "parent": "CTX-VALUE-STREAM",
+          "x": 62.949,
+          "y": 36.131
+        },
+        {
+          "id": "AEF-LOC-0004",
+          "name": "People",
+          "parent": "CTX-VALUE-STREAM",
+          "x": 25.922,
+          "y": 56.777
+        },
+        {
+          "id": "AEF-LOC-0005",
+          "name": "Processes",
+          "parent": "CTX-VALUE-STREAM",
+          "x": 44.486,
+          "y": 56.777
+        },
+        {
+          "id": "AEF-LOC-0007",
+          "name": "Facilities",
+          "parent": "CTX-VALUE-STREAM",
+          "x": 63.051,
+          "y": 56.777
+        },
+        {
+          "id": "AEF-LOC-0015",
+          "name": "Information Technology",
+          "parent": "CTX-VALUE-STREAM",
+          "x": 25.922,
+          "y": 74.998
+        },
+        {
+          "id": "AEF-LOC-0017",
+          "name": "Platforms",
+          "parent": "AEF-LOC-0015",
+          "x": 40.35,
+          "y": 78.449
+        },
+        {
+          "id": "AEF-LOC-0018",
+          "name": "Networks",
+          "parent": "AEF-LOC-0015",
+          "x": 54.011,
+          "y": 78.449
+        },
+        {
+          "id": "AEF-LOC-0019",
+          "name": "Data",
+          "parent": "AEF-LOC-0015",
+          "x": 67.672,
+          "y": 78.449
+        },
+        {
+          "id": "AEF-LOC-0016",
+          "name": "Applications",
+          "parent": "AEF-LOC-0015",
+          "x": 26.69,
+          "y": 78.493
+        }
+      ]
+    }
+  ],
+  "types": [
+    {
+      "id": "REL-BUILD",
+      "name": "build",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-BUY",
+      "name": "buy",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-CONNECT",
+      "name": "connect",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-CONNECTS",
+      "name": "connects",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-CONTACT",
+      "name": "contact",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-CONTAIN",
+      "name": "contain",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-CREATE",
+      "name": "create",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-DEFINE",
+      "name": "define",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-DELIVER",
+      "name": "deliver",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-DESCRIBE",
+      "name": "describe",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-EXECUTE",
+      "name": "execute",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-EXPOSE",
+      "name": "expose",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-HAS",
+      "name": "has",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-HAVE",
+      "name": "have",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-HOST",
+      "name": "host",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-MANAGE",
+      "name": "manage",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-MANIPULATE",
+      "name": "manipulate",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-PACKAGE",
+      "name": "package",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-PROVIDE",
+      "name": "provide",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-REPRESENTS",
+      "name": "represents",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-REQUEST",
+      "name": "request",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-STRUCTURE",
+      "name": "structure",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-SUPPORT",
+      "name": "support",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-TRANSFER",
+      "name": "transfer",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-TRANSFERS",
+      "name": "transfers",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-TRANSFORM",
+      "name": "transform",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-USE",
+      "name": "use",
+      "description": "",
+      "active": true
+    },
+    {
+      "id": "REL-VISIT",
+      "name": "visit",
+      "description": "",
+      "active": true
+    }
+  ],
+  "relationships": [
+    {
+      "id": "DR-001",
+      "source": "AEF-LOC-0017",
+      "type": "REL-HOST",
+      "target": "AEF-LOC-0016",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "host",
+          "drawing": 32,
+          "source": "AEF-LOC-0017",
+          "target": "AEF-LOC-0016"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "host",
+          "drawing": 32,
+          "source": "AEF-LOC-0017",
+          "target": "AEF-LOC-0016"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "host",
+          "drawing": 34,
+          "source": "AEF-LOC-0017",
+          "target": "AEF-LOC-0016"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-002",
+      "source": "AEF-LOC-0017",
+      "type": "REL-HOST",
+      "target": "AEF-LOC-0019",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "host",
+          "drawing": 36,
+          "source": "AEF-LOC-0017",
+          "target": "AEF-LOC-0019"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "host",
+          "drawing": 36,
+          "source": "AEF-LOC-0017",
+          "target": "AEF-LOC-0019"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "host",
+          "drawing": 38,
+          "source": "AEF-LOC-0017",
+          "target": "AEF-LOC-0019"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-003",
+      "source": "AEF-LOC-0016",
+      "type": "REL-TRANSFORM",
+      "target": "AEF-LOC-0019",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "transform",
+          "drawing": 40,
+          "source": "AEF-LOC-0016",
+          "target": "AEF-LOC-0019"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "transform",
+          "drawing": 40,
+          "source": "AEF-LOC-0016",
+          "target": "AEF-LOC-0019"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "transform",
+          "drawing": 42,
+          "source": "AEF-LOC-0016",
+          "target": "AEF-LOC-0019"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-004",
+      "source": "AEF-LOC-0018",
+      "type": "REL-TRANSFERS",
+      "target": "AEF-LOC-0019",
+      "perspectives": [
+        "enterprise",
+        "service"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "transfers",
+          "drawing": 44,
+          "source": "AEF-LOC-0018",
+          "target": "AEF-LOC-0019"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "transfers",
+          "drawing": 44,
+          "source": "AEF-LOC-0018",
+          "target": "AEF-LOC-0019"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-005",
+      "source": "AEF-LOC-0018",
+      "type": "REL-CONNECT",
+      "target": "AEF-LOC-0017",
+      "perspectives": [
+        "enterprise",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "connect",
+          "drawing": 48,
+          "source": "AEF-LOC-0018",
+          "target": "AEF-LOC-0017"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "connect",
+          "drawing": 50,
+          "source": "AEF-LOC-0018",
+          "target": "AEF-LOC-0017"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-006",
+      "source": "AEF-LOC-0016",
+      "type": "REL-SUPPORT",
+      "target": "AEF-LOC-0005",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "support",
+          "drawing": 52,
+          "source": "AEF-LOC-0016",
+          "target": "AEF-LOC-0005"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "support",
+          "drawing": 52,
+          "source": "AEF-LOC-0016",
+          "target": "AEF-LOC-0005"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "support",
+          "drawing": 54,
+          "source": "AEF-LOC-0016",
+          "target": "AEF-LOC-0005"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-007",
+      "source": "AEF-LOC-0004",
+      "type": "REL-USE",
+      "target": "AEF-LOC-0017",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "use",
+          "drawing": 56,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0017"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "use",
+          "drawing": 56,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0017"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "use",
+          "drawing": 58,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0017"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-008",
+      "source": "AEF-LOC-0007",
+      "type": "REL-CONTAIN",
+      "target": "AEF-LOC-0017",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "contain",
+          "drawing": 60,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0017"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "contain",
+          "drawing": 60,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0017"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "contain",
+          "drawing": 62,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0017"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-009",
+      "source": "AEF-LOC-0007",
+      "type": "REL-CONTAIN",
+      "target": "AEF-LOC-0018",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "contain",
+          "drawing": 64,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0018"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "contain",
+          "drawing": 64,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0018"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "contain",
+          "drawing": 66,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0018"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-010",
+      "source": "AEF-LOC-0004",
+      "type": "REL-EXECUTE",
+      "target": "AEF-LOC-0005",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "execute",
+          "drawing": 68,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0005"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "execute",
+          "drawing": 68,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0005"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "execute",
+          "drawing": 70,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0005"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-011",
+      "source": "AEF-LOC-0004",
+      "type": "REL-MANAGE",
+      "target": "AEF-LOC-0007",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "manage",
+          "drawing": 72,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0007"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "manage",
+          "drawing": 72,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0007"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "manage",
+          "drawing": 74,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0007"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-012",
+      "source": "AEF-LOC-0007",
+      "type": "REL-CONTAIN",
+      "target": "AEF-LOC-0004",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "contain",
+          "drawing": 76,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0004"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "contain",
+          "drawing": 76,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0004"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "contain",
+          "drawing": 78,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0004"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-013",
+      "source": "AEF-LOC-0004",
+      "type": "REL-REQUEST",
+      "target": "AEF-LOC-0002",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "request",
+          "drawing": 80,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0002"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "request",
+          "drawing": 80,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0002"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "request",
+          "drawing": 82,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0002"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-014",
+      "source": "AEF-LOC-0016",
+      "type": "REL-REQUEST",
+      "target": "AEF-LOC-0002",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "request",
+          "drawing": 84,
+          "source": "AEF-LOC-0016",
+          "target": "AEF-LOC-0002"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "request",
+          "drawing": 92,
+          "source": "AEF-LOC-0016",
+          "target": "AEF-LOC-0002"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "request",
+          "drawing": 94,
+          "source": "AEF-LOC-0016",
+          "target": "AEF-LOC-0002"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-015",
+      "source": "AEF-LOC-0002",
+      "type": "REL-EXPOSE",
+      "target": "AEF-LOC-0003",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "expose",
+          "drawing": 88,
+          "source": "AEF-LOC-0002",
+          "target": "AEF-LOC-0003"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "expose",
+          "drawing": 96,
+          "source": "AEF-LOC-0002",
+          "target": "AEF-LOC-0003"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "expose",
+          "drawing": 98,
+          "source": "AEF-LOC-0002",
+          "target": "AEF-LOC-0003"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-016",
+      "source": "AEF-LOC-0002",
+      "type": "REL-MANIPULATE",
+      "target": "AEF-LOC-0003",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "manipulate",
+          "drawing": 92,
+          "source": "AEF-LOC-0002",
+          "target": "AEF-LOC-0003"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "manipulate",
+          "drawing": 100,
+          "source": "AEF-LOC-0002",
+          "target": "AEF-LOC-0003"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "manipulate",
+          "drawing": 102,
+          "source": "AEF-LOC-0002",
+          "target": "AEF-LOC-0003"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-017",
+      "source": "AEF-LOC-0019",
+      "type": "REL-REPRESENTS",
+      "target": "AEF-LOC-0003",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "represents",
+          "drawing": 96,
+          "source": "AEF-LOC-0019",
+          "target": "AEF-LOC-0003"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "represents",
+          "drawing": 103,
+          "source": "AEF-LOC-0019",
+          "target": "AEF-LOC-0003"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "represents",
+          "drawing": 106,
+          "source": "AEF-LOC-0019",
+          "target": "AEF-LOC-0003"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-018",
+      "source": "AEF-LOC-0007",
+      "type": "REL-HOST",
+      "target": "AEF-LOC-0003",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "host",
+          "drawing": 100,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0003"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "host",
+          "drawing": 107,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0003"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "host",
+          "drawing": 110,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0003"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-019",
+      "source": "AEF-LOC-0004",
+      "type": "REL-BUILD",
+      "target": "AEF-LOC-0015",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "build",
+          "drawing": 104,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0015"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "build",
+          "drawing": 111,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0015"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "build",
+          "drawing": 114,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0015"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-020",
+      "source": "AEF-LOC-0004",
+      "type": "REL-DEFINE",
+      "target": "AEF-LOC-0005",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "define",
+          "drawing": 108,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0005"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "define",
+          "drawing": 115,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0005"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "define",
+          "drawing": 118,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0005"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-021",
+      "source": "AEF-LOC-0004",
+      "type": "REL-MANAGE",
+      "target": "AEF-LOC-0015",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "manage",
+          "drawing": 112,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0015"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "manage",
+          "drawing": 119,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0015"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "manage",
+          "drawing": 122,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0015"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-022",
+      "source": "AEF-LOC-0004",
+      "type": "REL-MANAGE",
+      "target": "AEF-LOC-0005",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "manage",
+          "drawing": 116,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0005"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "manage",
+          "drawing": 123,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0005"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "manage",
+          "drawing": 126,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0005"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-023",
+      "source": "AEF-LOC-0004",
+      "type": "REL-STRUCTURE",
+      "target": "AEF-LOC-0019",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "structure",
+          "drawing": 120,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0019"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "structure",
+          "drawing": 127,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0019"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "structure",
+          "drawing": 130,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0019"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-024",
+      "source": "AEF-LOC-0004",
+      "type": "REL-DESCRIBE",
+      "target": "AEF-LOC-0003",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "describe",
+          "drawing": 124,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0003"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "describe",
+          "drawing": 131,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0003"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "describe",
+          "drawing": 182,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0003"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-025",
+      "source": "AEF-LOC-0004",
+      "type": "REL-DEFINE",
+      "target": "AEF-LOC-0006",
+      "perspectives": [
+        "enterprise",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "define",
+          "drawing": 128,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0006"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "define",
+          "drawing": 134,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0006"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-026",
+      "source": "AEF-LOC-0004",
+      "type": "REL-DELIVER",
+      "target": "AEF-LOC-0002",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "deliver",
+          "drawing": 132,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0002"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "deliver",
+          "drawing": 138,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0002"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "deliver",
+          "drawing": 178,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0002"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-027",
+      "source": "AEF-LOC-0006",
+      "type": "REL-CREATE",
+      "target": "AEF-LOC-0040",
+      "perspectives": [
+        "enterprise",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "create",
+          "drawing": 136,
+          "source": "AEF-LOC-0006",
+          "target": "AEF-LOC-0040"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "create",
+          "drawing": 138,
+          "source": "AEF-LOC-0006",
+          "target": "AEF-LOC-0040"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-028",
+      "source": "AEF-LOC-0006",
+      "type": "REL-CREATE",
+      "target": "AEF-LOC-0041",
+      "perspectives": [
+        "enterprise",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "create",
+          "drawing": 140,
+          "source": "AEF-LOC-0006",
+          "target": "AEF-LOC-0041"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "create",
+          "drawing": 149,
+          "source": "AEF-LOC-0006",
+          "target": "AEF-LOC-0041"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-029",
+      "source": "AEF-LOC-0004",
+      "type": "REL-DEFINE",
+      "target": "AEF-LOC-0002",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "define",
+          "drawing": 144,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0002"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "define",
+          "drawing": 143,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0002"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "define",
+          "drawing": 170,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0002"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-030",
+      "source": "AEF-LOC-0004",
+      "type": "REL-BUILD",
+      "target": "AEF-LOC-0006",
+      "perspectives": [
+        "enterprise",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "build",
+          "drawing": 148,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0006"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "build",
+          "drawing": 142,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0006"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-031",
+      "source": "AEF-LOC-0006",
+      "type": "REL-PACKAGE",
+      "target": "AEF-LOC-0003",
+      "perspectives": [
+        "enterprise",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "package",
+          "drawing": 152,
+          "source": "AEF-LOC-0006",
+          "target": "AEF-LOC-0003"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "package",
+          "drawing": 153,
+          "source": "AEF-LOC-0006",
+          "target": "AEF-LOC-0003"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-032",
+      "source": "AEF-LOC-0002",
+      "type": "REL-CREATE",
+      "target": "AEF-LOC-0040",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "create",
+          "drawing": 156,
+          "source": "AEF-LOC-0002",
+          "target": "AEF-LOC-0040"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "create",
+          "drawing": 147,
+          "source": "AEF-LOC-0002",
+          "target": "AEF-LOC-0040"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "create",
+          "drawing": 146,
+          "source": "AEF-LOC-0002",
+          "target": "AEF-LOC-0040"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-033",
+      "source": "AEF-LOC-0003",
+      "type": "REL-HAS",
+      "target": "AEF-LOC-0040",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "has",
+          "drawing": 160,
+          "source": "AEF-LOC-0003",
+          "target": "AEF-LOC-0040"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "has",
+          "drawing": 151,
+          "source": "AEF-LOC-0003",
+          "target": "AEF-LOC-0040"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "has",
+          "drawing": 158,
+          "source": "AEF-LOC-0003",
+          "target": "AEF-LOC-0040"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-034",
+      "source": "AEF-LOC-0002",
+      "type": "REL-CREATE",
+      "target": "AEF-LOC-0041",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "create",
+          "drawing": 164,
+          "source": "AEF-LOC-0002",
+          "target": "AEF-LOC-0041"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "create",
+          "drawing": 155,
+          "source": "AEF-LOC-0002",
+          "target": "AEF-LOC-0041"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "create",
+          "drawing": 162,
+          "source": "AEF-LOC-0002",
+          "target": "AEF-LOC-0041"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-035",
+      "source": "AEF-LOC-0007",
+      "type": "REL-HAVE",
+      "target": "AEF-LOC-0040",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "have",
+          "drawing": 168,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0040"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "have",
+          "drawing": 159,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0040"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "have",
+          "drawing": 166,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0040"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-036",
+      "source": "AEF-LOC-0004",
+      "type": "REL-MANAGE",
+      "target": "AEF-LOC-0003",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "manage",
+          "drawing": 172,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0003"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "manage",
+          "drawing": 135,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0003"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "manage",
+          "drawing": 186,
+          "source": "AEF-LOC-0004",
+          "target": "AEF-LOC-0003"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-037",
+      "source": "AEF-LOC-0005",
+      "type": "REL-STRUCTURE",
+      "target": "AEF-LOC-0002",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "structure",
+          "drawing": 176,
+          "source": "AEF-LOC-0005",
+          "target": "AEF-LOC-0002"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "structure",
+          "drawing": 84,
+          "source": "AEF-LOC-0005",
+          "target": "AEF-LOC-0002"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "structure",
+          "drawing": 86,
+          "source": "AEF-LOC-0005",
+          "target": "AEF-LOC-0002"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-038",
+      "source": "AEF-LOC-0007",
+      "type": "REL-EXPOSE",
+      "target": "AEF-LOC-0002",
+      "perspectives": [
+        "enterprise",
+        "service",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "expose",
+          "drawing": 180,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0002"
+        },
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "expose",
+          "drawing": 88,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0002"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "expose",
+          "drawing": 90,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0002"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-039",
+      "source": "AEF-LOC-0007",
+      "type": "REL-CONTAIN",
+      "target": "AEF-LOC-0006",
+      "perspectives": [
+        "enterprise",
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "enterprise",
+          "page": 1,
+          "sourceLabel": "contain",
+          "drawing": 184,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0006"
+        },
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "contain",
+          "drawing": 174,
+          "source": "AEF-LOC-0007",
+          "target": "AEF-LOC-0006"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-040",
+      "source": "AEF-LOC-0042",
+      "type": "REL-CONNECTS",
+      "target": "AEF-LOC-0020",
+      "perspectives": [
+        "external"
+      ],
+      "provenance": [
+        {
+          "perspective": "external",
+          "page": 1,
+          "sourceLabel": "connects",
+          "drawing": 4,
+          "source": "AEF-LOC-0042",
+          "target": "AEF-LOC-0020"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-041",
+      "source": "AEF-LOC-0020",
+      "type": "REL-CONTACT",
+      "target": "AEF-LOC-0004",
+      "perspectives": [
+        "external"
+      ],
+      "provenance": [
+        {
+          "perspective": "external",
+          "page": 1,
+          "sourceLabel": "contact",
+          "drawing": 38,
+          "source": "AEF-LOC-0020",
+          "target": "AEF-LOC-0004"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-042",
+      "source": "AEF-LOC-0020",
+      "type": "REL-USE",
+      "target": "AEF-LOC-0006",
+      "perspectives": [
+        "external"
+      ],
+      "provenance": [
+        {
+          "perspective": "external",
+          "page": 1,
+          "sourceLabel": "use",
+          "drawing": 44,
+          "source": "AEF-LOC-0020",
+          "target": "AEF-LOC-0006"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-043",
+      "source": "AEF-LOC-0037",
+      "type": "REL-MANAGE",
+      "target": "AEF-LOC-0002",
+      "perspectives": [
+        "external"
+      ],
+      "provenance": [
+        {
+          "perspective": "external",
+          "page": 1,
+          "sourceLabel": "manage",
+          "drawing": 48,
+          "source": "AEF-LOC-0037",
+          "target": "AEF-LOC-0002"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-044",
+      "source": "AEF-LOC-0020",
+      "type": "REL-USE",
+      "target": "AEF-LOC-0002",
+      "perspectives": [
+        "external"
+      ],
+      "provenance": [
+        {
+          "perspective": "external",
+          "page": 1,
+          "sourceLabel": "use",
+          "drawing": 52,
+          "source": "AEF-LOC-0020",
+          "target": "AEF-LOC-0002"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-045",
+      "source": "AEF-LOC-0020",
+      "type": "REL-USE",
+      "target": "AEF-LOC-0003",
+      "perspectives": [
+        "external"
+      ],
+      "provenance": [
+        {
+          "perspective": "external",
+          "page": 1,
+          "sourceLabel": "use",
+          "drawing": 56,
+          "source": "AEF-LOC-0020",
+          "target": "AEF-LOC-0003"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-046",
+      "source": "AEF-LOC-0036",
+      "type": "REL-BUY",
+      "target": "AEF-LOC-0006",
+      "perspectives": [
+        "external"
+      ],
+      "provenance": [
+        {
+          "perspective": "external",
+          "page": 1,
+          "sourceLabel": "buy",
+          "drawing": 60,
+          "source": "AEF-LOC-0036",
+          "target": "AEF-LOC-0006"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-047",
+      "source": "AEF-LOC-0038",
+      "type": "REL-MANAGE",
+      "target": "AEF-LOC-0015",
+      "perspectives": [
+        "external"
+      ],
+      "provenance": [
+        {
+          "perspective": "external",
+          "page": 1,
+          "sourceLabel": "manage",
+          "drawing": 64,
+          "source": "AEF-LOC-0038",
+          "target": "AEF-LOC-0015"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-048",
+      "source": "AEF-LOC-0037",
+      "type": "REL-MANAGE",
+      "target": "AEF-LOC-0007",
+      "perspectives": [
+        "external"
+      ],
+      "provenance": [
+        {
+          "perspective": "external",
+          "page": 1,
+          "sourceLabel": "manage",
+          "drawing": 68,
+          "source": "AEF-LOC-0037",
+          "target": "AEF-LOC-0007"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-049",
+      "source": "AEF-LOC-0018",
+      "type": "REL-CONNECTS",
+      "target": "AEF-LOC-0042",
+      "perspectives": [
+        "external"
+      ],
+      "provenance": [
+        {
+          "perspective": "external",
+          "page": 1,
+          "sourceLabel": "connects",
+          "drawing": 72,
+          "source": "AEF-LOC-0018",
+          "target": "AEF-LOC-0042"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-050",
+      "source": "AEF-LOC-0036",
+      "type": "REL-BUY",
+      "target": "AEF-LOC-0002",
+      "perspectives": [
+        "external"
+      ],
+      "provenance": [
+        {
+          "perspective": "external",
+          "page": 1,
+          "sourceLabel": "buy",
+          "drawing": 76,
+          "source": "AEF-LOC-0036",
+          "target": "AEF-LOC-0002"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-051",
+      "source": "AEF-LOC-0020",
+      "type": "REL-VISIT",
+      "target": "AEF-LOC-0007",
+      "perspectives": [
+        "external"
+      ],
+      "provenance": [
+        {
+          "perspective": "external",
+          "page": 1,
+          "sourceLabel": "visit",
+          "drawing": 80,
+          "source": "AEF-LOC-0020",
+          "target": "AEF-LOC-0007"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-052",
+      "source": "AEF-LOC-0038",
+      "type": "REL-PROVIDE",
+      "target": "AEF-LOC-0015",
+      "perspectives": [
+        "external"
+      ],
+      "provenance": [
+        {
+          "perspective": "external",
+          "page": 1,
+          "sourceLabel": "provide",
+          "drawing": 84,
+          "source": "AEF-LOC-0038",
+          "target": "AEF-LOC-0015"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-053",
+      "source": "AEF-LOC-0037",
+      "type": "REL-MANAGE",
+      "target": "AEF-LOC-0015",
+      "perspectives": [
+        "external"
+      ],
+      "provenance": [
+        {
+          "perspective": "external",
+          "page": 1,
+          "sourceLabel": "manage",
+          "drawing": 88,
+          "source": "AEF-LOC-0037",
+          "target": "AEF-LOC-0015"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-054",
+      "source": "AEF-LOC-0038",
+      "type": "REL-PROVIDE",
+      "target": "AEF-LOC-0007",
+      "perspectives": [
+        "external"
+      ],
+      "provenance": [
+        {
+          "perspective": "external",
+          "page": 1,
+          "sourceLabel": "provide",
+          "drawing": 92,
+          "source": "AEF-LOC-0038",
+          "target": "AEF-LOC-0007"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-055",
+      "source": "AEF-LOC-0037",
+      "type": "REL-PROVIDE",
+      "target": "AEF-LOC-0002",
+      "perspectives": [
+        "external"
+      ],
+      "provenance": [
+        {
+          "perspective": "external",
+          "page": 1,
+          "sourceLabel": "provide",
+          "drawing": 96,
+          "source": "AEF-LOC-0037",
+          "target": "AEF-LOC-0002"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-056",
+      "source": "AEF-LOC-0018",
+      "type": "REL-CONNECTS",
+      "target": "AEF-LOC-0017",
+      "perspectives": [
+        "service"
+      ],
+      "provenance": [
+        {
+          "perspective": "service",
+          "page": 1,
+          "sourceLabel": "connects",
+          "drawing": 48,
+          "source": "AEF-LOC-0018",
+          "target": "AEF-LOC-0017"
+        }
+      ],
+      "active": true
+    },
+    {
+      "id": "DR-057",
+      "source": "AEF-LOC-0018",
+      "type": "REL-TRANSFER",
+      "target": "AEF-LOC-0019",
+      "perspectives": [
+        "value-stream"
+      ],
+      "provenance": [
+        {
+          "perspective": "value-stream",
+          "page": 1,
+          "sourceLabel": "transfer",
+          "drawing": 46,
+          "source": "AEF-LOC-0018",
+          "target": "AEF-LOC-0019"
+        }
+      ],
+      "active": true
+    }
+  ]
+}

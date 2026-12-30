@@ -1,0 +1,32 @@
+{
+  "name": "zeno-app",
+  "version": "0.4.0",
+  "description": "ZENO \u00b7 Architecture Intelligence",
+  "main": "server/index.js",
+  "scripts": {
+    "test": "node --test \"tests/node/*.test.mjs\"",
+    "build": "node scripts/build.mjs",
+    "build:embedded": "node scripts/build-embedded.mjs",
+    "dev": "node scripts/dev.mjs",
+    "start": "node server/index.js",
+    "check": "tsc --noEmit",
+    "test:ui": "node scripts/check-ui.mjs",
+    "migrate": "node --experimental-sqlite --no-warnings scripts/migrate-sqlite.mjs"
+  },
+  "private": true,
+  "dependencies": {
+    "express": "^5.3.0",
+    "mysql2": "^3.27.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "esbuild": "0.25.12",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}

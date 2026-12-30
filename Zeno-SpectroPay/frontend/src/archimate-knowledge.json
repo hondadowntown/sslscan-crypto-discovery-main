@@ -1,0 +1,198 @@
+[
+  {
+    "term": "Model",
+    "category": "Foundations",
+    "definition": "The connected set of architecture elements, relationships and attributes describing the chosen subject.",
+    "example": "SpectroPay has one shared model used by payment, deployment and cryptographic views.",
+    "note": "Changing a shared element updates every view that uses that identity; moving a diagram box changes its presentation."
+  },
+  {
+    "term": "Repository",
+    "category": "Foundations",
+    "definition": "The managed place where architecture models, identities, properties, views and supporting records are kept.",
+    "example": "ZENO stores engagement records in its local SQLite repository; Archi stores a model in its model file or a configured repository workflow.",
+    "note": "A repository is a storage and management concept, not one of the 60 ArchiMate element types. A folder of pictures does not preserve shared element identity."
+  },
+  {
+    "term": "View",
+    "category": "Views & viewpoints",
+    "definition": "A representation of architecture selected to address particular stakeholder concerns.",
+    "example": "A SpectroPay technology deployment view shows the applications and the infrastructure hosting them.",
+    "note": "A view is a perspective on shared model content. It can be presented as a diagram, table or another suitable representation."
+  },
+  {
+    "term": "Viewpoint",
+    "category": "Views & viewpoints",
+    "definition": "The conventions for constructing, using and interpreting views for particular concerns and stakeholders.",
+    "example": "An application cooperation viewpoint guides which application elements and relationships to show.",
+    "note": "A viewpoint defines the approach; a view is a particular result produced using it. A UI tab name alone does not establish a formal viewpoint."
+  },
+  {
+    "term": "Diagram",
+    "category": "Views & viewpoints",
+    "definition": "A graphical presentation using positioned symbols and connections.",
+    "example": "A diagram lays out the payment gateway, payments service and partner integration worker.",
+    "note": "Its coordinates and routing are presentation data. The diagram is one possible presentation of a view."
+  },
+  {
+    "term": "Stakeholder & concern",
+    "category": "Views & viewpoints",
+    "definition": "A stakeholder has an interest in the architecture; a concern is an issue that matters to that stakeholder.",
+    "example": "The operations owner needs to understand certificate renewal dependencies and outage consequences.",
+    "note": "Select the viewpoint around the question the stakeholder needs answered, rather than drawing everything available."
+  },
+  {
+    "term": "Element type & instance",
+    "category": "Reading notation",
+    "definition": "An element type supplies language meaning; an instance is a named architecture concept of that type.",
+    "example": "Application Component is a type; SpectroPay Payments Application is a named element.",
+    "note": "A product name such as firewall does not determine the type. Decide whether the item means hardware, software, behaviour or a service."
+  },
+  {
+    "term": "Symbol & iconic notation",
+    "category": "Reading notation",
+    "definition": "A visual rendering identifies an element through its shape, type-specific icon and label. Iconic notation places a type glyph inside a containing shape.",
+    "example": "A payments application appears with the component glyph; a database engine uses the System Software glyph.",
+    "note": "ZENO uses the same shared iconic renderer for its symbol atlas and architecture canvas. Desktop tools may offer alternate valid shapes or styling."
+  },
+  {
+    "term": "Occurrence & shared identity",
+    "category": "Reading notation",
+    "definition": "An occurrence is one appearance of a shared element in a view.",
+    "example": "EL-PAY can appear in both the payment-flow diagram and the deployment diagram.",
+    "note": "Several boxes can refer to one element. Creating a second model element with the same name does not make it the same identity."
+  },
+  {
+    "term": "Relationship & connection",
+    "category": "Reading notation",
+    "definition": "A relationship expresses model meaning; a connection is its visual presentation between element occurrences.",
+    "example": "A Flow relationship states that payment instructions pass from the payments application to the integration worker.",
+    "note": "Line direction, endpoint decorations and dash patterns communicate meaning. A generic arrow must not replace all relationship types."
+  },
+  {
+    "term": "Source & target",
+    "category": "Reading notation",
+    "definition": "A directed relationship identifies the element at its beginning and the one at its end.",
+    "example": "Serving is drawn from the identity service provider toward its consuming application.",
+    "note": "Composition and Aggregation place the diamond at the whole. Access arrows depend on access mode; Association can be undirected."
+  },
+  {
+    "term": "Layer, category & ACE domain",
+    "category": "Structure",
+    "definition": "ArchiMate 3.2 layers organize architectural concepts. ZENO categories organize its picker; ACE domains organize capture using the worksheet method.",
+    "example": "A Device can be captured in the Networks ACE domain while belonging to ArchiMate Technology.",
+    "note": "Do not equate ACE domain colours with ArchiMate layer colours. ArchiMate 4 changes the language organization and uses domain terminology."
+  },
+  {
+    "term": "Architecture level",
+    "category": "Structure",
+    "definition": "A level of description expresses how abstract or concrete an architectural statement is within the chosen method.",
+    "example": "An analyst may capture a conceptual network requirement before documenting a specific physical network appliance.",
+    "note": "ZENO contextual, conceptual, logical and physical levels belong to its capture method. They are not additional ArchiMate element types or layers."
+  },
+  {
+    "term": "Active structure",
+    "category": "Structure",
+    "definition": "Concepts that can perform behaviour or host the resources used to perform it.",
+    "example": "A business actor, application component or technology resource can participate in behaviour.",
+    "note": "The performer is distinct from what it does. Assignment expresses suitable allocations between structure and behaviour."
+  },
+  {
+    "term": "Behaviour",
+    "category": "Structure",
+    "definition": "Concepts describing activities, services or events rather than the resource carrying them out.",
+    "example": "Payment validation is an Application Function; the payments application is an Application Component.",
+    "note": "Select the behaviour type appropriate to the question and language version, instead of modeling every activity as a component."
+  },
+  {
+    "term": "Passive structure",
+    "category": "Structure",
+    "definition": "Concepts representing information or other things acted on by behaviour.",
+    "example": "A transaction data object is accessed by the payments application.",
+    "note": "Separate business meaning, software data structures and deployed files when those distinctions help the view."
+  },
+  {
+    "term": "Service & interface",
+    "category": "Common distinctions",
+    "definition": "A service is functionality exposed for use; an interface is a point through which it can be accessed.",
+    "example": "Payment initiation is a service; the REST endpoint is its application interface.",
+    "note": "An API gateway runtime, the API interface and the functionality it exposes may be three related concepts."
+  },
+  {
+    "term": "Process & function",
+    "category": "Common distinctions",
+    "definition": "A process emphasizes an ordered result-producing sequence. A function groups behaviour by a purpose or responsibility.",
+    "example": "Refund processing is a process; fraud detection is a function.",
+    "note": "Use the distinction that helps the intended view; avoid inventing sequence when the source only identifies a responsibility."
+  },
+  {
+    "term": "Business Object, Data Object & Artifact",
+    "category": "Common distinctions",
+    "definition": "These describe business information, its application-level structure and its technical deployment representation respectively.",
+    "example": "Payment instruction as a business concept; its JSON data structure; a deployed payment message file.",
+    "note": "A database engine is System Software. A database record is a Data Object. A backup file can be an Artifact."
+  },
+  {
+    "term": "Composition & aggregation",
+    "category": "Common distinctions",
+    "definition": "Both describe whole-part organization, with Composition representing stronger part membership and Aggregation a weaker grouping relationship.",
+    "example": "An application can compose internal parts; a portfolio can aggregate independently existing applications.",
+    "note": "The diamond is attached to the whole. Visual containment alone must not be used to invent a relationship without an explicit modeling decision."
+  },
+  {
+    "term": "Realization & serving",
+    "category": "Common distinctions",
+    "definition": "Realization connects an implementation to an abstraction; Serving connects a functionality provider to a consumer.",
+    "example": "A function realizes a service, and that service serves a consuming process or application.",
+    "note": "The two relationships answer different questions. Verify the endpoint types and read the direction before choosing one."
+  },
+  {
+    "term": "Grouping & collaboration",
+    "category": "Common distinctions",
+    "definition": "Grouping collects related concepts. Collaboration describes active participants working jointly.",
+    "example": "PQC-relevant assets can be a Grouping; a jointly operating infrastructure cluster may be a Technology Collaboration.",
+    "note": "Do not use Collaboration merely because several items appear in the same visual box."
+  },
+  {
+    "term": "AND / OR junction",
+    "category": "Relationships",
+    "definition": "A relationship connector joins relationships of the same type, expressing combined or alternative conditions.",
+    "example": "Two required triggering paths can be combined with an AND junction.",
+    "note": "Junctions are connectors, separate from the 60 elements. ZENO shows their notation in References; creating junctions is not yet supported."
+  },
+  {
+    "term": "Colour & meaning",
+    "category": "Reading notation",
+    "definition": "Layer colours help readers distinguish concepts but do not replace element and relationship semantics.",
+    "example": "Application symbols use the cyan palette in the desktop-compatible reference; logical ACE areas use blue under the worksheet convention.",
+    "note": "Colours and styles can differ between tools or preferences. Use the glyph, type and connection notation to interpret the model."
+  },
+  {
+    "term": "View selection & scope",
+    "category": "Views & viewpoints",
+    "definition": "Scope defines the assessment boundary; view selection chooses which shared records answer a particular concern.",
+    "example": "The engagement covers production payments, while an external connectivity view selects only the relevant boundary-crossing connections.",
+    "note": "Being captured in an ACE canvas does not automatically mean an element belongs in every output view."
+  },
+  {
+    "term": "Evidence & interpretation",
+    "category": "ZENO practice",
+    "definition": "A captured architectural statement should retain its source, uncertainty and subject identity.",
+    "example": "A client diagram declares mutual TLS; technical discovery is needed to verify the negotiated configuration.",
+    "note": "A valid symbol, schema or relationship does not prove that the real environment matches the statement."
+  },
+  {
+    "term": "Exchange format & interoperability",
+    "category": "ZENO practice",
+    "definition": "A model exchange file transfers typed model concepts and view information between supporting tools.",
+    "example": "ZENO exports ArchiMate 3.2 exchange XML for import into Archi.",
+    "note": "An XML schema check tests structure. A real tool import and visual review are needed to assess the rendered result; layout can vary across tools."
+  },
+  {
+    "term": "Language version",
+    "category": "ZENO practice",
+    "definition": "The language version determines available concepts, relationship rules and interpretation.",
+    "example": "This project currently captures the ArchiMate 3.2 set of 60 elements. ArchiMate 4 is a newer published standard.",
+    "note": "The latest publication and the language supported by an installed desktop tool can differ. Version the model explicitly before planning a migration."
+  }
+]

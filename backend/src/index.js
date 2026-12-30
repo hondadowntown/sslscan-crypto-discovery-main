@@ -6,6 +6,7 @@ import cors from 'cors';
 import express from 'express';
 import apiRoutes from './routes/api.js';
 import workerRoutes from './routes/worker.js';
+import spectropayRoutes, { SPECTROPAY_DIR } from './routes/spectropay.js';
 import { ensureSchema } from './db.js';
 import { globalErrorHandler } from './services/httpErrors.js';
 import { startScheduleRunner } from './services/scheduleRunner.js';
@@ -27,6 +28,8 @@ app.use(
     ],
   })
 );
+// Before the JSON parser below: SpectroPay reads its own, larger request bodies.
+app.use(['/api/sp', '/zeno/api/sp', '/zeno2/api/sp', '/ssl/api/sp'], spectropayRoutes);
 app.use(express.json({ limit: '15mb' }));
 
 // Section 28: Strict HTTP Security Headers (Encryption-in-Transit / CSP / Anti-Clickjacking)
@@ -42,6 +45,9 @@ app.use((_req, res, next) => {
 // Support root (/api/...), cPanel subpaths (/zeno/api/..., /zeno2/api/...), and stripped Passenger base path (/...)
 app.use(['/api/worker', '/zeno/api/worker', '/zeno2/api/worker', '/ssl/api/worker', '/worker'], workerRoutes);
 app.use(['/api', '/zeno/api', '/zeno2/api', '/ssl/api'], apiRoutes);
+
+// The SpectroPay page, when built for this app (npm run build:embedded in Zeno-SpectroPay).
+app.use('/app', express.static(path.join(SPECTROPAY_DIR, 'frontend/dist-app')));
 
 const frontendDist = path.resolve(__dirname, '../../frontend/dist');
 if (fs.existsSync(frontendDist)) {

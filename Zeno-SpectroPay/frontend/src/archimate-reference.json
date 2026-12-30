@@ -1,0 +1,1144 @@
+[
+  {
+    "type": "BusinessActor",
+    "category": "Business",
+    "description": "An identifiable person, team or organization performing business behaviour.",
+    "examples": [
+      "Merchant",
+      "Customer",
+      "Payments operations team",
+      "Partner bank",
+      "Cloud provider",
+      "Fraud analyst"
+    ],
+    "tip": "Use Business Role for the responsibility that an actor takes on.",
+    "useCases": [
+      "Understand business impact and service ownership.",
+      "Trace operational dependencies in a stakeholder workshop.",
+      "Separate responsibilities, business behaviour and information."
+    ]
+  },
+  {
+    "type": "BusinessRole",
+    "category": "Business",
+    "description": "A responsibility or part played by an actor.",
+    "examples": [
+      "Payment approver",
+      "Data owner",
+      "Service owner",
+      "Customer support agent",
+      "Risk assessor",
+      "Certificate custodian"
+    ],
+    "tip": "A person or team can perform several roles. Keep the role separate from the actor.",
+    "useCases": [
+      "Understand business impact and service ownership.",
+      "Trace operational dependencies in a stakeholder workshop.",
+      "Separate responsibilities, business behaviour and information."
+    ]
+  },
+  {
+    "type": "BusinessCollaboration",
+    "category": "Business",
+    "description": "Business actors or roles working together as a collective.",
+    "examples": [
+      "Bank and fintech settlement partnership",
+      "Incident response team across departments",
+      "Joint fraud investigation",
+      "Architecture review committee",
+      "Supplier governance forum"
+    ],
+    "tip": "Use when joint behaviour matters, rather than merely collecting related teams.",
+    "useCases": [
+      "Understand business impact and service ownership.",
+      "Trace operational dependencies in a stakeholder workshop.",
+      "Separate responsibilities, business behaviour and information."
+    ]
+  },
+  {
+    "type": "BusinessInterface",
+    "category": "Business",
+    "description": "A channel through which a business service is offered.",
+    "examples": [
+      "Customer service desk",
+      "Merchant support hotline",
+      "Bank branch counter",
+      "Partner onboarding desk",
+      "Relationship manager channel"
+    ],
+    "tip": "A technical API endpoint is usually an Application Interface.",
+    "useCases": [
+      "Understand business impact and service ownership.",
+      "Trace operational dependencies in a stakeholder workshop.",
+      "Separate responsibilities, business behaviour and information."
+    ]
+  },
+  {
+    "type": "BusinessProcess",
+    "category": "Business",
+    "description": "A sequence of business activities leading to an outcome.",
+    "examples": [
+      "Merchant onboarding",
+      "Payment authorization",
+      "Refund processing",
+      "Customer due diligence",
+      "Incident handling",
+      "Certificate renewal approval"
+    ],
+    "tip": "Describe the business workflow. Software execution belongs to Application Process.",
+    "useCases": [
+      "Understand business impact and service ownership.",
+      "Trace operational dependencies in a stakeholder workshop.",
+      "Separate responsibilities, business behaviour and information."
+    ]
+  },
+  {
+    "type": "BusinessFunction",
+    "category": "Business",
+    "description": "An enduring grouping of business behaviour by purpose or expertise.",
+    "examples": [
+      "Fraud management",
+      "Treasury operations",
+      "Customer support",
+      "Risk management",
+      "Compliance monitoring",
+      "Supplier management"
+    ],
+    "tip": "Choose Process when activity order and a defined result are the focus.",
+    "useCases": [
+      "Understand business impact and service ownership.",
+      "Trace operational dependencies in a stakeholder workshop.",
+      "Separate responsibilities, business behaviour and information."
+    ]
+  },
+  {
+    "type": "BusinessInteraction",
+    "category": "Business",
+    "description": "Business behaviour performed jointly by multiple participants.",
+    "examples": [
+      "Merchant and bank settlement reconciliation",
+      "Joint dispute resolution",
+      "Customer identity verification interview",
+      "Cross-team incident triage",
+      "Contract negotiation"
+    ],
+    "tip": "The joint interaction is behaviour; the participating group is a Business Collaboration.",
+    "useCases": [
+      "Understand business impact and service ownership.",
+      "Trace operational dependencies in a stakeholder workshop.",
+      "Separate responsibilities, business behaviour and information."
+    ]
+  },
+  {
+    "type": "BusinessEvent",
+    "category": "Business",
+    "description": "A business-relevant change that can trigger or result from behaviour.",
+    "examples": [
+      "Payment received",
+      "Merchant approved",
+      "Dispute raised",
+      "Customer account closed",
+      "Settlement window opened",
+      "Policy exception approved"
+    ],
+    "tip": "A technical timeout or system failure belongs to Application Event or Technology Event.",
+    "useCases": [
+      "Understand business impact and service ownership.",
+      "Trace operational dependencies in a stakeholder workshop.",
+      "Separate responsibilities, business behaviour and information."
+    ]
+  },
+  {
+    "type": "BusinessService",
+    "category": "Business",
+    "description": "A business outcome offered to a customer or another participant.",
+    "examples": [
+      "Merchant payment acceptance",
+      "Wallet service",
+      "Refund service",
+      "Customer onboarding service",
+      "Settlement service",
+      "Account statement service"
+    ],
+    "tip": "Model the service offered to its consumer, rather than the internal steps that deliver it.",
+    "useCases": [
+      "Understand business impact and service ownership.",
+      "Trace operational dependencies in a stakeholder workshop.",
+      "Separate responsibilities, business behaviour and information."
+    ]
+  },
+  {
+    "type": "BusinessObject",
+    "category": "Business",
+    "description": "A business concept or information item independent of its software form.",
+    "examples": [
+      "Payment instruction",
+      "Merchant agreement",
+      "Customer identity",
+      "Settlement obligation",
+      "Risk assessment",
+      "Certificate ownership record"
+    ],
+    "tip": "Use Data Object for an application-level information structure and Artifact for a deployed file.",
+    "useCases": [
+      "Understand business impact and service ownership.",
+      "Trace operational dependencies in a stakeholder workshop.",
+      "Separate responsibilities, business behaviour and information."
+    ]
+  },
+  {
+    "type": "Contract",
+    "category": "Business",
+    "description": "An agreement stating rights, obligations or service terms.",
+    "examples": [
+      "Merchant acquiring agreement",
+      "Cloud hosting contract",
+      "Payment processing SLA",
+      "Data sharing agreement",
+      "Supplier support contract",
+      "Bank API participation agreement"
+    ],
+    "tip": "A Contract is the agreement content. A PDF copy can be a Representation or deployed Artifact.",
+    "useCases": [
+      "Understand business impact and service ownership.",
+      "Trace operational dependencies in a stakeholder workshop.",
+      "Separate responsibilities, business behaviour and information."
+    ]
+  },
+  {
+    "type": "Representation",
+    "category": "Business",
+    "description": "A form in which business information is presented or perceived.",
+    "examples": [
+      "PDF account statement",
+      "Printed merchant agreement",
+      "Customer identity document scan",
+      "Invoice screen",
+      "Risk assessment report",
+      "Payment receipt"
+    ],
+    "tip": "A human-readable presentation differs from the underlying Business Object and software Data Object.",
+    "useCases": [
+      "Understand business impact and service ownership.",
+      "Trace operational dependencies in a stakeholder workshop.",
+      "Separate responsibilities, business behaviour and information."
+    ]
+  },
+  {
+    "type": "Product",
+    "category": "Business",
+    "description": "An offering bundling services or other items under commercial terms.",
+    "examples": [
+      "Merchant acquiring package",
+      "Premium wallet subscription",
+      "Business banking bundle",
+      "Payment gateway subscription",
+      "Fraud protection add-on"
+    ],
+    "tip": "Model the customer offering, not the application that implements it.",
+    "useCases": [
+      "Understand business impact and service ownership.",
+      "Trace operational dependencies in a stakeholder workshop.",
+      "Separate responsibilities, business behaviour and information."
+    ]
+  },
+  {
+    "type": "ApplicationComponent",
+    "category": "Application",
+    "description": "A modular software unit with a defined boundary and behaviour.",
+    "examples": [
+      "Payments application",
+      "Merchant portal",
+      "Mobile wallet app",
+      "Fraud decision engine",
+      "Core banking application",
+      "Certificate lifecycle management application"
+    ],
+    "tip": "An operating system, firewall runtime or database engine is usually System Software. A firewall management portal can be an Application Component.",
+    "useCases": [
+      "Map dependencies between applications and exposed interfaces.",
+      "Trace information handled by software and its consumers.",
+      "Scope application-level discovery and validation questions."
+    ]
+  },
+  {
+    "type": "ApplicationCollaboration",
+    "category": "Application",
+    "description": "Application components working jointly as a software collective.",
+    "examples": [
+      "Payment orchestration collaboration",
+      "Identity federation applications",
+      "Fraud and payments integration",
+      "Customer notification application cluster",
+      "Bank integration application pair"
+    ],
+    "tip": "Use when collective application behaviour matters. Infrastructure clustering may instead be Technology Collaboration.",
+    "useCases": [
+      "Map dependencies between applications and exposed interfaces.",
+      "Trace information handled by software and its consumers.",
+      "Scope application-level discovery and validation questions."
+    ]
+  },
+  {
+    "type": "ApplicationInterface",
+    "category": "Application",
+    "description": "A technical access point exposing application services.",
+    "examples": [
+      "REST payments API",
+      "Merchant portal UI",
+      "Open banking API",
+      "Webhook endpoint",
+      "GraphQL gateway endpoint",
+      "Certificate management API"
+    ],
+    "tip": "An API gateway product can be a component or infrastructure software; its exposed API is the interface.",
+    "useCases": [
+      "Map dependencies between applications and exposed interfaces.",
+      "Trace information handled by software and its consumers.",
+      "Scope application-level discovery and validation questions."
+    ]
+  },
+  {
+    "type": "ApplicationFunction",
+    "category": "Application",
+    "description": "A grouping of automated behaviour by purpose.",
+    "examples": [
+      "Token generation",
+      "Payment validation",
+      "Fraud scoring",
+      "Customer profile management",
+      "Digital signature verification",
+      "Certificate expiry checking"
+    ],
+    "tip": "A Function describes behaviour. The executing software is a separate component.",
+    "useCases": [
+      "Map dependencies between applications and exposed interfaces.",
+      "Trace information handled by software and its consumers.",
+      "Scope application-level discovery and validation questions."
+    ]
+  },
+  {
+    "type": "ApplicationInteraction",
+    "category": "Application",
+    "description": "Software behaviour performed jointly by collaborating applications.",
+    "examples": [
+      "Payment and ledger coordination",
+      "Federated sign-in exchange",
+      "Fraud screening handshake",
+      "Bank submission acknowledgement",
+      "Cross-application reconciliation"
+    ],
+    "tip": "A transmitted payload is a Data Object; the exchange behaviour is an interaction.",
+    "useCases": [
+      "Map dependencies between applications and exposed interfaces.",
+      "Trace information handled by software and its consumers.",
+      "Scope application-level discovery and validation questions."
+    ]
+  },
+  {
+    "type": "ApplicationProcess",
+    "category": "Application",
+    "description": "A sequence of automated application steps producing a result.",
+    "examples": [
+      "Payment execution workflow",
+      "Automated refund workflow",
+      "Identity provisioning workflow",
+      "Transaction reconciliation pipeline",
+      "Certificate issuance workflow",
+      "Batch settlement processing"
+    ],
+    "tip": "Use Business Process for the organizational workflow and Technology Process for infrastructure execution.",
+    "useCases": [
+      "Map dependencies between applications and exposed interfaces.",
+      "Trace information handled by software and its consumers.",
+      "Scope application-level discovery and validation questions."
+    ]
+  },
+  {
+    "type": "ApplicationEvent",
+    "category": "Application",
+    "description": "An application-level state change or signal.",
+    "examples": [
+      "Payment request accepted",
+      "Fraud alert generated",
+      "Webhook received",
+      "Customer profile updated",
+      "Application job failed",
+      "Signature validation failed"
+    ],
+    "tip": "Choose Technology Event for infrastructure states such as an unavailable node or expired runtime certificate.",
+    "useCases": [
+      "Map dependencies between applications and exposed interfaces.",
+      "Trace information handled by software and its consumers.",
+      "Scope application-level discovery and validation questions."
+    ]
+  },
+  {
+    "type": "ApplicationService",
+    "category": "Application",
+    "description": "Automated functionality exposed for use by another participant.",
+    "examples": [
+      "Payment initiation service",
+      "Account lookup service",
+      "Fraud decision service",
+      "Tokenization service",
+      "Customer authentication service",
+      "Certificate validation service"
+    ],
+    "tip": "An Application Interface is the access point. The Application Service is the offered functionality.",
+    "useCases": [
+      "Map dependencies between applications and exposed interfaces.",
+      "Trace information handled by software and its consumers.",
+      "Scope application-level discovery and validation questions."
+    ]
+  },
+  {
+    "type": "DataObject",
+    "category": "Application",
+    "description": "A structured item of information processed by applications.",
+    "examples": [
+      "Payment JSON payload",
+      "Customer record",
+      "Transaction entity",
+      "Certificate metadata record",
+      "Cryptographic key reference",
+      "Merchant profile document"
+    ],
+    "tip": "Database engines are System Software; physical files are Artifacts. A database schema may be a Data Object when its information structure is the concern.",
+    "useCases": [
+      "Trace sensitive data structures through application dependencies.",
+      "Record the information relevant to confidentiality and retention analysis.",
+      "Separate an application record from its database engine or storage file."
+    ]
+  },
+  {
+    "type": "Node",
+    "category": "Technology",
+    "description": "A deployment or execution resource, often described as a combined environment.",
+    "examples": [
+      "Application hosting node",
+      "Database hosting node",
+      "Kubernetes worker node",
+      "Virtual machine execution environment",
+      "HSM execution environment",
+      "Firewall deployment node"
+    ],
+    "tip": "Use Device for the hardware, System Software for the runtime, and Node when the combined deployment resource is the focus.",
+    "useCases": [
+      "Identify infrastructure dependencies and execution boundaries.",
+      "Justify discovery locations and required technical evidence.",
+      "Trace cryptography to the runtime, resource or service using it."
+    ]
+  },
+  {
+    "type": "Device",
+    "category": "Technology",
+    "description": "Physical IT hardware used to execute software or store deployed artifacts.",
+    "examples": [
+      "Physical firewall appliance",
+      "Network router",
+      "Network switch",
+      "Hardware security module",
+      "Physical server",
+      "Storage appliance",
+      "Wireless access point",
+      "Load balancer appliance"
+    ],
+    "tip": "A virtual firewall runtime is usually System Software. A managed firewall offering can be Technology Service.",
+    "useCases": [
+      "Inventory physical firewall appliances, HSMs and other IT hardware.",
+      "Separate appliance hardware from its firmware and exposed service.",
+      "Record device ownership, placement and discovery access constraints."
+    ]
+  },
+  {
+    "type": "SystemSoftware",
+    "category": "Technology",
+    "description": "Infrastructure software providing an environment for applications or data.",
+    "examples": [
+      "Linux operating system",
+      "PostgreSQL database engine",
+      "Kubernetes runtime",
+      "NGINX reverse proxy runtime",
+      "Virtual firewall software",
+      "Firewall operating system",
+      "Hypervisor",
+      "Message broker runtime"
+    ],
+    "tip": "A firewall appliance is Device. Model a business application separately as Application Component.",
+    "useCases": [
+      "Identify database engines, operating systems and firewall runtimes.",
+      "Trace runtime versions and configuration relevant to cryptography.",
+      "Distinguish an infrastructure runtime from a business application."
+    ]
+  },
+  {
+    "type": "TechnologyCollaboration",
+    "category": "Technology",
+    "description": "Infrastructure resources acting together to deliver collective behaviour.",
+    "examples": [
+      "Firewall high-availability pair",
+      "Database replication cluster",
+      "HSM cluster",
+      "Kubernetes control plane collaboration",
+      "Load balancer cluster",
+      "Redundant router pair"
+    ],
+    "tip": "Group membership alone can be Grouping. Collaboration emphasizes resources working jointly.",
+    "useCases": [
+      "Identify infrastructure dependencies and execution boundaries.",
+      "Justify discovery locations and required technical evidence.",
+      "Trace cryptography to the runtime, resource or service using it."
+    ]
+  },
+  {
+    "type": "TechnologyInterface",
+    "category": "Technology",
+    "description": "A point of access to infrastructure functionality.",
+    "examples": [
+      "Database listener endpoint",
+      "TLS listener",
+      "VPN tunnel endpoint",
+      "Firewall administration interface",
+      "SSH management endpoint",
+      "PKCS11 HSM interface",
+      "Kubernetes control API"
+    ],
+    "tip": "A customer-facing business API is generally an Application Interface. Choose the interface according to the service it exposes.",
+    "useCases": [
+      "Identify infrastructure dependencies and execution boundaries.",
+      "Justify discovery locations and required technical evidence.",
+      "Trace cryptography to the runtime, resource or service using it."
+    ]
+  },
+  {
+    "type": "Path",
+    "category": "Technology",
+    "description": "A connection linking technology resources.",
+    "examples": [
+      "Private service connection",
+      "VPN path",
+      "Dedicated interconnect path",
+      "Database connection path",
+      "Firewall-to-application path",
+      "Bank connectivity path"
+    ],
+    "tip": "Use Communication Network for the wider network structure. A Path describes a connection between resources.",
+    "useCases": [
+      "Trace the connectivity between two infrastructure resources.",
+      "Identify where to verify declared protocols and peer authentication.",
+      "Map external partner links without mistaking the link for a whole network."
+    ]
+  },
+  {
+    "type": "CommunicationNetwork",
+    "category": "Technology",
+    "description": "A network arrangement enabling communication between technology resources.",
+    "examples": [
+      "Production VPC network",
+      "Corporate LAN",
+      "DMZ network",
+      "Partner extranet",
+      "Management network",
+      "WAN",
+      "Service network",
+      "Firewall-protected network segment"
+    ],
+    "tip": "The firewall hardware is Device; firewall software is System Software. The network is Communication Network, even when a firewall protects it.",
+    "useCases": [
+      "Scope VPCs, LANs and network segments from a client network diagram.",
+      "Understand trust boundaries and coverage gaps before sensor placement.",
+      "Distinguish a network from the firewalls and paths associated with it."
+    ]
+  },
+  {
+    "type": "TechnologyFunction",
+    "category": "Technology",
+    "description": "A grouping of infrastructure behaviour by technical purpose.",
+    "examples": [
+      "Firewall packet filtering",
+      "TLS termination",
+      "Routing",
+      "Load balancing",
+      "Key generation",
+      "Backup management",
+      "Database replication",
+      "Intrusion detection"
+    ],
+    "tip": "Use Technology Service when describing the functionality exposed to a consumer, rather than internal behaviour.",
+    "useCases": [
+      "Identify infrastructure dependencies and execution boundaries.",
+      "Justify discovery locations and required technical evidence.",
+      "Trace cryptography to the runtime, resource or service using it."
+    ]
+  },
+  {
+    "type": "TechnologyProcess",
+    "category": "Technology",
+    "description": "A sequence of infrastructure activities producing a technical result.",
+    "examples": [
+      "Firewall rule deployment workflow",
+      "Backup and restore workflow",
+      "Certificate rotation job",
+      "VM provisioning workflow",
+      "Database failover procedure",
+      "Infrastructure patch rollout"
+    ],
+    "tip": "A migration project is Work Package; repeatable technical execution is Technology Process.",
+    "useCases": [
+      "Identify infrastructure dependencies and execution boundaries.",
+      "Justify discovery locations and required technical evidence.",
+      "Trace cryptography to the runtime, resource or service using it."
+    ]
+  },
+  {
+    "type": "TechnologyInteraction",
+    "category": "Technology",
+    "description": "Infrastructure behaviour performed jointly by technology resources.",
+    "examples": [
+      "Firewall cluster state synchronization",
+      "Database replication exchange",
+      "TLS handshake between endpoints",
+      "HSM quorum signing interaction",
+      "Router failover coordination"
+    ],
+    "tip": "An infrastructure interaction is behaviour. A network path or packet payload represents something different.",
+    "useCases": [
+      "Identify infrastructure dependencies and execution boundaries.",
+      "Justify discovery locations and required technical evidence.",
+      "Trace cryptography to the runtime, resource or service using it."
+    ]
+  },
+  {
+    "type": "TechnologyEvent",
+    "category": "Technology",
+    "description": "An infrastructure state change or technical signal.",
+    "examples": [
+      "Firewall failover event",
+      "Certificate expired",
+      "Node unavailable",
+      "Database replica lag threshold exceeded",
+      "HSM key rotation completed",
+      "TLS connection failure",
+      "Backup completed"
+    ],
+    "tip": "A business consequence can be a separate Business Event. Do not collapse every layer into one event.",
+    "useCases": [
+      "Identify infrastructure dependencies and execution boundaries.",
+      "Justify discovery locations and required technical evidence.",
+      "Trace cryptography to the runtime, resource or service using it."
+    ]
+  },
+  {
+    "type": "TechnologyService",
+    "category": "Technology",
+    "description": "Infrastructure functionality offered for use by a consumer.",
+    "examples": [
+      "Managed firewall service",
+      "Database hosting service",
+      "TLS termination service",
+      "Key management service",
+      "Container hosting service",
+      "Network connectivity service",
+      "Backup service",
+      "DNS resolution service"
+    ],
+    "tip": "A cloud firewall offering is commonly modeled here. Model its underlying resources separately when they are in scope.",
+    "useCases": [
+      "Identify infrastructure dependencies and execution boundaries.",
+      "Justify discovery locations and required technical evidence.",
+      "Trace cryptography to the runtime, resource or service using it."
+    ]
+  },
+  {
+    "type": "Artifact",
+    "category": "Technology",
+    "description": "A deployed technical file or data item.",
+    "examples": [
+      "Firewall configuration file",
+      "Firewall rule export",
+      "TLS certificate PEM file",
+      "Public key file",
+      "Container image",
+      "Application binary",
+      "Database backup file",
+      "Infrastructure deployment manifest"
+    ],
+    "tip": "A managed cryptographic key need not be a literal file. Distinguish key metadata, key material and the service managing it.",
+    "useCases": [
+      "Connect certificate files, binaries and configuration to deployment resources.",
+      "Link file or build evidence to its owning application or infrastructure.",
+      "Distinguish a deployed file from the business information it represents."
+    ]
+  },
+  {
+    "type": "Equipment",
+    "category": "Physical",
+    "description": "Physical machinery or instruments used in operational activities.",
+    "examples": [
+      "Cooling equipment",
+      "Diesel generator",
+      "Conveyor system",
+      "Industrial robot",
+      "Payment card manufacturing machine",
+      "Uninterruptible power equipment"
+    ],
+    "tip": "IT computing hardware is usually Device. Equipment concerns operational physical machinery.",
+    "useCases": [
+      "Understand site, power, machinery and material dependencies.",
+      "Scope physical resilience and recovery dependencies.",
+      "Separate physical structures from IT equipment and location labels."
+    ]
+  },
+  {
+    "type": "Facility",
+    "category": "Physical",
+    "description": "A physical structure or setting hosting equipment or activity.",
+    "examples": [
+      "Data centre building",
+      "Bank branch facility",
+      "Office building",
+      "Disaster recovery site building",
+      "Warehouse",
+      "Secure equipment room"
+    ],
+    "tip": "Location describes where something is; Facility describes the physical structure itself.",
+    "useCases": [
+      "Understand site, power, machinery and material dependencies.",
+      "Scope physical resilience and recovery dependencies.",
+      "Separate physical structures from IT equipment and location labels."
+    ]
+  },
+  {
+    "type": "DistributionNetwork",
+    "category": "Physical",
+    "description": "A physical arrangement transporting material or energy.",
+    "examples": [
+      "Electrical distribution network",
+      "Cooling water pipe network",
+      "Fuel distribution network",
+      "Cash logistics distribution network",
+      "District heating network"
+    ],
+    "tip": "For data communications use Communication Network. This type concerns physical material or energy distribution.",
+    "useCases": [
+      "Understand site, power, machinery and material dependencies.",
+      "Scope physical resilience and recovery dependencies.",
+      "Separate physical structures from IT equipment and location labels."
+    ]
+  },
+  {
+    "type": "Material",
+    "category": "Physical",
+    "description": "Physical substance or tangible matter used or produced.",
+    "examples": [
+      "Payment card plastic stock",
+      "Paper statement stock",
+      "Fuel",
+      "Cooling water",
+      "Cash as physical material",
+      "Packaging material"
+    ],
+    "tip": "Digital records and financial account balances are not Material merely because they have value.",
+    "useCases": [
+      "Understand site, power, machinery and material dependencies.",
+      "Scope physical resilience and recovery dependencies.",
+      "Separate physical structures from IT equipment and location labels."
+    ]
+  },
+  {
+    "type": "Stakeholder",
+    "category": "Motivation",
+    "description": "A party whose interests or concerns matter to the architecture.",
+    "examples": [
+      "CISO stakeholder",
+      "Merchant community",
+      "Payments regulator",
+      "Operations leadership",
+      "Data protection officer",
+      "Board risk committee"
+    ],
+    "tip": "A stakeholder perspective and an operational Business Actor can refer to the same party in different modeling roles.",
+    "useCases": [
+      "Record the reasons and desired results behind architecture decisions.",
+      "Keep stakeholder concerns linked to requirements and constraints.",
+      "Explain why an identified dependency matters to the engagement."
+    ]
+  },
+  {
+    "type": "Driver",
+    "category": "Motivation",
+    "description": "An internal or external condition motivating change.",
+    "examples": [
+      "Quantum computing threat",
+      "Regulatory expectations",
+      "Rising fraud losses",
+      "Customer growth",
+      "Supplier end of support",
+      "Operational cost pressure"
+    ],
+    "tip": "A Driver motivates action; a Goal states the desired result.",
+    "useCases": [
+      "Record the reasons and desired results behind architecture decisions.",
+      "Keep stakeholder concerns linked to requirements and constraints.",
+      "Explain why an identified dependency matters to the engagement."
+    ]
+  },
+  {
+    "type": "Assessment",
+    "category": "Motivation",
+    "description": "A judgment about a situation, concern or driver.",
+    "examples": [
+      "RSA exposure assessment",
+      "Firewall rule complexity assessment",
+      "Certificate inventory completeness finding",
+      "Supplier readiness assessment",
+      "Resilience gap assessment",
+      "Migration feasibility assessment"
+    ],
+    "tip": "An assessment records an interpretation. Keep supporting evidence and uncertainty distinguishable.",
+    "useCases": [
+      "Record the reasons and desired results behind architecture decisions.",
+      "Keep stakeholder concerns linked to requirements and constraints.",
+      "Explain why an identified dependency matters to the engagement."
+    ]
+  },
+  {
+    "type": "Goal",
+    "category": "Motivation",
+    "description": "A desired direction or end condition.",
+    "examples": [
+      "Reduce cryptographic exposure",
+      "Improve payment availability",
+      "Increase inventory completeness",
+      "Reduce fraud losses",
+      "Improve supplier assurance",
+      "Strengthen data confidentiality"
+    ],
+    "tip": "An Outcome describes an achieved or intended result with more concrete substance.",
+    "useCases": [
+      "Record the reasons and desired results behind architecture decisions.",
+      "Keep stakeholder concerns linked to requirements and constraints.",
+      "Explain why an identified dependency matters to the engagement."
+    ]
+  },
+  {
+    "type": "Outcome",
+    "category": "Motivation",
+    "description": "An end result or effect associated with behaviour or change.",
+    "examples": [
+      "Critical payment flows use approved cryptography",
+      "Merchant onboarding time reduced",
+      "Certificate ownership confirmed",
+      "Recovery objectives achieved",
+      "Supplier evidence collected"
+    ],
+    "tip": "Use measures and acceptance criteria as attributes when needed. An outcome is not the project delivering it.",
+    "useCases": [
+      "Record the reasons and desired results behind architecture decisions.",
+      "Keep stakeholder concerns linked to requirements and constraints.",
+      "Explain why an identified dependency matters to the engagement."
+    ]
+  },
+  {
+    "type": "Principle",
+    "category": "Motivation",
+    "description": "A general rule guiding architecture decisions.",
+    "examples": [
+      "Least privilege",
+      "Capture once reuse across views",
+      "Encryption by design",
+      "Separation of duties",
+      "Prefer interoperable standards",
+      "Minimize retained sensitive data"
+    ],
+    "tip": "A Principle guides decisions. A Requirement describes a specific needed property.",
+    "useCases": [
+      "Record the reasons and desired results behind architecture decisions.",
+      "Keep stakeholder concerns linked to requirements and constraints.",
+      "Explain why an identified dependency matters to the engagement."
+    ]
+  },
+  {
+    "type": "Requirement",
+    "category": "Motivation",
+    "description": "A statement of a property the solution must satisfy.",
+    "examples": [
+      "Firewall changes must be logged",
+      "Payment APIs must authenticate peers",
+      "Certificate expiry must be monitored",
+      "Key ownership must be recorded",
+      "Inventory exports must preserve asset identity",
+      "Recovery must meet agreed objectives"
+    ],
+    "tip": "Examples are illustrative project requirements, not claims that a regulator mandates these exact words.",
+    "useCases": [
+      "Record the reasons and desired results behind architecture decisions.",
+      "Keep stakeholder concerns linked to requirements and constraints.",
+      "Explain why an identified dependency matters to the engagement."
+    ]
+  },
+  {
+    "type": "Constraint",
+    "category": "Motivation",
+    "description": "A restriction limiting design or implementation choices.",
+    "examples": [
+      "No public database endpoint",
+      "Maintenance limited to approved windows",
+      "Legacy partner supports fixed protocol",
+      "Data must stay within an approved region",
+      "Budget ceiling",
+      "On-premises deployment required"
+    ],
+    "tip": "A Constraint limits choices. Record its actual source and applicability before treating it as mandatory.",
+    "useCases": [
+      "Record the reasons and desired results behind architecture decisions.",
+      "Keep stakeholder concerns linked to requirements and constraints.",
+      "Explain why an identified dependency matters to the engagement."
+    ]
+  },
+  {
+    "type": "Meaning",
+    "category": "Motivation",
+    "description": "An interpretation attached to information or a concept.",
+    "examples": [
+      "Meaning of approved payment",
+      "Meaning of critical asset",
+      "Interpretation of confirmed evidence",
+      "Definition of production boundary",
+      "Interpretation of key ownership"
+    ],
+    "tip": "Use Meaning to clarify interpretation, rather than to hold the information item itself.",
+    "useCases": [
+      "Record the reasons and desired results behind architecture decisions.",
+      "Keep stakeholder concerns linked to requirements and constraints.",
+      "Explain why an identified dependency matters to the engagement."
+    ]
+  },
+  {
+    "type": "Value",
+    "category": "Motivation",
+    "description": "The benefit or importance attributed by a stakeholder.",
+    "examples": [
+      "Customer trust",
+      "Payment reliability",
+      "Confidentiality benefit",
+      "Merchant convenience",
+      "Lower operating cost",
+      "Regulatory confidence"
+    ],
+    "tip": "Value is stakeholder-relative. It is not automatically a numeric financial asset valuation.",
+    "useCases": [
+      "Record the reasons and desired results behind architecture decisions.",
+      "Keep stakeholder concerns linked to requirements and constraints.",
+      "Explain why an identified dependency matters to the engagement."
+    ]
+  },
+  {
+    "type": "Resource",
+    "category": "Strategy",
+    "description": "An asset an organization controls or can draw upon strategically.",
+    "examples": [
+      "Payments engineering expertise",
+      "Cryptographic engineering expertise",
+      "Customer trust resource",
+      "Cloud operating capacity",
+      "Partner network",
+      "Security operations workforce"
+    ],
+    "tip": "Model a concrete system as an application or technology element when its implementation is the concern.",
+    "useCases": [
+      "Relate investment priorities to organizational abilities.",
+      "Compare approaches before selecting implementation work.",
+      "Explain how resources contribute to customer or stakeholder value."
+    ]
+  },
+  {
+    "type": "Capability",
+    "category": "Strategy",
+    "description": "An ability that an organization or system possesses.",
+    "examples": [
+      "Payment processing capability",
+      "Crypto-agility capability",
+      "Key management capability",
+      "Fraud detection capability",
+      "Architecture discovery capability",
+      "Supplier assurance capability"
+    ],
+    "tip": "A capability describes what can be done, independently of a particular process or product.",
+    "useCases": [
+      "Relate investment priorities to organizational abilities.",
+      "Compare approaches before selecting implementation work.",
+      "Explain how resources contribute to customer or stakeholder value."
+    ]
+  },
+  {
+    "type": "CourseOfAction",
+    "category": "Strategy",
+    "description": "A strategic approach for arranging resources and capabilities.",
+    "examples": [
+      "Prioritize long-lived sensitive data",
+      "Adopt managed key services",
+      "Use phased cryptographic migration",
+      "Consolidate certificate management",
+      "Introduce supplier assurance",
+      "Standardize discovery evidence"
+    ],
+    "tip": "A Course of Action sets the approach. A Work Package defines a bounded piece of implementation work.",
+    "useCases": [
+      "Relate investment priorities to organizational abilities.",
+      "Compare approaches before selecting implementation work.",
+      "Explain how resources contribute to customer or stakeholder value."
+    ]
+  },
+  {
+    "type": "ValueStream",
+    "category": "Strategy",
+    "description": "Stages through which value is created for a stakeholder.",
+    "examples": [
+      "Merchant-to-settlement value stream",
+      "Customer onboarding value stream",
+      "Dispute-to-resolution value stream",
+      "Threat-to-treatment value stream",
+      "Evidence-to-assurance value stream"
+    ],
+    "tip": "Use Business Process for operational workflow detail. A Value Stream emphasizes successive value creation.",
+    "useCases": [
+      "Relate investment priorities to organizational abilities.",
+      "Compare approaches before selecting implementation work.",
+      "Explain how resources contribute to customer or stakeholder value."
+    ]
+  },
+  {
+    "type": "WorkPackage",
+    "category": "Implementation & migration",
+    "description": "A bounded set of implementation activities with a result and timeframe.",
+    "examples": [
+      "Firewall modernization pilot",
+      "Payment TLS migration wave",
+      "Certificate inventory rollout",
+      "Partner readiness assessment project",
+      "ZENO MVP delivery",
+      "Key management integration project"
+    ],
+    "tip": "Ongoing operations are usually processes or functions. A Work Package has implementation boundaries.",
+    "useCases": [
+      "Describe bounded migration work, outputs and milestones.",
+      "Compare baseline, transition and target architecture states.",
+      "Identify the architecture differences a treatment plan must address."
+    ]
+  },
+  {
+    "type": "Deliverable",
+    "category": "Implementation & migration",
+    "description": "A defined output produced by implementation work.",
+    "examples": [
+      "Approved firewall baseline",
+      "Validated architecture model",
+      "Cryptographic inventory",
+      "Migration runbook",
+      "Pilot test report",
+      "Deployed integration release"
+    ],
+    "tip": "A document can also have a Representation or Artifact view, but Deliverable emphasizes its project-output role.",
+    "useCases": [
+      "Describe bounded migration work, outputs and milestones.",
+      "Compare baseline, transition and target architecture states.",
+      "Identify the architecture differences a treatment plan must address."
+    ]
+  },
+  {
+    "type": "ImplementationEvent",
+    "category": "Implementation & migration",
+    "description": "A change or milestone relevant to implementation or migration.",
+    "examples": [
+      "Pilot accepted",
+      "Migration wave started",
+      "Legacy gateway retired",
+      "Firewall cutover completed",
+      "Target architecture approved",
+      "Supplier upgrade available"
+    ],
+    "tip": "Use Application Event or Technology Event for runtime signals rather than implementation milestones.",
+    "useCases": [
+      "Describe bounded migration work, outputs and milestones.",
+      "Compare baseline, transition and target architecture states.",
+      "Identify the architecture differences a treatment plan must address."
+    ]
+  },
+  {
+    "type": "Plateau",
+    "category": "Implementation & migration",
+    "description": "A comparatively stable architecture state during a transition.",
+    "examples": [
+      "Current payment architecture",
+      "Hybrid cryptography transition state",
+      "Target crypto-agile architecture",
+      "Post-firewall consolidation state",
+      "Supplier-ready interim state"
+    ],
+    "tip": "Use separate plateaus for states worth comparing. A date by itself is not a Plateau.",
+    "useCases": [
+      "Describe bounded migration work, outputs and milestones.",
+      "Compare baseline, transition and target architecture states.",
+      "Identify the architecture differences a treatment plan must address."
+    ]
+  },
+  {
+    "type": "Gap",
+    "category": "Implementation & migration",
+    "description": "A difference between two architecture states.",
+    "examples": [
+      "Missing crypto-agility between current and target",
+      "Legacy firewall capability difference",
+      "Unresolved certificate ownership difference",
+      "Supplier protocol support difference",
+      "Missing discovery coverage between states"
+    ],
+    "tip": "A Gap compares plateaus. An arbitrary issue or risk is not automatically an architecture Gap.",
+    "useCases": [
+      "Describe bounded migration work, outputs and milestones.",
+      "Compare baseline, transition and target architecture states.",
+      "Identify the architecture differences a treatment plan must address."
+    ]
+  },
+  {
+    "type": "Grouping",
+    "category": "Composite",
+    "description": "A collection of concepts sharing a relevant characteristic.",
+    "examples": [
+      "Merchant payout scope group",
+      "PQC-relevant assets group",
+      "Firewall estate group",
+      "Shared identity components group",
+      "Critical payment dependencies group",
+      "Supplier-owned assets group"
+    ],
+    "tip": "Grouping organizes concepts. Use Collaboration when they jointly perform behaviour.",
+    "useCases": [
+      "Organize elements without changing their underlying types.",
+      "Create a cross-cutting view of a scope or location.",
+      "Reuse the same element identity across relevant views."
+    ]
+  },
+  {
+    "type": "Location",
+    "category": "Composite",
+    "description": "A conceptual or physical place associated with elements or activities.",
+    "examples": [
+      "Riyadh",
+      "Approved cloud region",
+      "Cloud availability zone",
+      "Head office location",
+      "Disaster recovery location",
+      "Data centre floor",
+      "Logical network zone location"
+    ],
+    "tip": "Use Facility for a building and Communication Network for actual network structure. A Location denotes where, not the resource itself.",
+    "useCases": [
+      "Organize elements without changing their underlying types.",
+      "Create a cross-cutting view of a scope or location.",
+      "Reuse the same element identity across relevant views."
+    ]
+  }
+]

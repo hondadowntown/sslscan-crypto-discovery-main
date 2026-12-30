@@ -1,0 +1,4 @@
+{
+  "logicalDomains": ["Business value", "Financial value", "Social impact", "Services", "Information"],
+  "parents": {"Financial value": "Business value", "Social impact": "Business value"}
+}
