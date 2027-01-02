@@ -11,6 +11,7 @@ import argparse
 import concurrent.futures
 import hashlib
 import ipaddress
+import importlib.util
 import json
 import os
 import re
@@ -27,6 +28,9 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 
+from cloud_check import scan_aws
+from code_scan import list_folders, scan_folder
+from db_check import DEFAULT_PORTS as DB_DEFAULT_PORTS, engine_of as db_engine_of, engines_for as db_engines_for, run_db_check
 from scanner_spec import (
     SCHEMA_VERSION,
     RunBundle,
@@ -48,6 +52,7 @@ SCAN_DIR = WORKER_DIR / "scans"
 SPOOL_DIR = SCAN_DIR / "spool"
 LOG_FILE = SCAN_DIR / "worker.log"
 IMAGE = os.environ.get("SSLSCAN_IMAGE", "sslscan-local:2.2.3")
+CODE_ROOT = Path(os.environ.get("CODE_ROOT") or Path(__file__).resolve().parent / "code")
 WEAK_CIPHER_STRENGTHS = ("null", "anonymous", "weak", "medium")
 
 
@@ -1994,6 +1999,78 @@ def ssh_credential_names() -> list[str]:
     return sorted(load_ssh_credentials())[:50]
 
 
+def load_db_credentials() -> dict:
+    """Database logins from the same file: {"name": {"type": "mysql" | "postgresql", "username": ..., "password_env": ...}}."""
+    try:
+        data = json.loads(CREDENTIALS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): v for k, v in data.items()
+            if isinstance(v, dict) and db_engine_of(v.get("type")) and v.get("username")}
+
+
+def db_credential_names() -> list[str]:
+    return sorted(load_db_credentials())[:50]
+
+
+def load_cloud_credentials() -> dict:
+    """AWS logins from the same file: {"name": {"type": "aws", "access_key_id": ..., "secret_access_key_env": ...}}."""
+    try:
+        data = json.loads(CREDENTIALS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): v for k, v in data.items()
+            if isinstance(v, dict) and str(v.get("type") or "").lower() == "aws" and v.get("access_key_id")}
+
+
+def cloud_account_names() -> list[str]:
+    """Offered in the app only when the AWS library is installed."""
+    return sorted(load_cloud_credentials())[:50] if importlib.util.find_spec("boto3") else []
+
+
+def _db_login_items(host: str, params: dict, open_ports, worker_id: str) -> list[dict]:
+    """Encryption settings read with a database login (typed in the scope form, or saved on this scanner)."""
+    saved = str(params.get("db_credential") or "").strip()
+    form = params.get("db_login_enc")
+    if not saved and not isinstance(form, dict):
+        return []
+
+    def skipped(status: str, summary: str) -> list[dict]:
+        return [{"check": "db_login", "title": f"Database login · {host}", "status": status, "summary": summary}]
+
+    if isinstance(form, dict):
+        try:
+            cred = decrypt_form_login(form)
+        except ValueError as exc:
+            return skipped("unknown", str(exc))
+        cred.pop("port", None)
+        targets = db_engines_for(params.get("db_engine"), open_ports)
+    else:
+        cred = load_db_credentials().get(saved)
+        if not cred:
+            return skipped("unknown", f"No database login named '{saved}' is set up on this scanner.")
+        engine = db_engine_of(cred.get("type"))
+        targets = [(engine, DB_DEFAULT_PORTS[engine])]
+        if not cred.get("password") and cred.get("password_env"):
+            cred = {**cred, "password": os.environ.get(str(cred["password_env"]), "")}
+    if not targets:
+        return skipped("not_checked", "Choose the engine (PostgreSQL or MySQL / MariaDB) on this host so the scanner knows how to log in.")
+
+    items: list[dict] = []
+    for engine, default_port in targets:
+        try:
+            port = int(params.get("db_port") or cred.get("port") or default_port)
+        except (TypeError, ValueError):
+            port = default_port
+        log_worker(worker_id, "TYPE_CHECK", f"Read-only {engine} settings check of {host}:{port}")
+        items.extend(run_db_check(engine, host, port, cred, str(params.get("db_name") or "")))
+    return items
+
+
 SSH_INVENTORY_SCRIPT = r"""
 echo "=== zq:begin"
 echo "=== zq:os"; (. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME"); uname -sr 2>/dev/null
@@ -2020,6 +2097,8 @@ grep -rhsE '^[[:space:]]*(ike|esp|ah|proposals|esp_proposals|keyexchange|ikev2|p
 grep -rhsE '^[[:space:]]*(cipher|data-ciphers|data-ciphers-fallback|auth|tls-version-min|tls-cipher|tls-ciphersuites|ecdh-curve|dh)[[:space:]]' /etc/openvpn 2>/dev/null | head -30
 echo "=== zq:sqlnet"
 for f in $(find /u01 /u02 /opt /oracle /app /usr/lib/oracle /etc ${ORACLE_HOME:+"$ORACLE_HOME"} -maxdepth 7 -type f -name sqlnet.ora 2>/dev/null | sort -u | head -5); do [ -r "$f" ] || continue; echo "$f|#file"; grep -iE '^[[:space:]]*(SQLNET\.(ENCRYPTION|CRYPTO_CHECKSUM)[A-Z_]*|SQLNET\.ALLOW_WEAK_CRYPTO[A-Z_]*|SSL_VERSION|SSL_CIPHER_SUITES)[[:space:]]*=' "$f" 2>/dev/null | sed "s|^|$f\||"; done
+echo "=== zq:disks"; lsblk -P -o NAME,KNAME,PKNAME,TYPE,FSTYPE,MOUNTPOINT 2>/dev/null | head -300
+echo "=== zq:dm"; for f in /sys/block/dm-*/dm/uuid; do [ -r "$f" ] && printf '%s|%s\n' "$(cat "${f%uuid}name" 2>/dev/null)" "$(cat "$f")"; done
 echo "=== zq:mssql"
 if [ -r /var/opt/mssql/mssql.conf ]; then echo "mssql.conf|#present"; grep -iE '^[[:space:]]*(forceencryption|tlsprotocols|tlscert|tlsciphers)[[:space:]]*=' /var/opt/mssql/mssql.conf | sed 's/^/mssql.conf|/'; fi
 echo "=== zq:end"
@@ -2190,7 +2269,92 @@ def run_ssh_inventory(host: str, cred_name: str, timeout: int = 60, cred: dict |
                           "bits": int(parts[3]) if parts[3].isdigit() else None,
                           "signature": parts[4] or None, "not_after": parts[5] or None})
     inv["certificates"] = certs
+    inv["disks"] = parse_linux_disks(sections.get("disks", []), sections.get("dm", []))
     return inv
+
+
+# Disk encryption inside the operating system. Encryption by a hypervisor, storage array or cloud provider
+# cannot be seen from inside the host, and the summaries say so.
+_DISK_UNSEEN = "Encryption done by the hypervisor, storage array or cloud provider is not visible from inside the host."
+
+
+def parse_linux_disks(lsblk: list[str], dm: list[str]) -> list[dict]:
+    """Mounted filesystems from 'lsblk -P' rows, each marked encrypted when every path below it has a dm-crypt layer."""
+    rows = [dict(re.findall(r'(\w+)="([^"]*)"', line)) for line in lsblk]
+    nodes: dict[str, dict] = {}
+    for r in rows:
+        node = nodes.setdefault(r.get("KNAME") or r.get("NAME") or "", {**r, "parents": set()})
+        if r.get("PKNAME"):
+            node["parents"].add(r["PKNAME"])
+    luks = {}
+    for line in dm:
+        name, _, uuid = line.partition("|")
+        m = re.match(r"CRYPT-(LUKS\d|PLAIN|BITLK)", uuid)
+        if m:
+            luks[name] = m.group(1)
+
+    def protection(key: str, seen: frozenset) -> str | None:
+        node = nodes.get(key)
+        if not node or key in seen:
+            return None
+        if node.get("TYPE") == "crypt":
+            return luks.get(node.get("NAME") or "") or "dm-crypt"
+        below = [protection(p, seen | {key}) for p in node["parents"]]
+        return below[0] if below and all(below) else None
+
+    mounts = []
+    for key, node in nodes.items():
+        where = node.get("MOUNTPOINT") or ""
+        if (not where or node.get("TYPE") in ("loop", "rom") or (node.get("NAME") or "").startswith("zram")
+                or node.get("FSTYPE") in ("squashfs", "iso9660")):
+            continue
+        how = protection(key, frozenset())
+        mounts.append({"mount": "swap" if where == "[SWAP]" else where, "encrypted": bool(how), "method": how or ""})
+    return sorted(mounts, key=lambda m: m["mount"])
+
+
+def _disk_items(disks: list[dict]) -> list[dict]:
+    """Linux: one check over all mounted filesystems. /boot is normally left unencrypted, so it is not a finding."""
+    title = "Disk encryption (LUKS)"
+    data = [d for d in disks or [] if d["mount"] != "/boot" and not d["mount"].startswith("/boot/")]
+    if not data:
+        return [{"check": "disk_encryption", "title": title, "status": "unknown",
+                 "summary": "No mounted disks could be read (a container, or lsblk is not available)."}]
+    plain = [d["mount"] for d in data if not d["encrypted"]]
+    methods = sorted({d["method"] for d in data if d["encrypted"]})
+    item = {"check": "disk_encryption", "title": title, "status": "risk" if plain else "ok",
+            "details": [f"{d['mount']}: {d['method'] if d['encrypted'] else 'not encrypted'}" for d in disks][:40]}
+    if plain:
+        item["summary"] = (f"{len(plain)} of {len(data)} mounted filesystems are not encrypted by the operating system: "
+                           f"{', '.join(plain[:8])}{' …' if len(plain) > 8 else ''}. {_DISK_UNSEEN}")
+        item.update({"rule_id": "DISK-NOT-ENCRYPTED", "channel": "Classical", "likelihood": 2})
+    else:
+        item["summary"] = f"All {len(data)} mounted filesystems are encrypted ({', '.join(methods)})."
+    return [item]
+
+
+# System.Volume.BitLockerProtection, readable without admin rights.
+_BITLOCKER = {"0": "cannot be encrypted", "1": "on", "2": "off", "3": "encrypting", "4": "decrypting",
+              "5": "suspended", "6": "on (locked)"}
+
+
+def _bitlocker_items(lines: list[str]) -> list[dict]:
+    title = "Disk encryption (BitLocker)"
+    drives = [(name, code.strip()) for name, _, code in (ln.partition("|") for ln in lines or [])]
+    if not drives:
+        return [{"check": "disk_encryption", "title": title, "status": "unknown", "summary": "No fixed drives were reported."}]
+    details = [f"{name} BitLocker {_BITLOCKER.get(code, 'status not readable')}" for name, code in drives]
+    off = [name for name, code in drives if code in ("2", "4", "5")]
+    unread = [name for name, code in drives if code not in _BITLOCKER or code == "0"]
+    item = {"check": "disk_encryption", "title": title, "details": details[:26]}
+    if off:
+        item.update({"status": "risk", "rule_id": "DISK-NOT-ENCRYPTED", "channel": "Classical", "likelihood": 2,
+                     "summary": f"BitLocker is off or suspended on {', '.join(off)}. {_DISK_UNSEEN}"})
+    elif unread:
+        item.update({"status": "unknown", "summary": f"BitLocker status could not be read for {', '.join(unread)} with this login."})
+    else:
+        item.update({"status": "ok", "summary": f"BitLocker is on for {', '.join(name for name, _ in drives)}."})
+    return [item]
 
 
 def _cert_key_label(c: dict) -> str:
@@ -2290,6 +2454,7 @@ def _ssh_inventory_items(inv: dict, cred_name: str) -> list[dict]:
         if legacy:
             item.update({"rule_id": "HOST-LEGACY-CRYPTO-POLICY", "channel": "Classical", "likelihood": 3})
         items.append(item)
+    items += _disk_items(inv.get("disks") or [])
     return items
 
 
@@ -2930,6 +3095,9 @@ Write-Output '=== zq:dotnet'
 foreach ($k in 'HKLM:\SOFTWARE\Microsoft\.NETFramework\v4.0.30319','HKLM:\SOFTWARE\WOW6432Node\Microsoft\.NETFramework\v4.0.30319') { $v = Get-ItemProperty -Path $k; Write-Output ($k + '|' + $v.SchUseStrongCrypto + '|' + $v.SystemDefaultTlsVersions) }
 Write-Output '=== zq:rdp'
 $v = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp'; if ($v) { Write-Output ('' + $v.SecurityLayer + '|' + $v.MinEncryptionLevel + '|' + $v.UserAuthentication) }
+Write-Output '=== zq:disks'
+$sh = New-Object -ComObject Shell.Application
+[System.IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' } | ForEach-Object { Write-Output ($_.Name.Substring(0,2) + '|' + $sh.NameSpace($_.Name).Self.ExtendedProperty('System.Volume.BitLockerProtection')) }
 Write-Output '=== zq:mssql'
 $n = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL'; if ($n) { $n.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | ForEach-Object { $id = $_.Value; $b = "HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\$id"; $s = Get-ItemProperty "$b\MSSQLServer\SuperSocketNetLib"; $v = (Get-ItemProperty "$b\Setup").Version; Write-Output ($_.Name + '|' + $id + '|' + $v + '|' + $s.ForceEncryption + '|' + $s.ForceStrict + '|' + $s.Certificate) } }
 Write-Output '=== zq:sqlnet'
@@ -3001,6 +3169,7 @@ def run_windows_inventory(host: str, cred: dict, cred_name: str, timeout: int = 
     inv["rdp"] = {"security_layer": rdp[0] or None, "min_encryption": rdp[1] if len(rdp) > 1 else None} if rdp[0] else None
     inv["sqlnet"] = sections.get("sqlnet", [])[:40]
     inv["mssql_config"] = sections.get("mssql", [])[:20]
+    inv["disks"] = sections.get("disks", [])[:26]
     return inv
 
 
@@ -3090,6 +3259,7 @@ def _windows_inventory_items(inv: dict, cred_name: str) -> list[dict]:
         if str(rdp["security_layer"]) == "0":
             it.update({"rule_id": "WIN-RDP-NO-TLS", "channel": "Classical", "likelihood": 4})
         items.append(it)
+    items += _bitlocker_items(inv.get("disks") or [])
     return items
 
 
@@ -3516,6 +3686,7 @@ def run_type_checks(host: str, asset_type: str, parsed: dict, request: dict, wor
         items.append({"check": "limitation", "title": "Oracle Net · port 1521", "status": "not_checked",
                       "summary": "Oracle Native Network Encryption is negotiated inside TNS and is not probed from the network. "
                                  "Add a login to the database server to read sqlnet.ora. TLS (TCPS, often port 2484) is scanned like any TLS port."})
+    items.extend(_db_login_items(host, params, open_ports, worker_id))
     network_device = any(k in t for k in ("vpn", "firewall", "router"))
     if network_device:
         log_worker(worker_id, "TYPE_CHECK", f"IKE probe of {host} on UDP 500")
@@ -4429,6 +4600,83 @@ def execute_seven_engine_extensions(
     return pipeline, extra_warnings
 
 
+def process_code_job(base_url: str, token: str, worker_id: str, scan_id: str, request: dict, started_at: str) -> None:
+    """Source code scan: read a folder under CODE_ROOT and report algorithm, file and line. No network target."""
+    host = str(request.get("host") or "code:all")
+    started = time.monotonic()
+    try:
+        sync_job_stage_and_control(base_url, token, worker_id, scan_id, current_stage="software",
+                                   completed_stages=["scope_validation"], message=f"Reading source code ({host})")
+        report = scan_folder(CODE_ROOT, str(request.get("code_folder") or ""), should_stop=lambda: raise_if_cancelled("code scan"))
+        status = "Completed"
+        payload = {
+            "schema_version": SCHEMA_VERSION, "scan_id": scan_id, "worker_id": worker_id,
+            "status": status, "discovery_status": status, "exit_code": 0,
+            "duration_seconds": round(time.monotonic() - started, 2),
+            "started_at": started_at, "completed_at": now_iso(),
+            "message": f"Source code scan completed: {len(report['findings'])} finding(s) in {report['files_scanned']} file(s).",
+            "request": request,
+            "result": {"kind": "source_code", "target": {"host": host, "port": 0}, "code_scan": report},
+        }
+        idem = idempotency_key(scan_id, "/api/worker/results", payload)
+        try:
+            deliver_results(base_url, token, payload, idem, timeout=60)
+        except Exception as upload_err:
+            spool_request(SPOOL_DIR, "/api/worker/results", payload, idem)
+            log_worker(worker_id, "OUTGOING_SPOOLED", f"Spooled results for scan {scan_id}: {upload_err}", level="ERROR")
+            return
+        log_worker(worker_id, "OUTGOING_RESULT", payload["message"], {"scan_id": scan_id})
+    except JobCancelledError:
+        log_worker(worker_id, "JOB_CANCELLED", f"Code scan {scan_id} stopped by the operator")
+    except Exception as exc:
+        log_worker(worker_id, "JOB_ERROR", f"Code scan {scan_id} failed: {exc}", level="ERROR")
+        api_request(base_url, "/api/worker/fail", token, method="POST",
+                    payload={"scan_id": scan_id, "worker_id": worker_id, "message": str(exc)}, timeout=30)
+
+
+def process_cloud_job(base_url: str, token: str, worker_id: str, scan_id: str, request: dict, started_at: str) -> None:
+    """Cloud scan: read encryption settings of one AWS account with a login saved on this scanner."""
+    host = str(request.get("host") or "cloud:aws")
+    started = time.monotonic()
+    try:
+        name = str(request.get("cloud_account") or "")
+        cred = load_cloud_credentials().get(name)
+        if not cred:
+            raise ValueError(f"No AWS login named '{name}' is set up on this scanner.")
+        for field in ("secret_access_key", "session_token"):
+            if not cred.get(field) and cred.get(f"{field}_env"):
+                cred = {**cred, field: os.environ.get(str(cred[f"{field}_env"]), "")}
+        sync_job_stage_and_control(base_url, token, worker_id, scan_id, current_stage="cloud",
+                                   completed_stages=["scope_validation"], message=f"Reading AWS settings ({name})")
+        report = scan_aws(cred, request.get("cloud_regions") or None, should_stop=lambda: raise_if_cancelled("cloud scan"))
+        report["account"] = name
+        counts = report["counts"]
+        status = "Completed"
+        payload = {
+            "schema_version": SCHEMA_VERSION, "scan_id": scan_id, "worker_id": worker_id,
+            "status": status, "discovery_status": status, "exit_code": 0,
+            "duration_seconds": round(time.monotonic() - started, 2),
+            "started_at": started_at, "completed_at": now_iso(),
+            "message": f"Cloud scan completed: {counts['risk']} risk(s), {counts['unknown']} not checked, {counts['ok']} ok.",
+            "request": request,
+            "result": {"kind": "cloud", "target": {"host": host, "port": 0}, "cloud_scan": report},
+        }
+        idem = idempotency_key(scan_id, "/api/worker/results", payload)
+        try:
+            deliver_results(base_url, token, payload, idem, timeout=60)
+        except Exception as upload_err:
+            spool_request(SPOOL_DIR, "/api/worker/results", payload, idem)
+            log_worker(worker_id, "OUTGOING_SPOOLED", f"Spooled results for scan {scan_id}: {upload_err}", level="ERROR")
+            return
+        log_worker(worker_id, "OUTGOING_RESULT", payload["message"], {"scan_id": scan_id})
+    except JobCancelledError:
+        log_worker(worker_id, "JOB_CANCELLED", f"Cloud scan {scan_id} stopped by the operator")
+    except Exception as exc:
+        log_worker(worker_id, "JOB_ERROR", f"Cloud scan {scan_id} failed: {exc}", level="ERROR")
+        api_request(base_url, "/api/worker/fail", token, method="POST",
+                    payload={"scan_id": scan_id, "worker_id": worker_id, "message": str(exc)}, timeout=30)
+
+
 def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dict | None = None) -> None:
     scan_id = job["id"]
     request = job.get("request") or {"host": job["host"], "port": job["port"]}
@@ -4441,6 +4689,13 @@ def process_job(base_url: str, token: str, worker_id: str, job: dict, tools: dic
     target_label = f"{req_host} (subnet)" if is_subnet else (f"{req_host}:{req_port}" if req_port > 0 else f"{req_host} (auto-discover ports)")
     bundle = RunBundle(SCAN_DIR, scan_id)
     log_worker(worker_id, "INCOMING_JOB", f"Received {scan_mode} scan {scan_id} -> {target_label}", request)
+
+    if scan_mode == "source_code":
+        process_code_job(base_url, token, worker_id, scan_id, request, started_at)
+        return
+    if scan_mode == "cloud":
+        process_cloud_job(base_url, token, worker_id, scan_id, request, started_at)
+        return
 
     try:
         validate_target_string(req_host)
@@ -4799,6 +5054,10 @@ def main() -> int:
                         "tools": tools,
                         "spool_pending": len(list_spooled_requests(SPOOL_DIR)),
                         "ssh_credentials": ssh_credential_names(),
+                        "db_checks": True,
+                        "db_credentials": db_credential_names(),
+                        "cloud_accounts": cloud_account_names(),
+                        **({"code_folders": list_folders(CODE_ROOT)} if CODE_ROOT.is_dir() else {}),
                         **({"cred_public_key": cred_public_key()[0], "cred_key_id": cred_public_key()[1]} if cred_public_key() else {}),
                     },
                 },

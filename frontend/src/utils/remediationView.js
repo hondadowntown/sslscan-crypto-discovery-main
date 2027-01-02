@@ -33,6 +33,13 @@ export const SCANNER_FIXES = {
   'IKE-WEAK-ACCEPTED': ['VPN accepts weak IKE settings', 'Remove DES, 3DES, MD5, SHA-1 and DH groups 1/2/5 from IKE proposals.'],
   'IKEV1-ENABLED': ['VPN answers IKEv1', 'Move peers to IKEv2 and turn IKEv1 off.'],
   'IKE-NO-PQC': ['VPN has no ML-KEM', 'Enable an ML-KEM additional key exchange (RFC 9370) or a post-quantum PPK where the firmware supports it.'],
+  'DISK-NOT-ENCRYPTED': ['Disk not encrypted', 'Turn on LUKS or BitLocker, or confirm that the hypervisor / cloud provider encrypts this disk.'],
+  'DB-NO-TLS': ['Database without TLS', 'Install a certificate and turn TLS on in the database server.'],
+  'DB-TLS-NOT-REQUIRED': ['Database TLS not required', 'MySQL: set require_secure_transport = ON. PostgreSQL: use only hostssl rules for remote clients in pg_hba.conf.'],
+  'DB-OLD-TLS': ['Database allows old TLS', 'Allow TLS 1.2 and 1.3 only (tls_version / ssl_min_protocol_version).'],
+  'DB-DATA-NOT-ENCRYPTED': ['Database tables not encrypted', 'Set up a key store, then turn on table encryption (ALTER TABLE ... ENCRYPTION=\'Y\').'],
+  'DB-WEAK-PASSWORD-HASH': ['Weak database password login', 'Use caching_sha2_password (MySQL) or scram-sha-256 (PostgreSQL) and reset the passwords.'],
+  'DB-TRUST-AUTH': ['Database login without password', 'Replace trust with scram-sha-256 in pg_hba.conf.'],
   'MSSQL-NO-ENCRYPTION': ['SQL Server without encryption', 'Install a certificate and turn on Force Encryption.'],
   'MSSQL-ENCRYPTION-NOT-FORCED': ['SQL Server encryption not forced', 'Turn on Force Encryption so clients cannot connect in clear text.'],
 };

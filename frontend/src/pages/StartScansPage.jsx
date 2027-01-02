@@ -9,6 +9,8 @@ import { scanStatusLabel } from '../utils/scanStatus.js';
 import { handOff, takeFocus } from '../utils/focusHandoff.js';
 import { decodeTargets, scopesForHosts } from '../utils/handover.js';
 import ImportResultsPanel from '../components/ImportResultsPanel.jsx';
+import CloudScanPanel from '../components/CloudScanPanel.jsx';
+import CodeScanPanel from '../components/CodeScanPanel.jsx';
 
 const SYSTEMS = [
   { id: 'linux', label: 'Linux' },
@@ -136,6 +138,8 @@ export default function StartScansPage({
   );
   const view = views.find((v) => v.scope.id === activeId) || views[0] || null;
   const [importOpen, setImportOpen] = useState(false);
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [cloudOpen, setCloudOpen] = useState(false);
   const startable = views.filter(canStart);
   const listed = views.filter((v) => scopeMatches(v, scopeQuery, scopeState));
   const stateCounts = useMemo(() => scopeStateCounts(views), [views]);
@@ -313,6 +317,8 @@ export default function StartScansPage({
         <div className="esx-bar-right">
           <span id="rsx-start-reason" className="esx-save-reason is-ok">{startReason}</span>
           <button type="button" className="esx-btn-ghost" aria-expanded={importOpen} onClick={() => setImportOpen((v) => !v)}>Import results</button>
+          <button type="button" className="esx-btn-ghost" aria-expanded={codeOpen} onClick={() => setCodeOpen((v) => !v)}>Scan source code</button>
+          <button type="button" className="esx-btn-ghost" aria-expanded={cloudOpen} onClick={() => setCloudOpen((v) => !v)}>Scan AWS</button>
           <button type="button" className="esx-btn-ghost" onClick={() => navigate('new', 'define-scope')}>+ New scope</button>
           <button
             type="button"
@@ -329,6 +335,8 @@ export default function StartScansPage({
       </div>
 
       {importOpen && <ImportResultsPanel onImported={onImported} onClose={() => setImportOpen(false)} />}
+      {codeOpen && <CodeScanPanel workers={workers} isOnline={isScannerOnline} onStarted={onImported} onClose={() => setCodeOpen(false)} />}
+      {cloudOpen && <CloudScanPanel workers={workers} isOnline={isScannerOnline} onStarted={onImported} onClose={() => setCloudOpen(false)} />}
 
       {validate && vMatch && (
         <section className="esx-card rsx-validate" aria-labelledby="rsx-val-title">

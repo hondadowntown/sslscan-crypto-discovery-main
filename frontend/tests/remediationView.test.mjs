@@ -99,7 +99,8 @@ test('CSV: shown rows only, full fix text kept (only the shared formula guard is
 });
 
 test('sources pinned: scanner IDs exist in the worker; page route and read-only component', () => {
-  const worker = fs.readFileSync(new URL('../../worker/worker.py', import.meta.url), 'utf8');
+  const worker = ['worker.py', 'db_check.py']
+    .map((f) => fs.readFileSync(new URL(`../../worker/${f}`, import.meta.url), 'utf8')).join('\n');
   for (const id of Object.keys(SCANNER_FIXES)) assert.ok(worker.includes(`"${id}"`), `${id} is a worker rule ID`);
   const page = fs.readFileSync(new URL('../src/pages/AdminConsolePage.jsx', import.meta.url), 'utf8');
   assert.match(page, /admin_remediation: RemediationSection/);

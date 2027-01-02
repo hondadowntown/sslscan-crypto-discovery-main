@@ -9745,3 +9745,16 @@ button.adg-host:hover { border-color: #818cf8; }
 .rsx-page .rsx-import .rsx-import-table { max-height: 320px; overflow: auto; }
 .rsx-page .rsx-import .rsx-import-replace { display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; }
 .rsx-page .rsx-import .rsx-import-replace input { width: 16px; height: 16px; min-width: 0; min-height: 0; margin: 0; padding: 0; flex: none; }
+
+/* Source code scan: start form and result page */
+.rsx-page .rsx-code-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.rsx-page .rsx-code-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; min-width: 220px; }
+.rsx-code-form input { min-width: 220px; }
+.cscan { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.cscan .esx-card { padding: 16px; min-width: 0; }
+.cscan-wrap { overflow-x: auto; }
+.cscan-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.cscan-table th, .cscan-table td { text-align: left; padding: 7px 10px; border-bottom: 1px solid rgba(128, 128, 128, 0.25); vertical-align: top; }
+.cscan-file { overflow-wrap: anywhere; min-width: 180px; }
+.cscan-check { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; margin-bottom: 8px; }
+.cscan .cscan-check input { width: 16px; height: 16px; margin: 0; }

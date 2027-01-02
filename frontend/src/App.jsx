@@ -23,6 +23,8 @@ import NewScanPage from './pages/NewScanPage.jsx';
 import BusinessPrioritiesPage from './pages/BusinessPrioritiesPage.jsx';
 import ArchitectureDiwsPage from './pages/ArchitectureDiwsPage.jsx';
 import StartScansPage from './pages/StartScansPage.jsx';
+import CloudScanResult from './components/CloudScanResult.jsx';
+import CodeScanResult from './components/CodeScanResult.jsx';
 import ScanHistoryPage from './pages/ScanHistoryPage.jsx';
 import AssetsPage from './pages/AssetsPage.jsx';
 import CryptoInventoryPage, { INVENTORY_DEFAULT_UI, InventorySubnav } from './pages/CryptoInventoryPage.jsx';
@@ -961,6 +963,29 @@ export default function App() {
               typeParams.ssh_login_user = username;
             }
 
+            // Read-only database login (MySQL / PostgreSQL), encrypted the same way.
+            const dl = asset.db_login;
+            const clearDbLogin = () => { delete typeParams.db_login_enc; delete typeParams.db_login_user; delete typeParams.db_credential; };
+            if (asset.asset_type !== 'Database' || dl?.remove) {
+              clearDbLogin();
+              delete typeParams.db_port;
+              delete typeParams.db_name;
+            } else if (dl?.method === 'scanner' && dl.name) {
+              clearDbLogin();
+              typeParams.db_credential = dl.name;
+            } else if (dl && dl.method !== 'scanner' && String(dl.secret || '').trim()) {
+              const username = String(dl.username || '').trim();
+              if (!username) throw new Error(`${target}: enter the username for the database login.`);
+              if (typeParams.db_engine && !['PostgreSQL', 'MySQL / MariaDB'].includes(typeParams.db_engine)) {
+                throw new Error(`${target}: the database login check works with PostgreSQL and MySQL / MariaDB only.`);
+              }
+              const key = getLoginKey();
+              if (!key) throw new Error('No scanner is online to encrypt the database login for. Start the scanner and try again.');
+              clearDbLogin();
+              typeParams.db_login_enc = await encryptForScanner(key.pem, key.keyId, { username, password: dl.secret });
+              typeParams.db_login_user = username;
+            }
+
             {
               const port = 0;
               items.push({
@@ -1565,6 +1590,7 @@ export default function App() {
             handleStartScan={handleStartScan}
             onImportScopes={handleImportScopes}
             loginKey={getLoginKey()}
+            dbLogins={[...new Set(workers.flatMap((w) => (Array.isArray(w.metadata?.db_credentials) ? w.metadata.db_credentials : [])))]}
             sshLogins={[...new Set(workers
               .filter((w) => isScannerOnline(w))
               .flatMap((w) => (Array.isArray(w.metadata?.ssh_credentials) ? w.metadata.ssh_credentials : [])))]}
@@ -1620,7 +1646,11 @@ export default function App() {
         )}
 
         {tab === 'history' && inspectId && (
-          pageScan?.id === inspectId ? (
+          pageScan?.id === inspectId && pageScan.request?.scan_mode === 'source_code' ? (
+            <CodeScanResult scan={pageScan} />
+          ) : pageScan?.id === inspectId && pageScan.request?.scan_mode === 'cloud' ? (
+            <CloudScanResult scan={pageScan} />
+          ) : pageScan?.id === inspectId ? (
             <ScanInspectDrawer
               asPage
               selectedScan={pageScan}

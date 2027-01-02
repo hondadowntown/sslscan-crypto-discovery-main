@@ -1321,6 +1321,8 @@ router.get('/workers/download-installer', requireAdminAuth, requirePermission('a
     '      - "host.docker.internal:host-gateway"',
     '    volumes:',
     '      - ./scans:/app/scans',
+    '      # Source code to scan: put project folders in ./code. Read only; nothing is built or run.',
+    '      - ./code:/app/code:ro',
     '      - ./config:/app/config:ro',
     // Least privilege: the scanner only opens outgoing connections. DAC_OVERRIDE keeps a host-owned
     // ./scans folder writable for root in the container.

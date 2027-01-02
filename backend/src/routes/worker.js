@@ -17,6 +17,9 @@ import {
   validateContractOperation,
 } from '../services/scannerContractValidator.js';
 import { canDispatchJobToScanner, sanitizeUntrustedPayload } from '../services/securityGuard.js';
+import { isCloudScanRequest } from '../services/cloudScan.js';
+import { isCodeScanRequest } from '../services/codeScan.js';
+import { parseRequestJson } from '../services/scanQueue.js';
 import { sendServerError } from '../services/httpErrors.js';
 
 const router = express.Router();
@@ -475,7 +478,7 @@ async function handleResults(req, res) {
       return res.json({ ...idemCheck.cachedResponse, idempotent_replay: true });
     }
 
-    const [existing] = await conn.execute('SELECT id, worker_id, org_id, status FROM scans WHERE id = ?', [scanId]);
+    const [existing] = await conn.execute('SELECT id, worker_id, org_id, status, request_json FROM scans WHERE id = ?', [scanId]);
     if (existing.length && existing[0].status === 'Cancelled') {
       // The operator stopped this scan. Late results (a scan that finished anyway, or a spooled
       // retry) are acknowledged so the scanner drops them, but they do not reopen the scan.
@@ -490,6 +493,24 @@ async function handleResults(req, res) {
       await conn.rollback();
       return res.status(403).json({ error: `Scanner identity mismatch: job ${scanId} is assigned to ${existing[0].worker_id}.` });
     }
+    // Source code and cloud results belong to the scan only: no asset, risk or catalogue entry. Decided by what was
+    // requested, not by what the scanner says it sent.
+    const requested = existing.length ? parseRequestJson(existing[0].request_json) : null;
+    if (isCodeScanRequest(requested) || isCloudScanRequest(requested)) {
+      const kind = isCloudScanRequest(requested) ? 'cloud' : 'code';
+      await conn.execute(
+        `UPDATE scans SET status = ?, discovery_status = ?, assessment_status = 'complete', worker_id = ?, result_json = ?,
+             message = ?, exit_code = ?, duration_seconds = ?, completed_at = ?, lease_id = NULL, lease_expires_at = NULL
+         WHERE id = ?`,
+        [discoveryStatus, discoveryStatus, workerId, JSON.stringify(result), body.message || 'Scan completed.', body.exit_code ?? 0,
+          body.duration_seconds ?? null, completedAt, scanId]
+      );
+      const response = { ok: true, ingestion_accepted: true, receipt_id: `${kind}-${scanId}`, scan_id: scanId, asset_id: null, final_status: discoveryStatus, processed_counts: {} };
+      await recordIdempotencyLedger(conn, { idempotencyKey, endpoint: '/api/worker/results', payloadHash: idemCheck.payloadHash, receiptId: response.receipt_id, responseObj: response, orgId });
+      await conn.commit();
+      return res.json(response);
+    }
+
     if (existing.length) {
       await conn.execute(
         `UPDATE scans

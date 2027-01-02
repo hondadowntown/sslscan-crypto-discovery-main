@@ -118,13 +118,15 @@ const SSH_CHECKS = [
   { name: 'Web server TLS settings', desc: 'nginx / Apache / HAProxy protocols and ciphers' },
   { name: 'System crypto policy', desc: 'OpenSSL config and crypto-policies (e.g. LEGACY)' },
   { name: 'Windows (via OpenSSH)', desc: 'SChannel protocols, cipher suites, certificate store, .NET and RDP TLS' },
+  { name: 'Disk encryption', desc: 'Linux LUKS / dm-crypt for mounted disks, Windows BitLocker for fixed drives (inside the OS only)' },
   { name: 'Database server settings', desc: 'Oracle sqlnet.ora encryption, SQL Server Force Encryption and certificate' },
+  { name: 'MySQL / PostgreSQL encryption', desc: 'With a database login: TLS required or not, old TLS versions, password hashing, MySQL table encryption' },
   { name: 'VPN, firewall & router config', desc: 'IKE / IPsec algorithms, IKE version, ML-KEM, SNMP, firmware' },
 ];
 
 // Not built into the scanner yet. Each says how it can be added and what it would need.
 const ACCESS_CHECKS = [
-  { name: 'Data at rest (TDE, Always Encrypted)', how: 'The scanner signs in to the database and reads which databases and columns are encrypted, and with which key.', needs: 'A read-only database user' },
+  { name: 'Data at rest (SQL Server TDE, Oracle TDE, encrypted columns)', how: 'The scanner signs in to the database and reads which databases and columns are encrypted, and with which key. MySQL / MariaDB tables are already checked with a database login.', needs: 'A read-only database user' },
   { name: 'Windows over WinRM', how: 'The same Windows checks as the OpenSSH login (SChannel, certificate store, .NET, RDP), read over WinRM on port 5985 / 5986.', needs: 'A read-only Windows login and WinRM turned on' },
   { name: 'Cloud services', how: 'The scanner calls the provider\'s read-only API (AWS, Azure, Google Cloud) and lists load balancer TLS policies, certificates and key settings.', needs: 'Cloud account ID, region and a read-only API key' },
   { name: 'Software & libraries', how: 'The scanner opens the code, build or container image and lists crypto libraries, their versions and certificates inside.', needs: 'Path to source code, build or container image' },
@@ -151,6 +153,7 @@ export default function NewScanPage({
   onDeleteScope,
   handleStartScan,
   sshLogins = [],
+  dbLogins = [],
   loginKey = null,
 }) {
   const hostingOptions = hostingOptionsForModel(scopeForm.deployment_model);
@@ -202,6 +205,7 @@ export default function NewScanPage({
       service_ports: profile ? profile.ports.join(', ') : '',
       type_params: keep,
       ...(SSH_LOGIN_TYPES.has(type) ? {} : { ssh_login: undefined }),
+      ...(type === 'Database' ? {} : { db_login: undefined }),
     });
   };
 
@@ -513,6 +517,65 @@ export default function NewScanPage({
                               )}
                             </div>
                           )}
+                          {asset.asset_type === 'Database' && (() => {
+                            const db = asset.db_login || {};
+                            const setDb = (patch) => updateAsset(scopeIdx, assetIdx, { db_login: { ...db, ...patch } });
+                            const setTp = (key, value) => updateAsset(scopeIdx, assetIdx, { type_params: { ...tp, [key]: value } });
+                            const typed = String(db.secret || '').trim() && String(db.username || '').trim() ? db.username.trim() : '';
+                            const saved = db.remove ? '' : db.method === 'scanner' && db.name ? `${db.name} (on scanner)`
+                              : typed || tp.db_login_user || (tp.db_login_enc ? 'login' : '') || (tp.db_credential ? `${tp.db_credential} (on scanner)` : '');
+                            const how = db.method || (loginKey ? 'password' : dbLogins.length ? 'scanner' : 'password');
+                            if (!db.open) return (
+                              <div className="esx-login-row">
+                                <span className={saved ? 'esx-login-saved' : 'esx-muted'}>
+                                  {saved ? <>🔒 Database login: <b>{saved}</b></> : 'No database login · database settings are not checked'}
+                                </span>
+                                <button type="button" className="esx-link" onClick={() => setDb({ open: true, remove: false, method: how })}>
+                                  {saved ? 'Change' : '+ Add read-only database login'}
+                                </button>
+                                {saved && (
+                                  <button type="button" className="esx-link esx-danger" onClick={() => setDb({ remove: true, open: false, secret: '', username: '', name: '' })}>Remove</button>
+                                )}
+                              </div>
+                            );
+                            return (
+                              <div className="esx-login-form">
+                                <p className="esx-login-warn">
+                                  ⚠ Use a <b>read-only</b> database user (MySQL / MariaDB or PostgreSQL). The scanner only reads settings, never table data.
+                                  To see which tables are encrypted, MySQL needs <code>GRANT PROCESS ON *.*</code>.
+                                </p>
+                                <div className="esx-seg esx-seg-sm" role="radiogroup" aria-label="Database login type">
+                                  {[['password', 'Password'], ...(dbLogins.length ? [['scanner', 'Saved on scanner']] : [])].map(([id, label]) => (
+                                    <button key={id} type="button" role="radio" aria-checked={how === id} className={how === id ? 'is-on' : ''} onClick={() => setDb({ method: id })}>{label}</button>
+                                  ))}
+                                </div>
+                                {how === 'scanner' ? (
+                                  <select aria-label="Saved database login" value={db.name || ''} onChange={(e) => setDb({ name: e.target.value })}>
+                                    <option value="">Choose a login…</option>
+                                    {dbLogins.map((n) => <option key={n} value={n}>{n}</option>)}
+                                  </select>
+                                ) : !loginKey ? (
+                                  <p className="esx-login-warn">No scanner is online, so the login cannot be encrypted now. Start the scanner and try again.</p>
+                                ) : (
+                                  <>
+                                    <div className="esx-login-grid">
+                                      <input type="text" aria-label="Database username" placeholder="Database username" autoComplete="off" value={db.username || ''} onChange={(e) => setDb({ username: e.target.value })} />
+                                      <input type="text" inputMode="numeric" aria-label="Database port" placeholder="Port (default)" value={tp.db_port || ''} onChange={(e) => setTp('db_port', e.target.value.replace(/\D/g, '').slice(0, 5))} />
+                                    </div>
+                                    <input type="password" aria-label="Database password" placeholder="Password" autoComplete="new-password" value={db.secret || ''} onChange={(e) => setDb({ secret: e.target.value })} />
+                                    {tp.db_engine === 'PostgreSQL' && (
+                                      <input type="text" aria-label="Database name" placeholder="Database name (default: postgres)" value={tp.db_name || ''} onChange={(e) => setTp('db_name', e.target.value)} />
+                                    )}
+                                    <small className="esx-muted">🔒 Encrypted in your browser for scanner <b>{loginKey.scanner}</b>. The app and its database cannot read it.</small>
+                                  </>
+                                )}
+                                <div className="esx-login-actions">
+                                  <button type="button" className="esx-link" onClick={() => setDb({ open: false })}>Done</button>
+                                  <button type="button" className="esx-link esx-danger" onClick={() => setDb({ open: false, secret: '', username: '', name: '', method: undefined })}>Cancel</button>
+                                </div>
+                              </div>
+                            );
+                          })()}
                           {allowLogin && login.open && (
                             <div className="esx-login-form">
                               <p className="esx-login-warn">

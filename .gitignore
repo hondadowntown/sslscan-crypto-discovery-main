@@ -140,6 +140,7 @@ worker/config/credentials.json
 worker/config/keys/
 # Scanner output (raw scans of real networks, run bundles, spool, logs): local evidence, never committed
 worker/scans/
+worker/code/
 worker/scans/ssh_known_hosts
 worker/scans/scanner_cred_key.pem
 

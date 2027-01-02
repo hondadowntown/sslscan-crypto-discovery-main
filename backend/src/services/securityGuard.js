@@ -6,6 +6,8 @@
 
 import crypto from 'node:crypto';
 import { evaluateApiCompatibility } from './scannerContractValidator.js';
+import { cloudAccountsOf, isCloudScanRequest } from './cloudScan.js';
+import { codeFoldersOf, isCodeScanRequest } from './codeScan.js';
 
 // ---------------------------------------------------------------------------
 // 1. Server-Side RBAC Permission Matrix (Section 28)
@@ -202,6 +204,16 @@ export function canDispatchJobToScanner(job, scanner) {
   const assigned = req.assigned_scanner_id;
   if (assigned && assigned !== 'auto' && assigned !== scanner.id) {
     return { allowed: false, reason: `Job explicitly assigned to scanner "${assigned}".` };
+  }
+
+  // A code scan is not a network target: a scanner that cannot do it would treat the name as a host.
+  if (isCodeScanRequest(req) && !codeFoldersOf(scanner)) {
+    return { allowed: false, reason: `Scanner "${scanner.id}" cannot scan source code.` };
+  }
+
+  // A cloud scan runs only where its login is saved.
+  if (isCloudScanRequest(req) && !cloudAccountsOf(scanner)?.includes(req.cloud_account)) {
+    return { allowed: false, reason: `Scanner "${scanner.id}" does not have the AWS login for this scan.` };
   }
 
   // Authorized Scope check (if scanner restricts allowed scopes)

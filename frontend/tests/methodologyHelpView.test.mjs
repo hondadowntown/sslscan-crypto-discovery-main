@@ -20,6 +20,9 @@ test('rule index lists exactly the rules worker.py raises, with their likelihood
   const raised = new Set([...worker.matchAll(/"rule_id":\s*"([A-Z0-9.-]+)"|\("(TLS-[A-Z0-9.-]+)",\s*\w+_ports,\s*(\d)/g)].map((m) => m[1] || m[2]));
   for (const m of typeTuples) raised.add(m[1]);
   raised.add('CERT-NOT-YET-VALID'); // raised in the same expression as CERT-EXPIRED
+  // Database-login rules are raised by db_check.py as (rule, likelihood) arguments.
+  const dbRules = [...read('../../worker/db_check.py').matchAll(/"(DB-[A-Z-]+)", (\d)\)/g)];
+  for (const m of dbRules) { raised.add(m[1]); assert.equal(String(RULES.find(([r]) => r === m[1])?.[3]), m[2], m[1]); }
   const listed = new Set(RULES.flatMap(([id]) => id.split(' / ')));
   const hostIds = [...raised].filter((r) => r.startsWith('HOST-'));
   assert.ok(hostIds.length >= 6);

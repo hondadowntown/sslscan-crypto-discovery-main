@@ -1,6 +1,8 @@
 // Creating scan requests: one place for the scan id, the request payload, scanner choice and
 // run grouping. Used by the dashboard API (routes/api.js), /enterprise/reassess and the scheduler.
 import crypto from 'node:crypto';
+import { isCloudScanRequest, planCloudScan } from './cloudScan.js';
+import { isCodeScanRequest, planCodeScan } from './codeScan.js';
 import pool, { recordAudit, toMysqlDate } from '../db.js';
 
 // Statuses of a scan that is waiting or running. Keep in step with frontend/src/utils/scanStatus.js.
@@ -170,6 +172,22 @@ export function cleanTypeParams(value) {
     const user = String(v.ssh_login_user || '').trim();
     if (/^[A-Za-z0-9._@\\-]{1,64}$/.test(user)) out.ssh_login_user = user;
   }
+  // Read-only database login (MySQL / PostgreSQL): a name saved on the scanner, or ciphertext typed in the form.
+  const dbLogin = String(v.db_credential || '').trim();
+  if (/^[A-Za-z0-9._-]{1,64}$/.test(dbLogin)) out.db_credential = dbLogin;
+  const dbEnc = v.db_login_enc && typeof v.db_login_enc === 'object' ? v.db_login_enc : null;
+  if (dbEnc && /^[a-f0-9]{16}$/.test(String(dbEnc.key_id || '')) && b64(dbEnc.ek, 1024) && b64(dbEnc.iv, 32)
+      && b64(dbEnc.ct, 16384) && b64(dbEnc.mac, 64)) {
+    out.db_login_enc = { v: 1, key_id: dbEnc.key_id, ek: dbEnc.ek, iv: dbEnc.iv, ct: dbEnc.ct, mac: dbEnc.mac };
+    const user = String(v.db_login_user || '').trim();
+    if (/^[A-Za-z0-9._@\\-]{1,64}$/.test(user)) out.db_login_user = user;
+  }
+  if (out.db_credential || out.db_login_enc) {
+    const port = Number(v.db_port);
+    if (Number.isInteger(port) && port >= 1 && port <= 65535) out.db_port = port;
+    const name = String(v.db_name || '').trim();
+    if (/^[A-Za-z0-9_$-]{1,63}$/.test(name)) out.db_name = name;
+  }
   return out;
 }
 
@@ -194,6 +212,28 @@ export async function pickScannerForJob(conn, requested, typeParams = {}) {
       throw new Error(`The login for this host was encrypted for scanner "${keyOwner.id}", so only that scanner can use it. Choose "${keyOwner.id}", or enter the login again.`);
     }
     id = keyOwner.id;
+  }
+  const dbKeyId = typeParams?.db_login_enc?.key_id;
+  const dbKeyOwner = dbKeyId ? workers.find((w) => w.meta.cred_key_id === dbKeyId) : null;
+  if (dbKeyOwner) {
+    if (id && id !== dbKeyOwner.id) {
+      throw new Error(`The database login for this host can only be used by scanner "${dbKeyOwner.id}". Choose it, or enter the login again.`);
+    }
+    id = dbKeyOwner.id;
+  }
+  const dbCred = typeParams?.db_credential;
+  if (dbCred) {
+    const owners = workers.filter((w) => Array.isArray(w.meta.db_credentials) && w.meta.db_credentials.includes(dbCred));
+    if (id && owners.length && !owners.some((w) => w.id === id)) {
+      throw new Error(`The database login "${dbCred}" is saved on ${owners.map((w) => w.id).join(', ')}, not on "${id}".`);
+    }
+    if (!id && owners.length === 1) id = owners[0].id;
+  }
+  if (dbCred || dbKeyId) {
+    const chosen = id ? workers.find((w) => w.id === id) : null;
+    if (chosen && !chosen.meta.db_checks) {
+      throw new Error(`Scanner "${id}" cannot check database logins yet. Update the scanner, then try again.`);
+    }
   }
   const cred = typeParams?.ssh_credential;
   if (cred) {
@@ -228,7 +268,40 @@ export function runGroupOf(reqObj) {
   return reqObj && reqObj.run_group && reqObj.run_group.id ? reqObj.run_group : null;
 }
 
+// A source code scan has a folder and a cloud scan an account instead of a host; neither has an asset.
+async function queueStandaloneScan(body, conn, { plan, kind, nameOf, label }) {
+  const [workers] = await conn.query('SELECT id, metadata FROM workers WHERE is_active IS NOT FALSE ORDER BY last_seen DESC');
+  const planned = plan(body, workers);
+  const { host, request } = planned;
+  const requestPayload = { ...request, host, port: 0, run_group: cleanRunGroup(body.run_group), rescan_of: body.rescan_of ? String(body.rescan_of).slice(0, 128) : null };
+  const nowSql = toMysqlDate();
+  let id = await generateAppScanId(conn, kind, nameOf(planned));
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await conn.execute(
+        `INSERT INTO scans (id, host, port, status, assessment_status, request_json, message, created_at)
+         VALUES (?, ?, 0, 'Request Created', 'pending', ?, 'Request created. Waiting for the scanner.', ?)`,
+        [id, host, JSON.stringify(requestPayload), nowSql]
+      );
+      break;
+    } catch (err) {
+      if (err?.code !== 'ER_DUP_ENTRY' || attempt >= 4) throw err;
+      id = await generateAppScanId(conn, kind, nameOf(planned));
+    }
+  }
+  await recordAudit('dashboard-user', 'request_created', id, `${label} requested (${host})`, conn);
+  return { id, host, port: 0, status: 'Request Created' };
+}
+
+export const queueCodeScan = (body, conn = pool) => queueStandaloneScan(body, conn,
+  { plan: planCodeScan, kind: 'code', nameOf: (p) => p.request.code_folder || 'all', label: 'Source code scan' });
+
+export const queueCloudScan = (body, conn = pool) => queueStandaloneScan(body, conn,
+  { plan: planCloudScan, kind: 'cloud', nameOf: (p) => p.name, label: 'Cloud scan' });
+
 export async function queueAssetScan(body, conn = pool) {
+  if (isCodeScanRequest(body)) return queueCodeScan(body, conn);
+  if (isCloudScanRequest(body)) return queueCloudScan(body, conn);
   // File / container CBOM scans need the cbom-lens tool, which no scanner image ships. Without this check
   // the request was silently turned into a network scan of the file path.
   if (String(body.scan_mode || body.discovery_method || '').toLowerCase() === 'cbom-lens') {
@@ -305,6 +378,12 @@ export async function queueAssetScan(body, conn = pool) {
 // The request of an earlier scan, sent again: same target, checks, ports and limits.
 // `overrides` replaces fields (scanner, login, run group).
 export function buildRescanPayload(orig, reqObj, overrides = {}) {
+  if (isCloudScanRequest(reqObj)) {
+    return { scan_mode: 'cloud', cloud_account: reqObj.cloud_account, cloud_regions: reqObj.cloud_regions, assigned_scanner_id: reqObj.assigned_scanner_id, authorized: true, rescan_of: orig.id, ...overrides };
+  }
+  if (isCodeScanRequest(reqObj)) {
+    return { scan_mode: 'source_code', folder: reqObj.code_folder, assigned_scanner_id: reqObj.assigned_scanner_id, authorized: true, rescan_of: orig.id, ...overrides };
+  }
   return {
     ...(reqObj.asset_metadata || {}),
     host: reqObj.host || orig.host,

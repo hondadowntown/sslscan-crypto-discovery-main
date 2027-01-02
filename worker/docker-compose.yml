@@ -16,6 +16,8 @@ services:
       - ./scans:/app/scans
       # Read-only SSH logins for host inventory (credentials.json + keys/). Stays on this machine only.
       - ./config:/app/config:ro
+      # Source code to scan: put project folders in ./code. Read only; nothing is built or run.
+      - ./code:/app/code:ro
     # Least privilege: outgoing connections only. DAC_OVERRIDE keeps ./scans writable.
     security_opt:
       - no-new-privileges:true

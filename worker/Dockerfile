@@ -47,7 +47,7 @@ RUN pip install --require-hashes -r /app/requirements.lock
 
 COPY pyproject.toml README.md THIRD_PARTY.md /app/
 COPY cryptoinv_agent /app/cryptoinv_agent
-COPY worker.py scanner_spec.py standalone.py /app/
+COPY worker.py scanner_spec.py standalone.py code_scan.py db_check.py cloud_check.py /app/
 COPY tests /app/tests
 COPY deploy /app/deploy
 
